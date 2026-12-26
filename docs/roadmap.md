@@ -1,0 +1,194 @@
+# Akimbo roadmap
+
+Last updated: 26 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `monorepo-plan.md`.
+
+## Principles
+
+- An API is functions and types. No decorators on handlers.
+- Describe each thing once. HTTP, MCP, OpenAPI, clients and docs all come from the operations and their bindings.
+- Errors are typed from the Blood handler to the browser.
+- Nothing is exposed to agents unless it is marked as a tool.
+
+## Where we are
+
+Working in the prototype:
+
+- `Route` union as the source of truth, using `std.JsonSchema`
+- A different answer and failure type for each operation, checked by the compiler
+- HTTP GET, POST and QUERY, with path and query-string inputs
+- MCP 2026-07-28 over HTTP, tested with the official TypeScript client
+- Generated Effect client, type-checked and run
+- Names, failure kinds and methods taken from types, not strings
+- A check that lists, as typed values, the mismatches the compiler can't see
+- RFC 9457 problems for every HTTP error, read back as tagged errors by the Effect client
+- An `accounts` example with the domain and the wire kept apart
+- Every wrong field in a request reported at once, each with a typed pointer
+- The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
+
+Runs on Blood v0.0.24, as a normal project outside Blood's source tree.
+
+Known gaps: no auth, QUERY has none of its header rules yet, and request bodies are read without checking `Content-Type`. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
+
+## Milestones
+
+### 1. Core types
+
+- [x] Each operation returns its own type (prototype)
+- [x] Failures checked per operation by the compiler (prototype)
+- [x] Short syntax: types said once, names from types, failure kinds as a `match` (prototype)
+- [ ] Newtypes for ids and other domain values
+- [x] RFC 9457 problem details as the only error format (prototype)
+- [ ] QUERY's header rules, plus PUT, PATCH and DELETE (QUERY routing works in the prototype)
+
+### 2. Safe to expose
+
+- [ ] `Authorized` capability, shared by HTTP and MCP: an operation that needs it can't run until the access check has passed (pattern tested in v0.0.23)
+- [ ] Error domains: storage and network errors never reach a caller
+- [ ] CORS, including preflight for QUERY
+- [ ] `Content-Type` checks on every body
+
+### 3. Describe it
+
+- [ ] OpenAPI 3.2 export
+- [x] Effect client: problem details as tagged errors (prototype)
+- [ ] Effect client: newtypes as branded types
+- [ ] Plain `fetch` TypeScript client
+
+### 4. Easy to trust
+
+- [ ] Record and replay: turn a request into a test that needs no database (pattern tested in v0.0.23)
+- [ ] Probe: try an operation as different actors without starting a server
+- [ ] Contract comparison: show which changes would break existing clients, and run it in CI
+
+### 5. Fast
+
+- [x] Table built at compile time (prototype)
+- [x] No session for a plain MCP call: about 232,000 a second on one core (prototype)
+- [x] Problems written ahead of time (prototype)
+- [x] Allocation limits in `./check` (the budgets are in `accounts/bench.blood`)
+- [ ] One server per core
+
+### 6. API explorer
+
+- [ ] Stopgap: serve Scalar itself from our OpenAPI document
+- [ ] Our own explorer, built with Blood UI
+
+## Design: errors (RFC 9457)
+
+Built in the prototype. Every HTTP error is `application/problem+json`:
+
+```json
+{
+  "type": "/problems/email-taken",
+  "title": "Email already in use",
+  "email": "ada@x.io",
+  "status": 409
+}
+```
+
+The app says what each failure means, at the edge:
+
+```rust
+@derive(akimbo.Problems)
+enum RegisterProblem { EmailTaken { email: str } }
+
+impl akimbo.Failure for RegisterProblem.Case {
+    fn problem(case: Self) -> akimbo.Problem {
+        match case { .EmailTaken => .Conflict("Email already in use") }
+    }
+}
+```
+
+Decisions:
+
+- **`type` replaces `_tag` on the wire**, and comes from the case name. The Effect client turns it back, so `Effect.catchTag("EmailTaken", ...)` still works.
+- **App authors write only the kind, the title and the domain fields.** `ProblemType`, `Title` and `Status` are newtypes with private fields. HTTP makes the status from the kind and uses it for both the body and the response, so the two can't disagree.
+- **Status belongs to HTTP.** Agents get the same problem over MCP without it.
+- **Unexpected failures and unknown paths have no `type`**, which RFC 9457 reads as `about:blank`, and never include internals.
+- **Unreadable input** is one `Invalid` problem with an `errors` list. Each entry has a `detail` and, when known, a `pointer` such as `#/email`.
+- **A problem can't reuse a standard name** such as `status` or `detail` for its own field. `akimbo.mistakes` reports it.
+
+Every wrong field is reported at once. The app checks each field, then joins the results:
+
+```rust
+let (name, email) = akimbo.both(
+    akimbo.field(RegisterAccount.Field.Name, try domain.Name.parse(c.name), say_name),
+    akimbo.field(RegisterAccount.Field.Email, try domain.Email.parse(c.email), say_email),
+)?
+```
+
+- `RegisterAccount.Field` is written by the `Query` and `Command` derives, so a mistyped field won't compile.
+- `say_email` is a `match` from the domain's reason to the caller's words, so a new reason won't compile until it has some.
+- For three or more fields, nest it: `both(both(a, b), c)`.
+
+Still to do: a base address for problem types, because the RFC recommends absolute URIs. JSON of the wrong type, such as a number for a name, still stops at the first mistake and has no pointer, because Blood's decoder stops there. Refuse an app failure called `Invalid`, which would clash with ours.
+
+## Design: newtypes
+
+Tested in v0.0.23:
+
+- A struct with one field and `@std.Json(transparent)` is a true newtype. It encodes as the bare value, and passing an `OrderId` where a `UserId` is expected is a compile error.
+- `type Port = u16 where self > 0` is **not** a newtype. It checks the range at runtime but mixes freely with other `u16` types.
+
+So: structs for identity, `where` for ranges, and both together when needed.
+
+```rust
+@derive(Copy, akimbo.Value, Eq, Show)
+@std.Json(transparent)
+struct UserId { raw: u64 }
+```
+
+Akimbo uses them itself for `OperationName`, `Path`, `ProblemType`, `Title`, `Status` and `Pointer`.
+
+## Design: QUERY (RFC 10008)
+
+QUERY is a read with a body: safe, idempotent and cacheable. It suits searches too complex for a URL.
+
+```rust
+SearchAccounts.operation().query("/accounts/search").as_tool()
+```
+
+- Marked read-only for agents, like GET
+- Missing or mismatched `Content-Type` gets 400, an unsupported one gets 415
+- Valid input that can't be processed gets 422
+- Send `Accept-Query: application/json`
+- Cross-origin calls need a CORS preflight, and HTML forms can't send it
+
+Already there: `Method.Query` in Blood's `http`, `HttpApiEndpoint.query` in Effect 4.2, and a `query` operation in OpenAPI 3.2.
+
+To check: whether Azure Functions and common proxies pass QUERY through. If not, offer an opt-in POST alias.
+
+## Design: record and replay
+
+A recording layer wraps each capability and keeps its answers. Replaying uses those answers alone, so a failed request can become a test.
+
+- **Privacy first.** Recordings can hold personal data. Recording is off by default, and values must be scrubbed before anything is saved.
+- **Less boilerplate.** Today the two layers are written by hand for each capability. Find out whether a Blood derive can generate them.
+- **No silent gaps.** Replaying should fail if the workflow asks something the recording doesn't have. The first test quietly answered `false` instead.
+
+## Design: API explorer
+
+The goal is the Scalar experience, made with Blood: browse operations, read schemas, send requests, and see typed errors.
+
+Only we could add:
+
+- An HTTP and MCP switch on each operation, showing what a person sends and what an agent sends
+- Every failure listed with its problem type, title, status and fields
+- Copyable Effect, `fetch` and curl examples
+
+Building blocks in Blood: `ui`, `ui.kit` (tabs, select, dialog, accordion, toast and more), `ui.web` for the browser, plus `md` and `syntax`.
+
+Order:
+
+1. OpenAPI 3.2 document
+2. Scalar as a stopgap, so there is something useful straight away
+3. A spike: one operation page in `ui.web`. Measure download size, text selection, find-in-page, screen reader support and phone layout
+4. Build the full explorer only if the spike holds up. Otherwise use Blood's `html` package with a little JavaScript
+
+Risk: `ui.web` draws into a canvas-style surface rather than normal page elements, and docs need selectable, searchable text. That is why the spike comes first.
+
+## Open questions
+
+- What if two operations use the same failure name with different fields? Generated clients would clash.
+- Where do problem type URIs live, and should each one be a real docs page in the explorer?
+- Does Scalar render QUERY operations from OpenAPI 3.2?

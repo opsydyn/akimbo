@@ -1,0 +1,136 @@
+# Akimbo performance
+
+26 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
+
+## Where the time goes
+
+CPU time per `GET /accounts/1`:
+
+| | Requests/s, one core | Our code | Linux kernel |
+|---|---|---|---|
+| Akimbo, first prototype | 179,000 | 2.9 µs | 2.7 µs |
+| **Akimbo, table built at compile time** | **267,000** | **0.95 µs** | 2.7 µs |
+| Hand-written, no JSON between URL and route | 291,000 | 0.83 µs | 2.6 µs |
+| Bare Blood `http`, no domain | 284,000 | 0.67 µs | 2.8 µs |
+| Elysia 1.4.34 on Bun 1.5 | 68,000 | 7.2 µs | 7.4 µs |
+| Hono 5.0.6 on Node 22 | 44,000 | 12.3 µs | 10.5 µs |
+
+Elysia checks the id and the response, Hono checks nothing, and neither was tuned. Elysia 2 moves more work to build time and was not tested.
+
+CPU time per MCP call of `find_account`, same setup:
+
+| | Calls/s, one core | Our code | Linux kernel |
+|---|---|---|---|
+| First prototype | 113,000 | 5.8 µs | 3.0 µs |
+| No session | 206,000 | 2.1 µs | 2.7 µs |
+| **Read in one pass (measured later, see below)** | **232,000** | **1.9 µs** | 2.4 µs |
+
+## Done: the table is a constant
+
+Every request used to rebuild all bindings and their JSON Schemas: 1.25 µs and 80 allocations. Blood can run that at compile time:
+
+```rust
+const API: akimbo.Table = api()
+
+provide { ..., akimbo.Server(API) } { http.serve(8096)? }
+```
+
+`akimbo.table` also checks itself, so a path naming a field that doesn't exist stops the build. Blood doesn't print why, so use `akimbo.mistakes(akimbo.draft(...))` to see.
+
+## Done: Blood's own patterns
+
+Measured in memory, without the network, because allocation counts are exact and times are steadier there. Rechecked with 14 rounds in turns:
+
+| Whole request | Time before | Time now | Allocations before | Allocations now |
+|---|---|---|---|---|
+| `GET`, found | 485 ns | 362 ns | 3 | 2 |
+| `GET`, not found | 812 ns | 372 ns | 14 | 2 |
+| `POST`, accepted | 390 ns | 334 ns | 8 | 5 |
+| `POST`, two wrong fields | 697 ns | 456 ns | 13 | 4 |
+| MCP call | 1,700 ns | 1,060 ns | 3 | 3 |
+
+On the real server, one core: not found went from about 219,000 to 286,000 a second, and MCP calls from about 196,000 to 232,000. A found `GET` gained too little to tell from noise, because the kernel dominates it.
+
+In a `GET`, one allocation is the response body, which `http` needs, and the other is the example's stand-in database.
+
+What helped:
+
+- **Prepare at compile time, not only describe.** Each binding carries its URL fields ready to fill (`Slot`), and each known problem carries its opening text. Nothing looks at a JSON Schema while serving.
+- **Splice, don't reparse.** A failure's fields are cut out of the JSON we just wrote and put after the prepared opening.
+- **Borrow the request.** `Call` holds a `view str` and a `[u8]` slice, so the body and the name aren't copied.
+- **Read JSON once with `std.json.Pull`.** It validates and reads in one strict pass. `std.json.Cursor` was convenient but took about 870 ns where `Pull` takes about 330.
+- **`std.Flags<Key>` for "seen once".** A typed set in one word. `insert` says whether the key was new.
+- **Trim once, split with views.** `split_views` instead of `split`, and move the trimmed text into the value.
+- **`move` when joining.** `akimbo.both` moves the second list of errors into the first instead of cloning both.
+
+Looked at and left out:
+
+- **`std.mem.Arena`** only holds slices made with `std.slice.new`. It doesn't catch ordinary allocations, so it isn't a per-request heap.
+- **Zero-copy decoding** isn't possible with derived JSON: Blood's decoder always returns owned values. Text up to 23 bytes needs no allocation anyway.
+- **`std.SoA` and hand-written SIMD** suit large arrays. Blood's JSON code already uses SIMD.
+
+## Done: plain MCP calls skip the session
+
+`plain_call.blood` recognises the one message agents nearly always send, checks it and writes the answer straight out. The official TypeScript client sends exactly that shape.
+
+- **Strict on purpose.** Every key must be known and appear once, and the headers must match. Anything else goes to Blood's `mcp`.
+- **A private operation still can't be called.** The fast path only finds operations marked `.as_tool()`.
+- **MCP needs a tool to answer with a JSON object**, so a tool that answers with a list stops the build.
+
+Listing tools still opens a session, at about 7.4 µs. Clients do that rarely, so it can wait.
+
+## Done: Blood v0.0.24
+
+The same Akimbo code, old and new Blood in turns, medians:
+
+| | Pinned commit `38118afb5` | v0.0.24 |
+|---|---|---|
+| `GET`, in memory | 358 ns | 359 ns |
+| Not found, in memory | 363 ns | 365 ns |
+| MCP call, in memory | 1,053 ns | 1,029 ns |
+| `GET`, real server | 281,000 a second | 282,000 a second |
+| MCP call, real server | 230,000 a second | 232,000 a second |
+
+Requests are no faster: the differences are within the noise. Checking the code went from about 3 minutes to 10 seconds, because Akimbo no longer builds inside Blood's source tree.
+
+## Next, by what it buys
+
+1. **All cores.** `http.serve` runs on one. Blood has the parts (`listen_reuseport_on`, `serve_on` with our own listener, `serve_sharded_until`), but the last takes a `Handler`, not an `App`. Untested.
+2. **Fewer kernel calls.** The kernel is about 70% of a request. Blood's server waits with `io_uring` but then reads each request with its own call. Receiving into shared buffers would remove that call. This belongs in Blood's `http`, so propose it upstream.
+3. **Operations by number.** The server knows which operation it is, turns it into a name, and `Route.parse` compares names again. Cheap with two operations, untested with two hundred.
+4. **Tool names by index.** An MCP call looks through the bindings one by one. The same question for large APIs.
+
+## Compiler settings
+
+On v0.0.24, in memory, in ns. Medians of 14 rounds in turns, except the two marked *, which had 9:
+
+| Build | GET | Not found | POST | Two wrong fields | MCP |
+|---|---|---|---|---|---|
+| Normal | 360 | 366 | 345 | 429 | 1,030 |
+| **`--lto thin`** | **316** | **323** | **296** | **388** | **920** |
+| Profile-guided * | 308 | 311 | 330 | 385 | 938 |
+| Profile-guided and `--lto thin` | 303 | 323 | 283 | 361 | 880 |
+| `BLOOD_CPU=native` | 363 | 370 | 356 | 433 | 1,057 |
+| `--opt 3` * | 368 | 382 | 351 | 457 | 1,058 |
+
+- **Use `--lto thin` for releases.** About 10 to 14% faster for one flag.
+- **Profile-guided builds** add at most a few percent on top. Decide once there is a real app to profile.
+- **`BLOOD_CPU=native` and `--opt 3` make no useful difference.**
+
+## Where real apps win
+
+One database call of 1 ms takes about 1,000 times as long as our own code per request. Types can help there, because Akimbo knows that a query changes nothing:
+
+- **Join identical queries** that are running at the same moment, so the capability is asked once.
+- **Safe caching and `ETag`** for queries, never for commands.
+- **Run independent capabilities together**, and batch repeated lookups.
+
+Joining and caching must include who is asking, or one person could see another's data. Leave them off until Access exists.
+
+## Keeping it fast
+
+- **Allocation budgets are the guard.** `accounts/bench.blood` runs whole requests in memory, and `./check` fails if one allocates more than now. Counts are exact, so this works on any machine.
+- **Profile before guessing.** `blood profile ENTRY --alloc --lines` names the line behind every allocation. The first guess about MCP was wrong.
+- **Don't trust one timing.** On a shared machine the same program can take about 50% longer for a while. Two runs of the same benchmark gave 344 and 570 ns, and a five-round comparison once blamed `native` for a 45% slowdown that didn't exist. Run old and new in turns, many times, and compare medians and minimums.
+- `blood bench -k account --save main`, then `--compare main`, takes about 20 seconds.
+- Speed never changes the API or the domain. If it needs either, it doesn't go in.

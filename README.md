@@ -1,0 +1,40 @@
+# Akimbo
+
+An HTTP framework for [Blood](https://github.com/anomalyco/blood). Describe an operation once and it serves people over HTTP and agents over MCP, with typed errors and a generated Effect client.
+
+**A prototype. Not for production:** there is no access control yet.
+
+```rust
+/// Look up one account by id.
+@derive(akimbo.Query)
+struct FindAccount { id: AccountId }
+
+impl akimbo.Answers<Account, FindFailed> for FindAccount {}
+
+const API: akimbo.Table = akimbo.table<Route>([
+    FindAccount.operation().get("/accounts/{id}").as_tool(),
+    RegisterAccount.operation().post("/accounts"),
+])
+```
+
+## Try it
+
+You need Clang 16 or newer, Node 22.18 or newer, and Python 3.
+
+```sh
+./setup
+./check
+./build/accounts                          # port 8096
+curl http://127.0.0.1:8096/accounts/1
+```
+
+Agents connect to `http://127.0.0.1:8096/mcp`.
+
+## Look around
+
+- `packages/akimbo/demo`: the smallest app, in one file
+- `packages/akimbo/accounts`: the full pattern, with the domain and the wire kept apart
+- `packages/akimbo/orders`: an MCP example that changes something
+- `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
+
+No licence has been chosen yet.

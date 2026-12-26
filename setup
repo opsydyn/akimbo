@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# Installs what ./check needs. Safe to run again.
+set -euo pipefail
+cd "$(dirname "$0")"
+VERSION=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' packages/akimbo/package.blood)
+
+command -v clang >/dev/null || { echo "Install Clang 16 or newer first." >&2; exit 1; }
+command -v node >/dev/null || { echo "Install Node 22.18 or newer first." >&2; exit 1; }
+command -v python3 >/dev/null || { echo "Install Python 3 first." >&2; exit 1; }
+
+export PATH="$HOME/.blood/bin:$PATH"
+if ! command -v blood >/dev/null; then
+  tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
+  curl -fsSL -o "$tmp/install.sh" "https://github.com/anomalyco/blood/raw/v$VERSION/tools/install/install.sh"
+  sh "$tmp/install.sh" --version "$VERSION"
+elif [ ! -x "$HOME/.blood/toolchains/v$VERSION/blood" ]; then
+  blood toolchain install "$VERSION"
+fi
+
+# Fetches the exact packages in package.lock.
+(cd packages/akimbo && blood pkg fetch)
+(cd clients/effect && npm ci --no-fund --no-audit)
+(cd conformance/mcp && npm ci --no-fund --no-audit)
+echo "Ready. Run ./check"

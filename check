@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Everything that must pass before a commit. ./check --update accepts new answers and a new client.
+set -euo pipefail
+cd "$(dirname "$0")"
+export PATH="$HOME/.blood/bin:$PATH" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+UPDATE=${1:-}
+APP=$PWD/build/accounts
+mkdir -p build
+step() { printf '\n== %s\n' "$1"; }
+
+# Compares a file with its new version, or replaces it with --update.
+same() {
+  if [ "$UPDATE" = "--update" ]; then cp "$2" "$1"; return; fi
+  diff "$1" "$2" || { echo "$1 has changed. If that's right, run ./check --update" >&2; exit 1; }
+}
+
+step "Blood: types, tests and allocation budgets"
+(cd packages/akimbo && blood check . && blood test)
+
+step "Blood: every example builds"
+for example in accounts demo orders; do
+  (cd packages/akimbo && blood build "akimbo.$example.main" -o "$PWD/../../build/$example")
+done
+
+step "Effect client: up to date, and its types hold"
+PRINT_CLIENT=1 "$APP" > build/api.ts
+same clients/effect/api.ts build/api.ts
+(cd clients/effect && npx --no-install tsc -p .)
+
+if (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; then echo "Port 8096 is in use." >&2; exit 1; fi
+"$APP" & SERVER=$!
+trap 'kill $SERVER 2>/dev/null || true' EXIT
+for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null && break; sleep 0.1; done
+
+step "HTTP: recorded requests"
+python3 conformance/http/send.py > build/http.txt
+same conformance/http/expected.txt build/http.txt
+
+step "MCP: recorded requests"
+python3 conformance/mcp/send.py > build/mcp.txt
+same conformance/mcp/expected.txt build/mcp.txt
+
+step "Real clients against the live server"
+(cd clients/effect && node check.ts)
+(cd conformance/mcp && node client.mjs)
+
+printf '\nAll checks passed.\n'

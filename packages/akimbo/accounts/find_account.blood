@@ -1,0 +1,13 @@
+namespace akimbo.accounts.domain
+
+@derive(Eq, Show)
+pub enum FindFailed { NoSuchAccount { id: AccountId } }
+
+pub service LoadAccount { fn by_id(id: AccountId) -> Option<Account> }
+
+pub fn find(id: AccountId) -> Account needs { LoadAccount } fails { FindFailed } {
+    match LoadAccount.by_id(id) {
+        .Some(account) => account
+        .None => fail FindFailed.NoSuchAccount { id }
+    }
+}

@@ -1,0 +1,27 @@
+namespace akimbo.accounts.domain
+
+/// A form whose name and email have been checked.
+@derive(Eq, Show)
+pub struct Registration { pub name: Name, pub email: Email }
+
+@derive(Eq, Show)
+pub struct AccountRegistered { pub account: Account }
+
+@derive(Eq, Show)
+pub enum RegisterFailed { EmailTaken { email: Email } }
+
+pub service CheckEmail { fn is_taken(email: Email) -> bool }
+pub service NextAccountId { fn next() -> AccountId }
+
+pub fn register(form: Registration) -> AccountRegistered needs { CheckEmail, NextAccountId } fails { RegisterFailed } {
+    if CheckEmail.is_taken(form.email) { fail RegisterFailed.EmailTaken { email: form.email.clone() } }
+    AccountRegistered { account: Account { id: NextAccountId.next(), name: form.name.clone(), email: form.email.clone() } }
+}
+
+layer Taken: CheckEmail { fn is_taken(email: Email) -> bool { true } }
+layer One: NextAccountId { fn next() -> AccountId { AccountId { number: 1 } } }
+
+test "a used email is refused" {
+    let form = Registration { name: Name.parse("Ada")?, email: Email.parse("ada@x.io")? }
+    provide { Taken, One } { assert (try register(form)) == .Err(.EmailTaken { email: form.email.clone() }) }
+}

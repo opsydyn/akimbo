@@ -1,0 +1,7 @@
+{
+  "name": "akimbo-effect-check",
+  "private": true,
+  "type": "module",
+  "dependencies": { "effect": "4.2.2" },
+  "devDependencies": { "@types/node": "26.6.12", "typescript": "7.1.2" }
+}

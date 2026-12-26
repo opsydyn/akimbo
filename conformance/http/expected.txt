@@ -1,0 +1,168 @@
+## GET /accounts/1 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/9 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 82 
+ {"type":"/problems/no-such-account","title":"No such account","id":9,"status":404}
+## GET /accounts/abc 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/-1 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 146 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Number at byte 6"}],"status":400}
+## GET /accounts/007 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 145 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Other at byte 6"}],"status":400}
+## GET /accounts/+1 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 145 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Other at byte 6"}],"status":400}
+## GET /accounts/1.0 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/ 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
+ {"title":"Not Found","status":404}
+## GET /accounts/1/ 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
+ {"title":"Not Found","status":404}
+## GET /accounts/18446744073709551615 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/9223372036854775808 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/99999999999999999999 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/%31 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/1%22,%22x 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/%22 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/%5C 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
+ {"title":"Not Found","status":404}
+## GET /accounts/%00 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
+ {"title":"Not Found","status":404}
+## GET /accounts/%ff 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/%C3%A9 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+## GET /accounts/1?id=9 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/9?id=1 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 82 
+ {"type":"/problems/no-such-account","title":"No such account","id":9,"status":404}
+## GET /accounts/1?x=2 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/1?x=2&x=3 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/1?%ff=1 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/1?a=%22 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/1? 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/1?= 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /accounts/1?id 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ {"id":1,"name":"Ada","email":"ada@x.io"}
+## GET /nope 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
+ {"title":"Not Found","status":404}
+## GET / 
+ HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
+ {"title":"Not Found","status":404}
+## GET /accounts 
+ HTTP/1.1 405 Method Not Allowed | Allow: POST | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ {"title":"Method Not Allowed","status":405}
+## HEAD /accounts/1 
+ HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
+ 
+## DELETE /accounts/1 
+ HTTP/1.1 405 Method Not Allowed | Allow: GET, HEAD | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ {"title":"Method Not Allowed","status":405}
+## PUT /accounts 
+ HTTP/1.1 405 Method Not Allowed | Allow: POST | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ {"title":"Method Not Allowed","status":405}
+## OPTIONS /accounts/1 
+ HTTP/1.1 405 Method Not Allowed | Allow: GET, HEAD | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ {"title":"Method Not Allowed","status":405}
+## GET /mcp 
+ HTTP/1.1 405 Method Not Allowed | Allow: POST | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ {"title":"Method Not Allowed","status":405}
+## ok 
+ HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
+ {"id":2}
+## taken 
+ HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
+ {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}
+## both bad 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 181 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"can't be empty","pointer":"#/name"},{"detail":"isn't an email address","pointer":"#/email"}],"status":400}
+## one bad 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 134 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"isn't an email address","pointer":"#/email"}],"status":400}
+## empty 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 140 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected a JSON value, found Token.End at byte 0"}],"status":400}
+## brace 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 140 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected a JSON value, found Token.End at byte 1"}],"status":400}
+## null 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 144 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected RegisterAccount, found Token.Null at byte 0"}],"status":400}
+## array 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 148 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected RegisterAccount, found Token.OpenList at byte 0"}],"status":400}
+## number name 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 148 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected str, found Token.Number at byte 8"}],"status":400}
+## missing 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 150 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `email`: expected str, found Token.Missing at byte 0"}],"status":400}
+## dup 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 157 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected a unique field, found Token.Str at byte 12"}],"status":400}
+## extra 
+ HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
+ {"id":2}
+## trailing 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 151 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected the end of the input, found Token.Other at byte 29"}],"status":400}
+## spaces 
+ HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
+ {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}
+## bad utf8 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 145 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected str, found Token.Str at byte 8"}],"status":400}
+## utf8 
+ HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
+ {"id":2}
+## quote 
+ HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
+ {"id":2}
+## surrogate 
+ HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
+ {"id":2}
+## long 
+ HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
+ {"id":2}
+## long taken 
+ HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
+ {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}

@@ -1,0 +1,206 @@
+/// Operations say what an API does. Bindings say where each one lives.
+namespace akimbo
+
+// The words
+
+/// Only a type can name an operation, so this has no public way in.
+@derive(Eq, Show)
+pub struct OperationName { priv raw: str }
+pub fn OperationName.text(n: OperationName) -> str { n.raw.clone() }
+
+@derive(Copy, Eq, Show)
+pub enum Purpose { Query, Command }
+
+// An operation and its types
+
+/// "This operation answers with Out, or fails with Bad."
+pub trait Answers<Out, Bad> {
+    fn operation() -> Operation<Self, Out, Bad> { Operation<Self, Out, Bad> {} }
+}
+
+/// Holds three types and no data.
+pub struct Operation<Q, Out, Bad> {}
+
+/// The same operation as plain data, for HTTP, MCP and the client to read.
+pub struct Described {
+    pub name: OperationName
+    pub purpose: Purpose
+    pub about: str
+    pub input: std.json.Value
+    pub output: std.json.Value
+    pub problems: std.json.Value
+    pub known: Vec<KnownProblem>
+}
+
+priv fn describe<Q: Named + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(purpose: Purpose) -> Described {
+    let input = std.JsonSchema.json_schema<Q>()
+    Described {
+        name: Named.operation_name<Q>()
+        purpose
+        about: str_at(input, "description")
+        input
+        output: Out.json_schema()
+        problems: std.JsonSchema.json_schema<Bad>()
+        known: Cases.known<Bad>()
+    }
+}
+
+// Where it lives
+
+@derive(Eq, Show)
+pub enum Segment { Fixed(str), Field(str), Malformed(str) }
+
+@derive(Eq, Show)
+pub struct Path { priv raw: str, priv segments: Vec<Segment> }
+
+pub fn Path.of(raw: str) -> Path {
+    let segments: Vec<Segment> = Vec.new()
+    if !raw.starts_with("/") { segments.push(.Malformed(raw.clone())) }
+    let rest = if raw.starts_with("/") { raw[1..raw.len()].clone() } else { raw.clone() }
+    for part in std.text.split(rest, "/") {
+        let braces = part.contains("{") || part.contains("}")
+        if part.starts_with("{") && part.ends_with("}") && part.len() > 2 {
+            segments.push(.Field(part[1..part.len() - 1].clone()))
+        } else if braces || (part == "" && rest != "") {
+            segments.push(.Malformed(part.clone()))
+        } else {
+            segments.push(.Fixed(part.clone()))
+        }
+    }
+    Path { raw: raw.clone(), segments }
+}
+pub fn Path.text(p: Path) -> str { p.raw.clone() }
+pub fn Path.fields(p: Path) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for each in p.segments { if each is .Field(name) { out.push(name.clone()) } }
+    out
+}
+
+pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot>, pub tool: bool = false }
+
+/// One field a URL can fill, worked out when the table is built. Path fields come first, in path order.
+pub struct Slot { priv name: str, priv opening: str, priv takes: Takes, priv in_path: bool }
+@derive(Copy, Eq, Show)
+priv enum Takes { Whole, Truth, Text }
+
+priv fn slot(op: Described, name: str, in_path: bool) -> Slot {
+    let kind = if prop(op.input, name) is .Some(p) { base_type(p) } else { "" }
+    Slot {
+        name: name.clone()
+        opening: "${std.json.encode(name)}:"
+        takes: if kind == "integer" { .Whole } else if kind == "boolean" { .Truth } else { .Text }
+        in_path
+    }
+}
+
+priv fn bind(move op: Described, method: http.Method, raw: str) -> Binding {
+    let path = Path.of(raw)
+    let slots: Vec<Slot> = Vec.new()
+    for name in path.fields() { slots.push(slot(op, name, true)) }
+    for name in keys(get(op.input, "properties") ?? .Null) {
+        if !path.fields().contains(name) { slots.push(slot(op, name, false)) }
+    }
+    Binding { op, method, path, slots }
+}
+pub fn Binding.as_tool(move b: Binding) -> Binding { Binding { tool: true, ..b } }
+
+/// Methods that fit a query.
+pub trait Reads {
+    fn get(move op: Self, path: str) -> Binding
+    fn query(move op: Self, path: str) -> Binding
+}
+impl<Q: Answers<Out, Bad> + Named + ChangesNothing + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Reads for Operation<Q, Out, Bad> {
+    fn get(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query), .Get, path) }
+    fn query(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query), .Query, path) }
+}
+
+/// Methods that fit a command.
+pub trait Writes {
+    fn post(move op: Self, path: str) -> Binding
+    fn put(move op: Self, path: str) -> Binding
+    fn patch(move op: Self, path: str) -> Binding
+    fn delete(move op: Self, path: str) -> Binding
+}
+impl<Q: Answers<Out, Bad> + Named + ChangesSomething + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Writes for Operation<Q, Out, Bad> {
+    fn post(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Post, path) }
+    fn put(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Put, path) }
+    fn patch(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Patch, path) }
+    fn delete(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Delete, path) }
+}
+
+pub struct Table { pub bindings: Vec<Binding>, pub routes: Vec<OperationName> }
+/// Meant for a `const`, where a mistake stops the build. To see which one, print `mistakes(draft(..))`.
+pub fn table<Route: Routes>(move bindings: Vec<Binding>) -> Table {
+    let made = draft<Route>(move bindings)
+    assert mistakes(made) == []
+    made
+}
+/// The same without the check, to look at the mistakes yourself.
+pub fn draft<Route: Routes>(move bindings: Vec<Binding>) -> Table { Table { bindings, routes: Route.names() } }
+
+// Asking and answering
+
+/// What a caller sent, before anyone has checked it. It borrows the request, so nothing is copied.
+pub struct Call { pub name: view str, pub arguments: [u8] }
+
+/// `Failed` holds the case as Blood writes it: `{"EmailTaken":{"email":".."}}`.
+/// `Described.explain` turns that into a problem.
+@derive(Eq, Show)
+pub enum Reply { Ok(str), Failed(str) }
+
+/// The only thing an app implements.
+pub service Api {
+    fn call(call: Call) -> Reply fails { Invalid }
+}
+
+/// The compiler checks that this is the answer, and the failure, the operation declared.
+pub fn answer<Q: Answers<Out, Bad>, Out: std.Json, Bad: std.Json>(q: Q, move r: std.Result<Out, Bad>) -> Reply {
+    match move r {
+        .Ok(value) => Reply.Ok(std.json.encode<Out>(value))
+        .Err(bad) => Reply.Failed(std.json.encode<Bad>(bad))
+    }
+}
+
+// What the compiler can't see
+
+@derive(Eq, Show)
+pub enum Mistake {
+    NotInRoutes { operation: OperationName }
+    NoBinding { operation: OperationName }
+    MalformedPath { operation: OperationName, path: str }
+    PathFieldMissing { operation: OperationName, field: str }
+    /// RFC 9457 already gives this name a meaning.
+    ReservedProblemField { operation: OperationName, field: str }
+    /// MCP needs a tool to answer with a JSON object, not a list or a bare value.
+    ToolAnswerNotObject { operation: OperationName }
+}
+
+/// Empty means the table is sound.
+pub fn mistakes(t: Table) -> Vec<Mistake> {
+    let out: Vec<Mistake> = Vec.new()
+    for b in t.bindings {
+        let operation = b.op.name
+        if b.tool && base_type(b.op.output) != "object" { out.push(.ToolAnswerNotObject { operation: operation.clone() }) }
+        if !t.routes.contains(operation) { out.push(.NotInRoutes { operation: operation.clone() }) }
+        for each in b.path.segments {
+            match each {
+                .Malformed(_) => out.push(.MalformedPath { operation: operation.clone(), path: b.path.text() })
+                .Field(name) => if prop(b.op.input, name) is .None { out.push(.PathFieldMissing { operation: operation.clone(), field: name.clone() }) }
+                .Fixed(_) => ()
+            }
+        }
+    }
+    for b in t.bindings {
+        for each in b.op.known {
+            for field in keys(get(b.op.fields_of(each), "properties") ?? .Null) {
+                if is_standard(field) { out.push(.ReservedProblemField { operation: b.op.name.clone(), field: field.clone() }) }
+            }
+        }
+    }
+    for name in t.routes {
+        let bound = false
+        for b in t.bindings { if b.op.name == name { bound = true } }
+        if !bound { out.push(.NoBinding { operation: name.clone() }) }
+    }
+    out
+}

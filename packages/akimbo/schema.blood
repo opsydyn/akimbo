@@ -1,0 +1,50 @@
+/// Small helpers over JSON Schema values.
+namespace akimbo
+
+pub fn get(v: std.json.Value, key: str) -> Option<std.json.Value> { try v.get(key) }
+
+pub fn str_at(v: std.json.Value, key: str) -> str {
+    if get(v, key) is .Some(found) { if found.as_str() is .Some(s) { return s.clone() } }
+    ""
+}
+
+pub fn prop(schema: std.json.Value, name: str) -> Option<std.json.Value> { get(get(schema, "properties")?, name) }
+
+pub fn keys(v: std.json.Value) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    if v is .Object { keys, .. } { for i in 0..keys.len() { out.push(keys[i].clone()) } }
+    out
+}
+
+pub fn branches(schema: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = Vec.new()
+    if get(schema, "oneOf") is .Some(list) {
+        for i in 0..list.len() { if (try list.at(i)) is .Ok(b) { out.push(b) } }
+    } else { out.push(schema.clone()) }
+    out
+}
+
+pub fn is_required(schema: std.json.Value, name: str) -> bool {
+    if get(schema, "required") is .Some(list) {
+        for i in 0..list.len() {
+            if (try list.at(i)) is .Ok(r) { if r.as_str() is .Some(s) { if s == name { return true } } }
+        }
+    }
+    false
+}
+
+/// The same object schema without one of its fields.
+pub fn without(schema: std.json.Value, name: str) -> std.json.Value {
+    let props = std.json.object()
+    let required = std.buf.new<std.json.Value>()
+    for k in keys(get(schema, "properties") ?? .Null) {
+        if k == name { continue }
+        props.push(k, prop(schema, k) ?? .Null)
+        if is_required(schema, k) { required.push(.Str { value: k.clone() }) }
+    }
+    let out = std.json.object()
+    for k in keys(schema) { if k != "properties" && k != "required" { out.push(k, get(schema, k) ?? .Null) } }
+    out.push("properties", props.finish())
+    out.push("required", .List { items: required })
+    out.finish()
+}

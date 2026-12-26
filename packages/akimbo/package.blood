@@ -1,0 +1,17 @@
+Package {
+    name: "akimbo"
+    src: "."
+    entry: "akimbo.demo.main"
+    toolchain: "0.0.24"
+    deps: [
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "jsonrpc", source: .Blood }
+    ]
+    // What http's own dependencies may use: a clock for schedules, files and network for TLS.
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}

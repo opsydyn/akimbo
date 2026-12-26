@@ -1,0 +1,111 @@
+namespace akimbo.demo
+
+// 1. The words of the domain
+
+@derive(Copy, akimbo.Value, Eq, Show)
+@std.Json(transparent)
+struct AccountId { raw: u64 }
+
+@derive(akimbo.Value, Eq, Show)
+struct Account { id: AccountId, name: str }
+
+@derive(akimbo.Value, Eq, Show)
+struct Registered { id: AccountId }
+
+// 2. What callers can ask for, and how each can fail
+
+/// Look up one account by id.
+@derive(akimbo.Query)
+struct FindAccount { id: AccountId }
+
+/// Register an account.
+@derive(akimbo.Command)
+struct RegisterAccount { name: str, email: str }
+
+@derive(akimbo.Problems)
+enum FindFailed { NoSuchAccount { id: AccountId } }
+
+@derive(akimbo.Problems)
+enum RegisterFailed { EmailTaken { email: str } }
+
+impl akimbo.Answers<Account, FindFailed> for FindAccount {}
+impl akimbo.Answers<Registered, RegisterFailed> for RegisterAccount {}
+
+// 3. What the workflows need from outside
+
+service LoadAccount { fn by_id(id: AccountId) -> Option<Account> }
+service CheckEmail { fn is_taken(email: str) -> bool }
+
+// 4. The workflows
+
+fn find(q: FindAccount) -> Account needs { LoadAccount } fails { FindFailed } {
+    match LoadAccount.by_id(q.id) {
+        .Some(account) => account
+        .None => fail FindFailed.NoSuchAccount { id: q.id }
+    }
+}
+
+fn register(c: RegisterAccount) -> Registered needs { CheckEmail } fails { RegisterFailed } {
+    if CheckEmail.is_taken(c.email) { fail RegisterFailed.EmailTaken { email: c.email.clone() } }
+    Registered { id: AccountId { raw: 2 } }
+}
+
+// 5. The edge: everything above knows nothing of what follows
+
+impl akimbo.Failure for FindFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem { match case { .NoSuchAccount => .NotFound("No such account") } }
+}
+impl akimbo.Failure for RegisterFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem { match case { .EmailTaken => .Conflict("Email already in use") } }
+}
+
+@derive(akimbo.Routes)
+enum Route { FindAccount(FindAccount), RegisterAccount(RegisterAccount) }
+
+fn run(route: Route) -> akimbo.Reply needs { LoadAccount, CheckEmail } {
+    match route {
+        .FindAccount(q) => akimbo.answer(q, try find(q))
+        .RegisterAccount(c) => akimbo.answer(c, try register(c))
+    }
+}
+
+const API: akimbo.Table = api()
+
+fn api() -> akimbo.Table {
+    akimbo.table<Route>([
+        FindAccount.operation().get("/accounts/{id}").as_tool(),
+        RegisterAccount.operation().post("/accounts"),
+    ])
+}
+
+layer Accounts: akimbo.Api needs { LoadAccount, CheckEmail } {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) }
+}
+
+test "the table is sound" { assert akimbo.mistakes(api()) == [] }
+
+test "a broken table says why" {
+    let broken = akimbo.draft<Route>([FindAccount.operation().get("accounts/{number}")])
+    let found = akimbo.mistakes(broken)
+    assert found.len() == 3
+    assert found[0] is .MalformedPath { .. }
+    assert found[1] is .PathFieldMissing { .. }
+    assert found[2] is .NoBinding { .. }
+}
+
+// 6. Stand-ins for a real database
+
+layer InMemory: LoadAccount {
+    fn by_id(id: AccountId) -> Option<Account> { if id.raw == 1 { .Some(Account { id, name: "Ada" }) } else { .None } }
+}
+layer OneEmail: CheckEmail { fn is_taken(email: str) -> bool { email == "ada@x.io" } }
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, InMemory, OneEmail, Accounts, akimbo.Server(API) } {
+        if std.sys.Env.var("PRINT_CLIENT") is .Some(_) {
+            std.sys.Stdio.write_out(akimbo.effect_client(API))?
+            return ()
+        }
+        http.serve(8096)?
+    }
+}

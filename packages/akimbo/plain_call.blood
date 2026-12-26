@@ -1,0 +1,193 @@
+/// The message agents send nearly every time: one plain, well-formed `tools/call`.
+/// It is read in one pass and answered without a session. Anything else gives `None`
+/// and goes to Blood's `mcp`, which knows the whole protocol.
+namespace akimbo
+
+priv const PROTOCOL: str = "2026-07-28"
+priv const NO_ARGUMENTS: str = "{}"
+
+/// Where each part sits in the body. The name is its own text, because it may have had escapes.
+priv struct PlainCall { id: Place, name: str, arguments: Place }
+priv struct NotPlain {}
+/// Where something sits in the body. `end` is 0 until it's found.
+@derive(Copy)
+priv struct Place { start: u64 = 0, end: u64 = 0 }
+
+priv fn within(at: Place, body: [u8]) -> [u8] from { body } { body[at.start..at.end] }
+
+priv fn plain_call(req: http.Request) -> Option<PlainCall> {
+    let plain = find_parts(req.body_bytes()) catch { NotPlain {} => return .None }
+    if agrees(req, "mcp-protocol-version", PROTOCOL) && agrees(req, "mcp-method", "tools/call") && agrees(req, "mcp-name", plain.name) { .Some(plain) } else { .None }
+}
+
+/// One strict pass: it validates and reads at the same time, and copies nothing but the name.
+/// Every key must be known and appear once, so nobody can show a proxy one tool and us another.
+priv fn find_parts(body: [u8]) -> PlainCall fails { NotPlain } {
+    try {
+        let read = std.json.Pull.with_surrogates(body, .Reject)
+        let call = PlainCall { id: Place {}, name: "", arguments: Place {} }
+        let seen: std.Flags<Key> = std.Flags.empty()
+        read.enter_object()?
+        while true {
+            let key = next_key(mut read)?
+            match key {
+                .End => break
+                .Version => expect(mut read, "2.0")?
+                .Method => expect(mut read, "tools/call")?
+                .Id => call.id = id_or_token(mut read)?
+                .Params => read_params(mut read, mut call)?
+                _ => fail NotPlain {}
+            }
+            once(mut seen, key)?
+        }
+        if !has_all(seen, [.Version, .Method, .Id, .Params]) || !read.at_end() { fail NotPlain {} }
+        call
+    } catch {
+        std.json.Bad { .. } => fail NotPlain {}
+        NotPlain {} => fail NotPlain {}
+    }
+}
+
+priv fn read_params(mut read: std.json.Pull, mut call: PlainCall) fails { NotPlain, std.json.Bad } {
+    let seen: std.Flags<Key> = std.Flags.empty()
+    read.enter_object()?
+    while true {
+        let key = next_key(mut read)?
+        match key {
+            .End => break
+            .Name => call.name = read.read_str()?
+            .Arguments => {
+                object(read)?
+                call.arguments = take(mut read)?
+            }
+            .Meta => read_meta(mut read)?
+            _ => fail NotPlain {}
+        }
+        once(mut seen, key)?
+    }
+    if !has_all(seen, [.Name, .Meta]) { fail NotPlain {} }
+}
+
+priv fn read_meta(mut read: std.json.Pull) fails { NotPlain, std.json.Bad } {
+    let seen: std.Flags<Key> = std.Flags.empty()
+    read.enter_object()?
+    while true {
+        let key = next_key(mut read)?
+        match key {
+            .End => break
+            .Protocol => expect(mut read, PROTOCOL)?
+            .Client => read_client(mut read)?
+            .Abilities => { object(read)?; read.skip_value()? }
+            .Progress => { let _ = id_or_token(mut read)? }
+            _ => fail NotPlain {}
+        }
+        once(mut seen, key)?
+    }
+    if !has_all(seen, [.Protocol, .Abilities]) { fail NotPlain {} }
+}
+
+priv fn read_client(mut read: std.json.Pull) fails { NotPlain, std.json.Bad } {
+    let seen: std.Flags<Key> = std.Flags.empty()
+    read.enter_object()?
+    while true {
+        let key = next_key(mut read)?
+        match key {
+            .End => break
+            .Name | .ClientVersion | .Title => { let _ = read.read_str_raw()? }
+            _ => fail NotPlain {}
+        }
+        once(mut seen, key)?
+    }
+    if !has_all(seen, [.Name, .ClientVersion]) { fail NotPlain {} }
+}
+
+@derive(Copy, std.BitFlags)
+priv enum Key { End, Version, Id, Method, Params, Name, Arguments, Meta, Protocol, Client, Abilities, Progress, ClientVersion, Title, Unknown }
+
+priv fn next_key(mut read: std.json.Pull) -> Key fails { std.json.Bad } {
+    let .Some(key) = read.next_field_key()? else { return .End }
+    if is(key, "jsonrpc") { .Version }
+    else if is(key, "id") { .Id }
+    else if is(key, "method") { .Method }
+    else if is(key, "params") { .Params }
+    else if is(key, "name") { .Name }
+    else if is(key, "arguments") { .Arguments }
+    else if is(key, "_meta") { .Meta }
+    else if is(key, "io.modelcontextprotocol/protocolVersion") { .Protocol }
+    else if is(key, "io.modelcontextprotocol/clientInfo") { .Client }
+    else if is(key, "io.modelcontextprotocol/clientCapabilities") { .Abilities }
+    else if is(key, "progressToken") { .Progress }
+    else if is(key, "version") { .ClientVersion }
+    else if is(key, "title") { .Title }
+    else { .Unknown }
+}
+priv fn is(key: [u8], want: str) -> bool { let bytes: [u8] = want; key == bytes }
+
+/// A key may appear once. Twice, and two readers could disagree on which one counts.
+priv fn once(mut seen: std.Flags<Key>, key: Key) fails { NotPlain } { if !seen.insert(key) { fail NotPlain {} } }
+priv fn has_all(seen: std.Flags<Key>, keys: [Key]) -> bool {
+    for key in keys { if !seen.contains(key) { return false } }
+    true
+}
+
+priv fn expect(mut read: std.json.Pull, want: str) fails { NotPlain, std.json.Bad } { if read.read_str()? != want { fail NotPlain {} } }
+priv fn object(read: std.json.Pull) fails { NotPlain, std.json.Bad } { if !(read.peek_kind()? is .Object) { fail NotPlain {} } }
+/// Steps over a value and says where it was.
+priv fn take(mut read: std.json.Pull) -> Place fails { std.json.Bad } {
+    let len = { let raw = read.read_raw()?; raw.len() }
+    Place { start: read.offset() - len, end: read.offset() }
+}
+/// Only a whole number or a string can be an id or a progress token.
+priv fn id_or_token(mut read: std.json.Pull) -> Place fails { std.json.Bad } {
+    if read.peek_kind()? is .Str { return take(mut read)? }
+    let ahead = read
+    let _ = ahead.read_i64()?
+    take(mut read)?
+}
+priv fn agrees(req: http.Request, header: str, want: str) -> bool {
+    match req.header(header) { .Some(got) => got == want, .None => false }
+}
+
+// The answer, written straight out
+
+priv const ANSWER_START: str = "{\"jsonrpc\":\"2.0\",\"result\":{\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"akimbo\",\"version\":\"0.0.1\"}},\"content\":[{\"type\":\"text\",\"text\":"
+
+/// The same JSON goes out twice: as text for the model, and as data for the program around it.
+priv fn answered(id: [u8], json: str) -> http.Response {
+    let out = std.bytes.Bytes.with_capacity(ANSWER_START.len() + json.len() * 3 + 64)
+    out.push_str(ANSWER_START)
+    std.json.push_str(mut out, json)
+    out.push_str("}],\"structuredContent\":")
+    out.push_str(json)
+    out.push_str("},\"id\":")
+    finish(move out, id)
+}
+
+priv fn refused(id: [u8], problem: str) -> http.Response {
+    let out = std.bytes.Bytes.with_capacity(ANSWER_START.len() + problem.len() * 2 + 64)
+    out.push_str(ANSWER_START)
+    std.json.push_str(mut out, problem)
+    out.push_str("}],\"isError\":true},\"id\":")
+    finish(move out, id)
+}
+
+priv fn finish(move out: std.bytes.Bytes, id: [u8]) -> http.Response {
+    out.push_bytes(id)
+    out.push_byte('}')
+    http.Response.bytes(200, out.into_vec()).with_content_type("application/json")
+}
+
+priv fn plain_parts(body: str) -> str fails { NotPlain } {
+    let plain = find_parts(body)?
+    "${body[plain.id.start..plain.id.end]} ${plain.name} ${body[plain.arguments.start..plain.arguments.end]}"
+}
+
+test "a plain call is read strictly" {
+    let meta = "{\"io.modelcontextprotocol/clientCapabilities\":{}, \"io.modelcontextprotocol/protocolVersion\" : \"2026-07-28\"}"
+    let params = "{\"name\":\"find\\u005faccount\", \"arguments\" :  {\"id\": 1} , \"_meta\":${meta}}"
+    assert plain_parts("{\"jsonrpc\":\"2.0\",\"id\" : 12 ,\"method\":\"tools/call\",\"params\": ${params} }")? == "12 find_account {\"id\": 1}"
+    assert (try plain_parts("{\"jsonrpc\":\"2.0\",\"id\":1,\"id\":2,\"method\":\"tools/call\",\"params\":${params}}")) is .Err(_)
+    assert (try plain_parts("{\"jsonrpc\":\"2.0\",\"id\":1.5,\"method\":\"tools/call\",\"params\":${params}}")) is .Err(_)
+    assert (try plain_parts("{\"jsonrpc\":\"2.0\",\"id\":1,\"x\":2,\"method\":\"tools/call\",\"params\":${params}}")) is .Err(_)
+    assert (try plain_parts("{\"id\":1,\"method\":\"tools/call\",\"params\":${params}}")) is .Err(_)
+}

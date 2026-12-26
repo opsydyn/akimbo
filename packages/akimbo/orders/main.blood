@@ -1,0 +1,106 @@
+namespace akimbo.orders
+
+// The words of the domain
+
+@derive(Copy, akimbo.Value, Eq, Show)
+@std.Json(transparent)
+struct OrderId { raw: u64 }
+
+@derive(Copy, akimbo.Value, Eq, Show)
+enum Status { Packing, Shipped, Cancelled }
+
+@derive(Copy, akimbo.Value, Eq, Show)
+struct Order { id: OrderId, status: Status }
+
+// What an agent can ask for
+
+/// Look up an order and its status.
+@derive(akimbo.Query)
+struct FindOrder { id: OrderId }
+
+/// Cancel an order that hasn't shipped yet.
+@derive(akimbo.Command)
+struct CancelOrder { id: OrderId }
+
+@derive(akimbo.Problems)
+enum FindOrderFailed { NoSuchOrder { id: OrderId } }
+
+@derive(akimbo.Problems)
+enum CancelOrderFailed { UnknownOrder { id: OrderId }, AlreadyShipped { id: OrderId } }
+
+impl akimbo.Answers<Order, FindOrderFailed> for FindOrder {}
+impl akimbo.Answers<Order, CancelOrderFailed> for CancelOrder {}
+
+// The workflows
+
+service LoadOrder { fn by_id(id: OrderId) -> Option<Order> }
+
+fn find(q: FindOrder) -> Order needs { LoadOrder } fails { FindOrderFailed } {
+    match LoadOrder.by_id(q.id) {
+        .Some(order) => order
+        .None => fail FindOrderFailed.NoSuchOrder { id: q.id }
+    }
+}
+
+fn cancel(c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFailed } {
+    match LoadOrder.by_id(c.id) {
+        .None => fail CancelOrderFailed.UnknownOrder { id: c.id }
+        .Some(order) => match order.status {
+            .Shipped => fail CancelOrderFailed.AlreadyShipped { id: c.id }
+            .Packing | .Cancelled => Order { status: .Cancelled, ..order }
+        }
+    }
+}
+
+// The edge
+
+impl akimbo.Failure for FindOrderFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem {
+        match case { .NoSuchOrder => .NotFound("No such order") }
+    }
+}
+impl akimbo.Failure for CancelOrderFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem {
+        match case {
+            .UnknownOrder => .NotFound("No such order")
+            .AlreadyShipped => .Conflict("The order has already shipped")
+        }
+    }
+}
+
+@derive(akimbo.Routes)
+enum Route { FindOrder(FindOrder), CancelOrder(CancelOrder) }
+
+fn run(route: Route) -> akimbo.Reply needs { LoadOrder } {
+    match route {
+        .FindOrder(q) => akimbo.answer(q, try find(q))
+        .CancelOrder(c) => akimbo.answer(c, try cancel(c))
+    }
+}
+
+const API: akimbo.Table = akimbo.table<Route>([
+    FindOrder.operation().get("/orders/{id}").as_tool(),
+    CancelOrder.operation().post("/orders/cancel").as_tool(),
+])
+
+layer Orders: akimbo.Api needs { LoadOrder } {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) }
+}
+
+// Stand-in for a real database
+
+layer TwoOrders: LoadOrder {
+    fn by_id(id: OrderId) -> Option<Order> {
+        match id.raw {
+            1 => .Some(Order { id, status: .Packing })
+            2 => .Some(Order { id, status: .Shipped })
+            _ => .None
+        }
+    }
+}
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, TwoOrders, Orders, akimbo.Server(API) } {
+        http.serve(8096)?
+    }
+}

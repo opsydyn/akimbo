@@ -1,0 +1,97 @@
+/// Two hands, one table: HTTP for people, MCP for agents.
+namespace akimbo
+
+priv const MCP_ID: u32 = 10_000
+
+pub layer Server(table: Table): http.App needs { Api } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        let id: u32 = 0
+        for each in table.bindings {
+            b.add(each.method, each.path.text(), id)?
+            id = id + 1
+        }
+        b.add(.Post, "/mcp", MCP_ID)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(_) { return unmatched(req) }
+        if req.route_id() == MCP_ID { return mcp_response(table, req) }
+        let found = table.bindings[req.route_id().to_u64()]
+        if found.method is .Get {
+            let args = url_args(found, req)
+            respond(found.op, args)
+        } else {
+            respond(found.op, req.body_bytes())
+        }
+    }
+}
+
+priv fn respond(op: Described, args: [u8]) -> http.Response needs { Api } {
+    match try Api.call(Call { name: op.name.raw, arguments: args }) {
+        .Ok(.Ok(json)) => json_response(if op.purpose is .Command { 201 } else { 200 }, move json)
+        .Ok(.Failed(json)) => match op.explain(json) {
+            .Some(problem) => problem_response(move problem)
+            .None => http.Response.status_problem(500)
+        }
+        .Err(bad) => problem_response(bad.explain())
+    }
+}
+
+/// Only a problem can make one, so a failure can never be sent as a success.
+@derive(Copy, Eq, Show)
+pub struct Status { priv code: u16 }
+pub fn Status.of(kind: Kind) -> Status {
+    match kind { .Invalid => Status { code: 400 }, .NotFound => Status { code: 404 }, .Conflict => Status { code: 409 } }
+}
+pub fn Status.number(s: Status) -> u16 { s.code }
+
+/// The status in the body and on the response come from the same value.
+priv fn problem_response(move problem: Explained) -> http.Response {
+    let status = Status.of(problem.kind)
+    let body = move problem.open
+    body.push(",\"status\":${status.code}}")
+    http.Response.text(status.code, move body).with_content_type(http.PROBLEM_MEDIA_TYPE)
+}
+
+/// No such path or method. Nothing of ours failed, so the type is `about:blank`.
+priv fn unmatched(req: http.Request) -> http.Response {
+    if req.match_status == 405 { http.Response.status_problem(405).with_header("Allow", req.allow) } else { http.Response.status_problem(404) }
+}
+
+priv fn json_response(status: u16, move json: str) -> http.Response {
+    http.Response.text(status, move json).with_content_type("application/json")
+}
+
+/// Path and query text become JSON, typed by the slots worked out when the table was built.
+priv fn url_args(b: Binding, req: http.Request) -> str {
+    let out = "{"
+    for i in 0..b.slots.len() {
+        if !b.slots[i].in_path { break }
+        push_arg(mut out, b.slots[i], req.param(i) ?? "")
+    }
+    if req.query().len() > 0 {
+        let pairs: Option<Vec<(str, str)>> = try http.parse_query_pairs(std.text.from_utf8_lossy(req.query()))
+        if pairs is .Some(found) { for pair in found { push_query(mut out, b, pair.0, pair.1) } }
+    }
+    out.push("}")
+    out
+}
+
+/// The path always wins: /users/1?id=2 must not read user 2. A name nobody declared is dropped.
+priv fn push_query(mut out: str, b: Binding, name: str, raw: str) {
+    for each in b.slots { if each.name == name { if !each.in_path { push_arg(mut out, each, raw) }; return } }
+}
+
+priv fn push_arg(mut out: str, slot: Slot, raw: str) {
+    if out.len() > 1 { out.push(",") }
+    out.push(slot.opening)
+    let whole: Option<i64> = if slot.takes is .Whole { try std.num.parse_i64(raw) } else { .None }
+    if whole is .Some(_) || (slot.takes is .Truth && (raw == "true" || raw == "false")) { out.push(raw) } else { out.push(std.json.encode(raw)) }
+}
+
+/// "integer" for both {"type":"integer"} and {"type":["integer","null"]}.
+pub fn base_type(p: std.json.Value) -> str {
+    let kind = get(p, "type") ?? .Null
+    if kind.as_str() is .Some(s) { return s.clone() }
+    if (try kind.at(0)) is .Ok(first) { if first.as_str() is .Some(s) { return s.clone() } }
+    ""
+}

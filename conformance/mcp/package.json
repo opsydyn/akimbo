@@ -1,0 +1,6 @@
+{
+  "name": "akimbo-mcp-check",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@modelcontextprotocol/client": "2.6.0" }
+}

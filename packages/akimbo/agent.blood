@@ -1,0 +1,105 @@
+/// The MCP hand: stateless 2026-07-28 over HTTP, built from the same table.
+namespace akimbo
+
+pub fn tools(t: Table) -> Vec<mcp.Tool> fails { mcp.Error } {
+    let out: Vec<mcp.Tool> = Vec.new()
+    for b in t.bindings {
+        if !b.tool { continue }
+        let hints = mcp.Tool.Annotations { read_only_hint: .Some(b.op.purpose is .Query) }
+        out.push(
+            mcp.Tool.new(b.op.name.text(), b.op.about.clone(), mcp.Schema.from_value(b.op.input)?)
+                .with_output_schema(mcp.Schema.from_value(b.op.output)?)
+                .with_annotations(hints),
+        )
+    }
+    out
+}
+
+priv fn rpc_error(status: u16, code: i64, message: str) -> http.Response {
+    json_response(status, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":${code},\"message\":${std.json.encode(message)}}}")
+}
+
+priv fn text_at(v: std.json.Value, path: [str]) -> str {
+    let cur = v.clone()
+    for key in path { cur = get(cur, key) ?? .Null }
+    match cur.as_str() { .Some(s) => s.clone(), .None => "" }
+}
+
+/// The spec makes servers refuse requests whose routing headers disagree with the body.
+priv fn header_mismatch(req: http.Request, body: std.json.Value) -> Option<str> {
+    let method = text_at(body, ["method"])
+    let version = text_at(body, ["params", "_meta", "io.modelcontextprotocol/protocolVersion"])
+    if (req.header("mcp-protocol-version") ?? "") != version || version == "" { return .Some("MCP-Protocol-Version") }
+    if (req.header("mcp-method") ?? "") != method { return .Some("Mcp-Method") }
+    if method == "tools/call" && (req.header("mcp-name") ?? "") != text_at(body, ["params", "name"]) {
+        return .Some("Mcp-Name")
+    }
+    .None
+}
+
+priv fn mcp_response(table: Table, req: http.Request) -> http.Response needs { Api } {
+    if req.header("origin") is .Some(_) { return rpc_error(403, -32600, "browser origins are not allowed") }
+    if plain_call(req) is .Some(plain) {
+        if table.tool(plain.name) is .Some(at) {
+            let body = req.body_bytes()
+            let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
+            return match run_tool(table.bindings[at].op, plain.name, given) {
+                .Ok(json) => answered(within(plain.id, body), json)
+                .Err(problem) => refused(within(plain.id, body), problem)
+            }
+        }
+    }
+    session_response(table, req)
+}
+
+/// The operation's JSON, or the problem to tell the agent about.
+priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api } {
+    match try Api.call(Call { name, arguments }) {
+        .Ok(.Ok(json)) => .Ok(json)
+        .Ok(.Failed(json)) => match op.explain(json) {
+            // The same problem HTTP sends, without a status: agents have no use for one.
+            .Some(problem) => .Err(problem.closed())
+            .None => .Err("{\"type\":\"about:blank\",\"title\":\"Internal Server Error\"}")
+        }
+        .Err(bad) => .Err(bad.explain().closed())
+    }
+}
+
+/// Where a tool's binding is. `None` for operations that weren't offered to agents.
+priv fn Table.tool(t: Table, name: str) -> Option<u64> {
+    for i in 0..t.bindings.len() {
+        if t.bindings[i].tool && t.bindings[i].op.name.raw == name { return .Some(i) }
+    }
+    .None
+}
+
+/// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
+priv fn session_response(table: Table, req: http.Request) -> http.Response needs { Api } {
+    let body = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return rpc_error(400, -32700, "invalid JSON") }
+    if header_mismatch(req, body) is .Some(name) {
+        return rpc_error(400, -32020, "Header mismatch: ${name} does not match the body")
+    }
+    try {
+        let catalog = mcp.Catalog.new(tools: tools(table)?)?
+        let session = mcp.Session.new(mcp.Session.Config.new("akimbo", "0.0.1"), move catalog)?
+        if session.feed(req.body_bytes()) is .Some(event) {
+            match move event {
+                .CallTool(call) => {
+                    let at = table.tool(call.name) ?? 0
+                    let result = match run_tool(table.bindings[at].op, call.name, call.arguments_raw) {
+                        .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: .Some(mcp.JsonObject.parse(json)?) }
+                        .Err(problem) => mcp.Tool.Result.error(problem)
+                    }
+                    let _ = session.reply_tool(call.id, move result)
+                }
+                _ => ()
+            }
+        }
+        for frame in session.take_outbound() {
+            let json = std.text.from_utf8_lossy(frame.bytes.view_of())
+            let status: u16 = if json.contains("\"code\":-32601") { 404 } else if json.contains("\"code\":-32022") { 400 } else { 200 }
+            return json_response(status, json)
+        }
+        http.Response.status(202)
+    } catch { mcp.Error { message, .. } => rpc_error(500, -32603, message) }
+}

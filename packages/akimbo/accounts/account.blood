@@ -1,0 +1,19 @@
+namespace akimbo.accounts.domain
+
+@derive(Copy, Eq, Show)
+pub struct AccountId { pub number: u64 }
+
+@derive(Eq, Show)
+pub struct Name { priv raw: str }
+@derive(Eq, Show)
+pub enum NameRejected { Empty }
+
+pub fn Name.parse(raw: str) -> Name fails { NameRejected } {
+    let name = raw.trim()
+    if name == "" { fail NameRejected.Empty }
+    Name { raw: name }
+}
+pub fn Name.text(n: Name) -> str { n.raw.clone() }
+
+@derive(Eq, Show)
+pub struct Account { pub id: AccountId, pub name: Name, pub email: Email }

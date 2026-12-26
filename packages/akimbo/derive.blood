@@ -1,0 +1,166 @@
+/// One word per type. Each of these writes only what a person would otherwise retype.
+namespace akimbo
+
+// What an app writes
+
+/// A value: something with JSON and a schema.
+@deriver(expand_derives: [std.Json, std.JsonSchema])
+pub trait Value {}
+/// A question. Changes nothing.
+@deriver(expand_derives: [std.Json, std.JsonSchema, akimbo.Named, akimbo.Fields, akimbo.ChangesNothing])
+pub trait Query {}
+/// A decision. Changes something.
+@deriver(expand_derives: [std.Json, std.JsonSchema, akimbo.Named, akimbo.Fields, akimbo.ChangesSomething])
+pub trait Command {}
+/// The ways an operation can fail, as callers see them.
+@deriver(expand_derives: [std.Json, std.JsonSchema, akimbo.Cases])
+pub trait Problems {}
+
+// What those words stand for
+
+@deriver(akimbo.derive_mark)
+pub trait ChangesNothing {}
+@deriver(akimbo.derive_mark)
+pub trait ChangesSomething {}
+pub fn derive_mark(s: std.meta.Schema) -> std.meta.DerivePlan { std.meta.emit(std.meta.builder(s), []) }
+
+@deriver(akimbo.derive_named, uses: [akimbo.x_name])
+pub trait Named { fn operation_name() -> OperationName }
+
+@budget(max_steps: 1000000)
+pub fn derive_named(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let info = std.meta.def_info(s, s.target)
+        if info.doc == "" {
+            fail std.meta.Refused { field: "", reason: "say what this operation does in a `///` comment: people and agents will read it" }
+        }
+        let make = std.meta.declared_use(s, "akimbo.x_name")?
+        let b = std.meta.builder(s)
+        let text = std.text.camel_case(info.name, '_')
+        let body = quote { $make($text) }
+        std.meta.emit_one(b, "operation_name", std.meta.OverflowMode.Default, body)
+    } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
+
+/// Writes `{T}.Field`, the names of the operation's fields, so an app can point at one without a string.
+@deriver(akimbo.derive_fields, outputs: ["enum {T}.Field", "impl akimbo.InputField for {T}.Field"], uses: [akimbo.InputField, akimbo.x_pointer])
+pub trait Fields {}
+
+@budget(max_steps: 1000000)
+pub fn derive_fields(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let info = std.meta.def_info(s, s.target)
+        let input_field = std.meta.declared_use(s, "akimbo.InputField")?
+        let pointer = std.meta.declared_use(s, "akimbo.x_pointer")?
+        let b = std.meta.builder(s)
+        let field_ty = std.meta.push_ty(mut b, std.meta.TyNode.Emitted { item: 0 })
+        let cases: Vec<std.meta.Variant> = Vec.new()
+        let arms: Vec<std.meta.MatchArm> = Vec.new()
+        for f in s.fields() {
+            let name = f.name
+            let case = pascal(name)
+            cases.push(std.meta.Variant { name: case.clone(), fields: [], attrs: [] })
+            let pat = std.meta.push_pat(mut b, std.meta.PatNode.Variant { ty: std.meta.emitted_def(0), variant: case.clone(), fields: [] })
+            arms.push(std.meta.arm(mut b, pat, quote { $pointer($name) }))
+        }
+        if cases.len() == 0 { return std.meta.emit(b, []) }
+        let self_ = std.meta.param(mut b, 0u32)
+        std.meta.items(b, [
+            std.meta.Item.Type { name: info.name.concat(".Field"), linear: false, variants: cases },
+            std.meta.Item.Impl {
+                trait_def: input_field
+                self_type: field_ty
+                fns: [std.meta.ImplFn { name: "pointer", overflow: std.meta.OverflowMode.Default, body: quote { match $self_ { ..$arms } } }]
+            },
+        ])
+    } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
+priv fn pascal(name: str) -> str {
+    let out = ""
+    for part in std.text.split(name, "_") {
+        if part.len() > 0 { out.push(part[0..1].upper()); out.push(part[1..part.len()]) }
+    }
+    out
+}
+
+/// Writes `{T}.Case`, the failure's cases without their data, so an app can say what each one means.
+@deriver(akimbo.derive_cases, outputs: ["default", "enum {T}.Case"], uses: [akimbo.x_problem])
+pub trait Cases { fn known() -> Vec<KnownProblem> }
+
+@budget(max_steps: 1000000)
+pub fn derive_cases(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let info = std.meta.def_info(s, s.target)
+        let explain = std.meta.declared_use(s, "akimbo.x_problem")?
+        let b = std.meta.builder(s)
+        let target_ty = std.meta.named_ty(mut b, s.target)
+        let case_ty = std.meta.push_ty(mut b, std.meta.TyNode.Emitted { item: 0 })
+        let cases: Vec<std.meta.Variant> = Vec.new()
+        let known: Vec<std.meta.Expr> = Vec.new()
+        for v in s.variants() {
+            let name = v.name
+            cases.push(std.meta.Variant { name: name.clone(), fields: [], attrs: [] })
+            let case = std.meta.enum_unit(mut b, std.meta.emitted_def(0), name)
+            known.push(quote { $explain::<$case_ty>($name, $case) })
+        }
+        std.meta.items(b, [
+            std.meta.Item.Type { name: info.name.concat(".Case"), linear: false, variants: cases },
+            std.meta.Item.Impl {
+                trait_def: s.trait_def
+                self_type: target_ty
+                fns: [std.meta.ImplFn { name: "known", overflow: std.meta.OverflowMode.Default, body: quote { [..$known] } }]
+            },
+        ])
+    } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
+
+/// The union of everything an app can be asked.
+@deriver(akimbo.derive_routes, uses: [akimbo.x_name, akimbo.x_argument, akimbo.x_unknown])
+pub trait Routes {
+    fn names() -> Vec<OperationName>
+    fn parse(call: Call) -> Self fails { Invalid }
+}
+
+@budget(max_steps: 4000000)
+pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let make = std.meta.declared_use(s, "akimbo.x_name")?
+        let argument = std.meta.declared_use(s, "akimbo.x_argument")?
+        let unknown = std.meta.declared_use(s, "akimbo.x_unknown")?
+        let b = std.meta.builder(s)
+        let target = s.target
+        let target_ty = std.meta.named_ty(mut b, target)
+        let call = std.meta.param(mut b, 0u32)
+        let arms: Vec<std.meta.MatchArm> = Vec.new()
+        let names: Vec<std.meta.Expr> = Vec.new()
+        for v in s.variants() {
+            let case = v.name
+            if !v.positional || v.fields.len() != 1 {
+                fail std.meta.Refused { field: case.clone(), reason: "each case holds one operation, like `FindAccount(FindAccount)`" }
+            }
+            let payload = v.fields[0].ty
+            let held = match std.meta.ty_node(s, payload) { .Named { def, .. } => std.meta.def_info(s, def).name, _ => "" }
+            if held != case {
+                fail std.meta.Refused { field: case.clone(), reason: "this case is called `${case}` but holds `${held}`: give them the same name" }
+            }
+            let text = std.text.camel_case(case, '_')
+            let pat = std.meta.str_pat(mut b, text)
+            arms.push(std.meta.arm(mut b, pat, quote { $target.$case($argument::<$payload>($call)?) }))
+            names.push(quote { $make($text) })
+        }
+        std.meta.emit(b, [
+            std.meta.ImplFn { name: "names", overflow: std.meta.OverflowMode.Default, body: quote { [..$names] } },
+            std.meta.ImplFn { name: "parse", overflow: std.meta.OverflowMode.Default, body: quote { match $call.name { ..$arms, _ => $unknown::<$target_ty>($call)? } } },
+        ])
+    } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
+
+// Called only by the code above. A derive can't reach a `priv` name, hence the `x_`.
+
+pub fn x_name(raw: str) -> OperationName { OperationName { raw: raw.clone() } }
+pub fn x_pointer(name: str) -> Pointer { Pointer { raw: "#/${name}" } }
+pub fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }
+pub fn x_argument<Q: std.Json>(call: Call) -> Q fails { Invalid } {
+    std.json.decode_bytes<Q>(call.arguments) catch { bad => fail unreadable(bad.format()) }
+}
+pub fn x_unknown<Route>(call: Call) -> Route fails { Invalid } { fail unreadable("there is no operation called ${call.name}") }

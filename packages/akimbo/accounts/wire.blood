@@ -1,0 +1,61 @@
+/// What callers send and receive, and how that maps to the domain. Nothing here decides anything.
+namespace akimbo.accounts
+
+// find_account
+
+/// Look up one account by id.
+@derive(akimbo.Query)
+pub struct FindAccount { pub id: u64 }
+
+@derive(akimbo.Value)
+pub struct AccountView { pub id: u64, pub name: str, pub email: str }
+
+@derive(akimbo.Problems)
+pub enum FindProblem { NoSuchAccount { id: u64 } }
+
+impl akimbo.Answers<AccountView, FindProblem> for FindAccount {}
+impl akimbo.Failure for FindProblem.Case {
+    fn problem(case: Self) -> akimbo.Problem {
+        match case { .NoSuchAccount => .NotFound("No such account") }
+    }
+}
+
+pub fn view(a: domain.Account) -> AccountView { AccountView { id: a.id.number, name: a.name.text(), email: a.email.text() } }
+pub fn find_problem(bad: domain.FindFailed) -> FindProblem {
+    match bad { .NoSuchAccount { id } => .NoSuchAccount { id: id.number } }
+}
+
+// register_account
+
+/// Register an account.
+@derive(akimbo.Command)
+pub struct RegisterAccount { pub name: str, pub email: str }
+
+@derive(akimbo.Value)
+pub struct Registered { pub id: u64 }
+
+@derive(akimbo.Problems)
+pub enum RegisterProblem { EmailTaken { email: str } }
+
+impl akimbo.Answers<Registered, RegisterProblem> for RegisterAccount {}
+impl akimbo.Failure for RegisterProblem.Case {
+    fn problem(case: Self) -> akimbo.Problem {
+        match case { .EmailTaken => .Conflict("Email already in use") }
+    }
+}
+
+/// Checks every field, then builds the form or reports every mistake.
+pub fn registration(c: RegisterAccount) -> domain.Registration fails { akimbo.Invalid } {
+    let (name, email) = akimbo.both(
+        akimbo.field(RegisterAccount.Field.Name, try domain.Name.parse(c.name), say_name),
+        akimbo.field(RegisterAccount.Field.Email, try domain.Email.parse(c.email), say_email),
+    )?
+    domain.Registration { name, email }
+}
+fn say_name(bad: domain.NameRejected) -> str { match bad { .Empty => "can't be empty" } }
+fn say_email(bad: domain.EmailRejected) -> str { match bad { .NotAnAddress => "isn't an email address" } }
+
+pub fn registered(event: domain.AccountRegistered) -> Registered { Registered { id: event.account.id.number } }
+pub fn register_problem(bad: domain.RegisterFailed) -> RegisterProblem {
+    match bad { .EmailTaken { email } => .EmailTaken { email: email.text() } }
+}

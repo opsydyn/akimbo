@@ -1,0 +1,68 @@
+/// Whole requests, run in memory as Blood's server does, without the network.
+/// `blood bench -k account --save main`, then `--compare main` after a change.
+namespace akimbo.accounts
+
+priv fn ask(name: str) -> str {
+    let head = "Host: 127.0.0.1:8096\r\n"
+    let json = "Content-Type: application/json\r\n"
+    let mcp_head = "Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: find_account\r\n"
+    let call = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"find_account\",\"arguments\":{\"id\":1},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientInfo\":{\"name\":\"b\",\"version\":\"1\"},\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
+    let post = "{\"name\":\"Bob Marley\",\"email\":\"bob.marley.long.address@example.com\"}"
+    let bad = "{\"name\":\" \",\"email\":\"nope\"}"
+    match name {
+        "get" => "GET /accounts/1 HTTP/1.1\r\n${head}\r\n"
+        "missing" => "GET /accounts/9 HTTP/1.1\r\n${head}\r\n"
+        "post" => "POST /accounts HTTP/1.1\r\n${head}${json}Content-Length: ${post.len()}\r\n\r\n${post}"
+        "bad" => "POST /accounts HTTP/1.1\r\n${head}${json}Content-Length: ${bad.len()}\r\n\r\n${bad}"
+        "nope" => "POST /nope HTTP/1.1\r\n${head}${json}${mcp_head}Content-Length: ${call.len()}\r\n\r\n${call}"
+        "nopeget" => "GET /nope HTTP/1.1\r\n${head}\r\n"
+        _ => "POST /mcp HTTP/1.1\r\n${head}${json}${mcp_head}Content-Length: ${call.len()}\r\n\r\n${call}"
+    }
+}
+
+priv fn drive(router: http.Router, raw: str, times: u64, mut tx: std.bytes.Bytes) -> u64 needs { http.App } {
+    let rx = std.bytes.Bytes.with_capacity(raw.len() + 64)
+    rx.push_str(raw)
+    let keep: u64 = 0
+    for i in 0..times {
+        tx.clear()
+        let scan: u64 = 0
+        let parsed = http.next_request(rx.view_of(), mut scan, 65536)
+        match parsed {
+            http.Parsed.Whole { req } => {
+                let whole = http.Request.from_wire(req, move rx)
+                let _ = http.response_service(router, mut whole, b"", mut tx)
+                keep = keep.wrapping_add(tx.len())
+                rx = whole.into_rx()
+            }
+            _ => return 0
+        }
+    }
+    keep
+}
+
+priv fn many(name: str, times: u64) -> u64 {
+    provide { OnlyAda, AdaIsTaken, AlwaysTwo, Accounts, akimbo.Server(API) } {
+        let .Ok(router) = try http.compile_app() else { return 0 }
+        let tx = std.bytes.Bytes.with_capacity(4096)
+        drive(router, ask(name), times, mut tx)
+    }
+}
+
+pub fn bench_account_get(mut b: std.perf.Bencher) -> u64 { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("get", 1000)) }; k }
+pub fn bench_account_missing(mut b: std.perf.Bencher) -> u64 { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("missing", 1000)) }; k }
+pub fn bench_account_tool(mut b: std.perf.Bencher) -> u64 { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("mcp", 1000)) }; k }
+
+// 1,000 requests each. A change that allocates more per request stops the test.
+@budget(max_heap_allocs: 2100)
+priv fn get_within_budget() -> u64 { many("get", 1000) }
+@budget(max_heap_allocs: 2100)
+priv fn missing_within_budget() -> u64 { many("missing", 1000) }
+@budget(max_heap_allocs: 3100)
+priv fn tool_within_budget() -> u64 { many("mcp", 1000) }
+
+test "requests stay within their allocation budget" {
+    assert get_within_budget() > 0
+    assert missing_within_budget() > 0
+    assert tool_within_budget() > 0
+}

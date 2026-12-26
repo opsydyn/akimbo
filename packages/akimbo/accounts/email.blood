@@ -1,0 +1,15 @@
+namespace akimbo.accounts.domain
+
+/// An address someone could receive mail at. The field is private, so having one means it was checked.
+@derive(Eq, Show)
+pub struct Email { priv raw: str }
+@derive(Eq, Show)
+pub enum EmailRejected { NotAnAddress }
+
+pub fn Email.parse(raw: str) -> Email fails { EmailRejected } {
+    let address = raw.trim()
+    let parts = std.text.split_views(address, "@")
+    if parts.len() != 2 || parts[0] == "" || !parts[1].contains(".") { fail EmailRejected.NotAnAddress }
+    Email { raw: address }
+}
+pub fn Email.text(e: Email) -> str { e.raw.clone() }

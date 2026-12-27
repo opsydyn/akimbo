@@ -34,27 +34,36 @@ pub fn Path.fields(p: Path) -> Vec<str> {
 
 pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot> }
 
-/// One field a URL can fill, worked out when the table is built. Path fields come first, in path order.
-pub struct Slot { priv name: str, priv opening: str, priv takes: Takes, priv in_path: bool }
+/// Where a request carries a field. The server and every generated client read this, so they can't disagree.
 @derive(Copy, Eq, Show)
-priv enum Takes { Whole, Truth, Text }
+pub enum Source { Path, Query, Body }
 
-priv fn slot(op: Described, name: str, in_path: bool) -> Slot {
-    let kind = if prop(op.input, name) is .Some(p) { base_type(p) } else { "" }
-    Slot {
-        name: name.clone()
-        opening: "${std.json.encode(name)}:"
-        takes: if kind == "integer" { .Whole } else if kind == "boolean" { .Truth } else { .Text }
-        in_path
-    }
+/// One field of the input, worked out when the table is built. Path fields come first, in path order.
+pub struct Slot { priv name: str, priv opening: str, priv takes: Takes, priv source: Source }
+@derive(Copy, Eq, Show)
+priv enum Takes { Whole, Fraction, Truth, Text, Nested }
+
+priv fn slot(op: Described, name: str, source: Source) -> Slot {
+    let shape = prop(op.input, name) ?? .Null
+    let takes: Takes = if shape is .Null { .Text } else { match base_type(shape) {
+        "integer" => .Whole
+        "number" => .Fraction
+        "boolean" => .Truth
+        "string" => .Text
+        "" => if get(shape, "anyOf") is .Some(_) { .Text } else { .Nested }
+        _ => .Nested
+    } }
+    Slot { name: name.clone(), opening: "${std.json.encode(name)}:", takes, source }
 }
+priv fn has_body(method: http.Method) -> bool { !(method is .Get | .Delete) }
 
 priv fn bind(move op: Described, method: http.Method, raw: str) -> Binding {
     let path = Path.of(raw)
     let slots: Vec<Slot> = Vec.new()
-    for name in path.fields() { slots.push(slot(op, name, true)) }
+    for name in path.fields() { slots.push(slot(op, name, .Path)) }
+    let rest: Source = if has_body(method) { .Body } else { .Query }
     for name in keys(get(op.input, "properties") ?? .Null) {
-        if !path.fields().contains(name) { slots.push(slot(op, name, false)) }
+        if !path.fields().contains(name) { slots.push(slot(op, name, rest)) }
     }
     Binding { op, method, path, slots }
 }
@@ -106,6 +115,8 @@ pub enum Mistake {
     NoBinding { operation: OperationName }
     MalformedPath { operation: OperationName, path: str }
     PathFieldMissing { operation: OperationName, field: str }
+    /// A list or an object can't be written in a URL. Bind to QUERY or POST, or take the parts one by one.
+    NotForUrls { operation: OperationName, field: str }
     /// RFC 9457 already gives this name a meaning.
     ReservedProblemField { operation: OperationName, field: str }
     /// MCP needs a tool to answer with a JSON object, not a list or a bare value.
@@ -132,6 +143,9 @@ pub fn mistakes(t: Table) -> Vec<Mistake> {
                 .Field(name) => if prop(b.op.input, name) is .None { out.push(.PathFieldMissing { operation: operation.clone(), field: name.clone() }) }
                 .Fixed(_) => ()
             }
+        }
+        for each in b.slots {
+            if each.takes is .Nested && !(each.source is .Body) { out.push(.NotForUrls { operation: operation.clone(), field: each.name.clone() }) }
         }
     }
     for b in t.bindings {

@@ -15,12 +15,6 @@ pub layer Server(table: Table): http.App needs { Api } {
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(_) { return unmatched(req) }
         if req.route_id() == MCP_ID { return mcp_response(table.contract, req) }
-        let found = table.bindings[req.route_id().to_u64()]
-        if found.method is .Get {
-            let args = url_args(found, req)
-            respond(found.op, args)
-        } else {
-            respond(found.op, req.body_bytes())
-        }
+        serve(table.bindings[req.route_id().to_u64()], req)
     }
 }

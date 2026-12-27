@@ -32,7 +32,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 | Server | `server.blood` | HTTP, Agent | `http` `mcp` `jsonrpc` |
 | Accounts domain | `accounts/account.blood` `accounts/email.blood` `accounts/find_account.blood` `accounts/register_account.blood` | nothing | none |
 | Accounts storage | `accounts/storage.blood` | Accounts domain | none |
-| Examples | `accounts/wire.blood` `accounts/main.blood` `accounts/bench.blood` `accounts/storage_tests.blood` `demo/main.blood` `orders/main.blood` | Server, Publishing, Accounts storage | `http` `mcp` `jsonrpc` |
+| Examples | `accounts/wire.blood` `accounts/main.blood` `accounts/bench.blood` `accounts/storage_tests.blood` `demo/main.blood` `orders/main.blood` `tests/rooms.blood` | Server, Publishing, Accounts storage | `http` `mcp` `jsonrpc` |
 
 "May use" carries on down: HTTP may use Bindings, so it may use Contract too.
 

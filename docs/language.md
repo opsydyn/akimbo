@@ -31,7 +31,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Invalid | The problem of a request we can't read, with every mistake in it | `Invalid` `InvalidField` |
 | Pointer | Where in a request something is, such as `#/email` | `Pointer` `InputField` `Fields` |
 | Binding | How an operation is reached over HTTP: its method and path | `Binding` `Reads` `Writes` |
-| Path | Where a binding lives, such as `/accounts/{id}` | `Path` `Segment` `Slot` |
+| Path | Where a binding lives, such as `/accounts/{id}` | `Path` `Segment` `Slot` `Source` |
 | Status | The HTTP number for a kind of problem | `Status` |
 | Table | A contract and every binding to it, checked when it's built | `Table` |
 | Mistake | Something wrong with a table that the compiler can't see | `Mistake` |

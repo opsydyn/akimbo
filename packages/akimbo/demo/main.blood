@@ -74,7 +74,7 @@ const API: akimbo.Table = api()
 fn api() -> akimbo.Table {
     akimbo.table<Route>([
         FindAccount.operation().as_tool().get("/accounts/{id}"),
-        RegisterAccount.operation().post("/accounts"),
+        RegisterAccount.operation().post("/accounts").created(),
     ])
 }
 
@@ -97,7 +97,7 @@ test "an operation can't be a tool only sometimes" {
     let mixed = akimbo.draft<Route>([
         FindAccount.operation().as_tool().get("/accounts/{id}"),
         FindAccount.operation().query("/accounts/find"),
-        RegisterAccount.operation().post("/accounts"),
+        RegisterAccount.operation().post("/accounts").created(),
     ])
     let found = akimbo.mistakes(mixed)
     assert found.len() == 1

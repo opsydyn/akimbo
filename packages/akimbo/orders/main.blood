@@ -26,7 +26,7 @@ struct CancelOrder { id: OrderId }
 enum FindOrderFailed { NoSuchOrder { id: OrderId } }
 
 @derive(akimbo.Problems)
-enum CancelOrderFailed { UnknownOrder { id: OrderId }, AlreadyShipped { id: OrderId } }
+enum CancelOrderFailed { NoSuchOrder { id: OrderId }, AlreadyShipped { id: OrderId } }
 
 impl akimbo.Answers<Order, FindOrderFailed> for FindOrder {}
 impl akimbo.Answers<Order, CancelOrderFailed> for CancelOrder {}
@@ -44,7 +44,7 @@ fn find(q: FindOrder) -> Order needs { LoadOrder } fails { FindOrderFailed } {
 
 fn cancel(c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFailed } {
     match LoadOrder.by_id(c.id) {
-        .None => fail CancelOrderFailed.UnknownOrder { id: c.id }
+        .None => fail CancelOrderFailed.NoSuchOrder { id: c.id }
         .Some(order) => match order.status {
             .Shipped => fail CancelOrderFailed.AlreadyShipped { id: c.id }
             .Packing | .Cancelled => Order { status: .Cancelled, ..order }
@@ -62,7 +62,7 @@ impl akimbo.Failure for FindOrderFailed.Case {
 impl akimbo.Failure for CancelOrderFailed.Case {
     fn problem(case: Self) -> akimbo.Problem {
         match case {
-            .UnknownOrder => .NotFound("No such order")
+            .NoSuchOrder => .NotFound("No such order")
             .AlreadyShipped => .Conflict("The order has already shipped")
         }
     }
@@ -80,7 +80,7 @@ fn run(route: Route) -> akimbo.Reply needs { LoadOrder } {
 
 const API: akimbo.Table = akimbo.table<Route>([
     FindOrder.operation().as_tool().get("/orders/{id}"),
-    CancelOrder.operation().as_tool().post("/orders/cancel"),
+    CancelOrder.operation().as_tool().post("/orders/{id}/cancel"),
 ])
 
 layer Orders: akimbo.Api needs { LoadOrder } {

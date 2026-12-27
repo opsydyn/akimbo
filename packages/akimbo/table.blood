@@ -32,7 +32,17 @@ pub fn Path.fields(p: Path) -> Vec<str> {
     out
 }
 
-pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot> }
+/// Success is 200, unless the author says something was `created()`.
+pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot>, pub success: Status }
+pub fn Binding.created(move b: Binding) -> Binding { b.success = Status { code: 201 }; b }
+
+/// Only a problem or a binding can make one, so a failure can never be sent as a success.
+@derive(Copy, Eq, Show)
+pub struct Status { priv code: u16 }
+pub fn Status.of(kind: Kind) -> Status {
+    match kind { .Invalid => Status { code: 400 }, .NotFound => Status { code: 404 }, .Conflict => Status { code: 409 } }
+}
+pub fn Status.number(s: Status) -> u16 { s.code }
 
 /// Where a request carries a field. The server and every generated client read this, so they can't disagree.
 @derive(Copy, Eq, Show)
@@ -65,7 +75,7 @@ priv fn bind(move op: Described, method: http.Method, raw: str) -> Binding {
     for name in keys(get(op.input, "properties") ?? .Null) {
         if !path.fields().contains(name) { slots.push(slot(op, name, rest)) }
     }
-    Binding { op, method, path, slots }
+    Binding { op, method, path, slots, success: Status { code: 200 } }
 }
 
 /// Methods that fit a query.
@@ -119,6 +129,10 @@ pub enum Mistake {
     NotForUrls { operation: OperationName, field: str }
     /// RFC 9457 already gives this name a meaning.
     ReservedProblemField { operation: OperationName, field: str }
+    /// `@std.Json(rename_all)` or `(tag)` on the failure hides this case from us, so callers would only see a 500.
+    FailureRenamed { operation: OperationName, case: str }
+    /// A problem's type must mean one thing. Give both the same title, kind and fields, or give one another name.
+    FailureMeansTwoThings { first: OperationName, second: OperationName, case: str }
     /// Bound twice, and offered to agents only once. Say the same both times.
     ToolOnlySometimes { operation: OperationName }
 }
@@ -126,7 +140,17 @@ pub enum Mistake {
 /// Empty means the table is sound.
 pub fn mistakes(t: Table) -> Vec<Mistake> {
     let out: Vec<Mistake> = Vec.new()
+    let meanings: Map<str, (OperationName, str)> = Map.new()
     for op in t.contract.operations {
+        for each in op.known {
+            let case = each.type_.name()
+            if !op.writes(each) { out.push(.FailureRenamed { operation: op.name.clone(), case: case.clone() }) }
+            let means = "${each.kind} ${each.opening} ${op.fields_of(each).encode()}"
+            match meanings.get_view(case) {
+                .Some(other) => if other.1 != means { out.push(.FailureMeansTwoThings { first: other.0.clone(), second: op.name.clone(), case: case.clone() }) }
+                .None => { meanings.insert(case.clone(), (op.name.clone(), means)); () }
+            }
+        }
         for b in t.bindings {
             if b.op.name == op.name && b.op.exposure != op.exposure { out.push(.ToolOnlySometimes { operation: op.name.clone() }) }
         }

@@ -1,0 +1,44 @@
+/// Failures that would confuse a caller, each stopped when the table is built.
+namespace akimbo.tests.failures
+
+@derive(akimbo.Value, Eq, Show)
+struct Done { id: u64 }
+
+/// Its JSON says `outOfStock`, which isn't the name we'd look for.
+@derive(akimbo.Command)
+struct Buy { id: u64 }
+@derive(akimbo.Problems)
+@std.Json(rename_all: "camelCase")
+enum BuyFailed { OutOfStock { id: u64 } }
+impl akimbo.Failure for BuyFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .OutOfStock => .Conflict("Out of stock") } } }
+impl akimbo.Answers<Done, BuyFailed> for Buy {}
+
+/// Reads a thing.
+@derive(akimbo.Query)
+struct Read { id: u64 }
+@derive(akimbo.Problems)
+enum ReadFailed { Missing { id: u64 } }
+impl akimbo.Failure for ReadFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .Missing => .NotFound("No such thing") } } }
+impl akimbo.Answers<Done, ReadFailed> for Read {}
+
+/// Means something else by the same name.
+@derive(akimbo.Command)
+struct Write { id: u64 }
+@derive(akimbo.Problems)
+enum WriteFailed { Missing { page: str } }
+impl akimbo.Failure for WriteFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .Missing => .Conflict("A page is missing") } } }
+impl akimbo.Answers<Done, WriteFailed> for Write {}
+
+@derive(akimbo.Routes)
+enum Route { Buy(Buy), Read(Read), Write(Write) }
+
+test "a failure must keep its name, and mean one thing" {
+    let found = akimbo.mistakes(akimbo.draft<Route>([
+        Buy.operation().post("/buy"),
+        Read.operation().get("/things/{id}"),
+        Write.operation().put("/things/{id}"),
+    ]))
+    assert found.len() == 2
+    assert found[0] is .FailureRenamed { case, .. } && case == "OutOfStock"
+    assert found[1] is .FailureMeansTwoThings { case, .. } && case == "Missing"
+}

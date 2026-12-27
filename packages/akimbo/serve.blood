@@ -1,9 +1,10 @@
 /// The HTTP hand: requests become calls, and replies become responses.
 namespace akimbo
 
-priv fn respond(op: Described, args: [u8]) -> http.Response needs { Api } {
+priv fn respond(b: Binding, args: [u8]) -> http.Response needs { Api } {
+    let op = b.op
     match try Api.call(Call { name: op.name.raw, arguments: args }) {
-        .Ok(.Ok(json)) => json_response(if op.purpose is .Command { 201 } else { 200 }, move json)
+        .Ok(.Ok(json)) => json_response(b.success.code, move json)
         .Ok(.Failed(json)) => match op.explain(json) {
             .Some(problem) => problem_response(move problem)
             .None => http.Response.status_problem(500)
@@ -12,14 +13,6 @@ priv fn respond(op: Described, args: [u8]) -> http.Response needs { Api } {
         .Err(bad) => problem_response(bad.explain())
     }
 }
-
-/// Only a problem can make one, so a failure can never be sent as a success.
-@derive(Copy, Eq, Show)
-pub struct Status { priv code: u16 }
-pub fn Status.of(kind: Kind) -> Status {
-    match kind { .Invalid => Status { code: 400 }, .NotFound => Status { code: 404 }, .Conflict => Status { code: 409 } }
-}
-pub fn Status.number(s: Status) -> u16 { s.code }
 
 /// The status in the body and on the response come from the same value.
 priv fn problem_response(move problem: Explained) -> http.Response {
@@ -41,9 +34,9 @@ priv fn json_response(status: u16, move json: str) -> http.Response {
 /// Runs what the binding is for, with each field taken from the one place the binding says it lives.
 priv fn serve(b: Binding, req: http.Request) -> http.Response needs { Api } {
     let all_in_body = has_body(b.method) && !b.slots.any({ each => each.source is .Path })
-    if all_in_body && req.body_bytes().len() > 0 { return respond(b.op, req.body_bytes()) }
+    if all_in_body && req.body_bytes().len() > 0 { return respond(b, req.body_bytes()) }
     match try gathered(b, req) {
-        .Ok(args) => respond(b.op, args)
+        .Ok(args) => respond(b, args)
         .Err(bad) => problem_response(bad.explain())
     }
 }

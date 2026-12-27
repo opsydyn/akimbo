@@ -79,7 +79,7 @@ pub fn effect_client(t: Table) -> str {
         if b.has(.Body) { slots.push("      payload: Schema.Struct(${ts_fields(b.only(.Body))}),\n") }
         let path = b.path.text().replace("{", ":").replace("}", "")
         let verb = match b.method { .Get => "get", .Query => "query", .Put => "put", .Patch => "patch", .Delete => "delete", _ => "post" }
-        let status = if b.op.purpose is .Command { "201" } else { "200" }
+        let status = b.success.number()
         if ends.len() > 0 { ends.push(",\n") }
         ends.push("    /** ${b.op.about} */\n    HttpApiEndpoint.${verb}(\"${b.op.name.text()}\", \"${path}\", {\n${slots}      success: ${ts_type(b.op.output)}.pipe(Schema.annotate({ httpApiStatus: ${status} })),\n      error: [${errors}]\n    })")
     }

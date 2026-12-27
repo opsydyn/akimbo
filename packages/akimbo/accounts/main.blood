@@ -33,7 +33,7 @@ const API: akimbo.Table = api()
 fn api() -> akimbo.Table {
     akimbo.table<Route>([
         FindAccount.operation().as_tool().get("/accounts/{id}"),
-        RegisterAccount.operation().post("/accounts"),
+        RegisterAccount.operation().post("/accounts").created(),
     ])
 }
 

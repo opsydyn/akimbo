@@ -145,6 +145,13 @@ pub fn Described.fields_of(op: Described, known: KnownProblem) -> std.json.Value
     .Null
 }
 
+/// Whether the failure's JSON names this case the way `explain` looks for it.
+pub fn Described.writes(op: Described, known: KnownProblem) -> bool {
+    let case = known.type_.case
+    if get(op.problems, "enum") is .Some(all) { return all.encode().contains(std.json.encode(case)) }
+    branches(op.problems).any({ b => prop(b, case) is .Some(_) || str_at(b, "const") == case })
+}
+
 /// For an operation that can't fail. Blood has no empty unions, so this is a type nobody has a reason to make.
 @derive(std.Json, std.JsonSchema)
 pub struct Never { priv never: bool }

@@ -89,15 +89,29 @@ priv fn Contract.tool(c: Contract, name: str) -> Option<u64> {
     .None
 }
 
+/// Before 2026-07-28, clients said hello once and put no version in each message.
+priv fn is_older(req: http.Request, body: std.json.Value) -> bool {
+    text_at(body, ["params", "_meta", "io.modelcontextprotocol/protocolVersion"]) == "" && (req.header("mcp-protocol-version") ?? "") != PROTOCOL
+}
+/// We keep no sessions, so we repeat the hello that an older client already had with us.
+priv fn say_hello(mut session: mcp.Session, version: str) {
+    let hello = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{},\"clientInfo\":{\"name\":\"\",\"version\":\"\"}}}"
+    let _ = session.feed(hello)
+    let _ = session.feed("{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}")
+    let _ = session.take_outbound()
+}
+
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
 priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api } {
     let body = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return rpc_error(400, -32700, "invalid JSON") }
-    if header_mismatch(req, body) is .Some(name) {
-        return rpc_error(400, -32020, "Header mismatch: ${name} does not match the body")
+    let older = is_older(req, body)
+    if !older {
+        if header_mismatch(req, body) is .Some(name) { return rpc_error(400, -32020, "Header mismatch: ${name} does not match the body") }
     }
     try {
         let catalog = mcp.Catalog.new(tools: tools(contract)?)?
         let session = mcp.Session.new(mcp.Session.Config.new("akimbo", "0.0.1"), move catalog)?
+        if older && text_at(body, ["method"]) != "initialize" { say_hello(mut session, req.header("mcp-protocol-version") ?? "2025-06-18") }
         if session.feed(req.body_bytes()) is .Some(event) {
             match move event {
                 .CallTool(call) => {
@@ -115,6 +129,8 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
         }
         for frame in session.take_outbound() {
             let json = std.text.from_utf8_lossy(frame.bytes.view_of())
+            // Only an error of the protocol sets the status. An answer may hold anything, even a "code" of its own.
+            if !json.starts_with("{\"jsonrpc\":\"2.0\",\"error\":") { return rpc_response(200, json) }
             let status: u16 = if json.contains("\"code\":-32601") { 404 } else if json.contains("\"code\":-32022") { 400 } else { 200 }
             return rpc_response(status, json)
         }

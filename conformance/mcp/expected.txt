@@ -40,7 +40,7 @@
  202 text/plain Accepted
 
 ## initialize 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: MCP-Protocol-Version does not match the body"}}
+ 200 application/json {"jsonrpc":"2.0","result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"akimbo","version":"0.0.1"}},"id":1}
 ## origin 
  403 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"browser origins are not allowed"}}
 ## duplicate keys 

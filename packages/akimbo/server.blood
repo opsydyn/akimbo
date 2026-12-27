@@ -1,0 +1,26 @@
+/// Two hands, one table: HTTP for people, MCP for agents. This joins them and decides nothing.
+namespace akimbo
+
+priv const MCP_ID: u32 = 10_000
+
+pub layer Server(table: Table): http.App needs { Api } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        let id: u32 = 0
+        for each in table.bindings {
+            b.add(each.method, each.path.text(), id)?
+            id = id + 1
+        }
+        b.add(.Post, "/mcp", MCP_ID)?
+    }
+    fn handle(mut req: http.Request) -> http.Response {
+        if http.unmatched_response(req) is .Some(_) { return unmatched(req) }
+        if req.route_id() == MCP_ID { return mcp_response(table, req) }
+        let found = table.bindings[req.route_id().to_u64()]
+        if found.method is .Get {
+            let args = url_args(found, req)
+            respond(found.op, args)
+        } else {
+            respond(found.op, req.body_bytes())
+        }
+    }
+}

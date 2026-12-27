@@ -1,0 +1,69 @@
+/// Operations say what an API does. Nothing here knows about HTTP or MCP.
+namespace akimbo
+
+// The words
+
+/// Only a type can name an operation, so this has no public way in.
+@derive(Eq, Show)
+pub struct OperationName { priv raw: str }
+pub fn OperationName.text(n: OperationName) -> str { n.raw.clone() }
+
+@derive(Copy, Eq, Show)
+pub enum Purpose { Query, Command }
+
+// An operation and its types
+
+/// "This operation answers with Out, or fails with Bad."
+pub trait Answers<Out, Bad> {
+    fn operation() -> Operation<Self, Out, Bad> { Operation<Self, Out, Bad> {} }
+}
+
+/// Holds three types and no data.
+pub struct Operation<Q, Out, Bad> {}
+
+/// The same operation as plain data, for HTTP, MCP and the client to read.
+pub struct Described {
+    pub name: OperationName
+    pub purpose: Purpose
+    pub about: str
+    pub input: std.json.Value
+    pub output: std.json.Value
+    pub problems: std.json.Value
+    pub known: Vec<KnownProblem>
+}
+
+priv fn describe<Q: Named + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(purpose: Purpose) -> Described {
+    let input = std.JsonSchema.json_schema<Q>()
+    Described {
+        name: Named.operation_name<Q>()
+        purpose
+        about: str_at(input, "description")
+        input
+        output: Out.json_schema()
+        problems: std.JsonSchema.json_schema<Bad>()
+        known: Cases.known<Bad>()
+    }
+}
+
+// Asking and answering
+
+/// What a caller sent, before anyone has checked it. It borrows the request, so nothing is copied.
+pub struct Call { pub name: view str, pub arguments: [u8] }
+
+/// `Failed` holds the case as Blood writes it: `{"EmailTaken":{"email":".."}}`.
+/// `Described.explain` turns that into a problem.
+@derive(Eq, Show)
+pub enum Reply { Ok(str), Failed(str) }
+
+/// The only thing an app implements.
+pub service Api {
+    fn call(call: Call) -> Reply fails { Invalid }
+}
+
+/// The compiler checks that this is the answer, and the failure, the operation declared.
+pub fn answer<Q: Answers<Out, Bad>, Out: std.Json, Bad: std.Json>(q: Q, move r: std.Result<Out, Bad>) -> Reply {
+    match move r {
+        .Ok(value) => Reply.Ok(std.json.encode<Out>(value))
+        .Err(bad) => Reply.Failed(std.json.encode<Bad>(bad))
+    }
+}

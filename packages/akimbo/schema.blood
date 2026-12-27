@@ -48,3 +48,11 @@ pub fn without(schema: std.json.Value, name: str) -> std.json.Value {
     out.push("required", .List { items: required })
     out.finish()
 }
+
+/// "integer" for both {"type":"integer"} and {"type":["integer","null"]}.
+pub fn base_type(p: std.json.Value) -> str {
+    let kind = get(p, "type") ?? .Null
+    if kind.as_str() is .Some(s) { return s.clone() }
+    if (try kind.at(0)) is .Ok(first) { if first.as_str() is .Some(s) { return s.clone() } }
+    ""
+}

@@ -15,8 +15,12 @@ pub fn tools(t: Table) -> Vec<mcp.Tool> fails { mcp.Error } {
     out
 }
 
+priv fn rpc_response(status: u16, move json: str) -> http.Response {
+    http.Response.text(status, move json).with_content_type("application/json")
+}
+
 priv fn rpc_error(status: u16, code: i64, message: str) -> http.Response {
-    json_response(status, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":${code},\"message\":${std.json.encode(message)}}}")
+    rpc_response(status, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":${code},\"message\":${std.json.encode(message)}}}")
 }
 
 priv fn text_at(v: std.json.Value, path: [str]) -> str {
@@ -98,7 +102,7 @@ priv fn session_response(table: Table, req: http.Request) -> http.Response needs
         for frame in session.take_outbound() {
             let json = std.text.from_utf8_lossy(frame.bytes.view_of())
             let status: u16 = if json.contains("\"code\":-32601") { 404 } else if json.contains("\"code\":-32022") { 400 } else { 200 }
-            return json_response(status, json)
+            return rpc_response(status, json)
         }
         http.Response.status(202)
     } catch { mcp.Error { message, .. } => rpc_error(500, -32603, message) }

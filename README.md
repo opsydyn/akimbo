@@ -12,7 +12,7 @@ struct FindAccount { id: AccountId }
 impl akimbo.Answers<Account, FindFailed> for FindAccount {}
 
 const API: akimbo.Table = akimbo.table<Route>([
-    FindAccount.operation().get("/accounts/{id}").as_tool(),
+    FindAccount.operation().as_tool().get("/accounts/{id}"),
     RegisterAccount.operation().post("/accounts"),
 ])
 ```

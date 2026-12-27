@@ -73,7 +73,7 @@ const API: akimbo.Table = api()
 
 fn api() -> akimbo.Table {
     akimbo.table<Route>([
-        FindAccount.operation().get("/accounts/{id}").as_tool(),
+        FindAccount.operation().as_tool().get("/accounts/{id}"),
         RegisterAccount.operation().post("/accounts"),
     ])
 }
@@ -91,6 +91,17 @@ test "a broken table says why" {
     assert found[0] is .MalformedPath { .. }
     assert found[1] is .PathFieldMissing { .. }
     assert found[2] is .NoBinding { .. }
+}
+
+test "an operation can't be a tool only sometimes" {
+    let mixed = akimbo.draft<Route>([
+        FindAccount.operation().as_tool().get("/accounts/{id}"),
+        FindAccount.operation().query("/accounts/find"),
+        RegisterAccount.operation().post("/accounts"),
+    ])
+    let found = akimbo.mistakes(mixed)
+    assert found.len() == 1
+    assert found[0] is .ToolOnlySometimes { .. }
 }
 
 // 6. Stand-ins for a real database

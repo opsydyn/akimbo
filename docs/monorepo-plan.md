@@ -159,7 +159,7 @@ const API: akimbo.Table = api()
 
 fn api() -> akimbo.Table {
     akimbo.table<Route>([
-        FindAccount.operation().get("/accounts/{id}").as_tool(),
+        FindAccount.operation().as_tool().get("/accounts/{id}"),
         SearchAccounts.operation().query("/accounts/search"),
         RegisterAccount.operation().post("/accounts"),
     ])
@@ -169,6 +169,7 @@ fn api() -> akimbo.Table {
   The table is built at compile time and handed to `akimbo.Server(API)`. See `performance.md`.
 
   Queries only have `get` and `query`. Commands only have `post`, `put`, `patch` and `delete`. These come from the traits `Reads` and `Writes`, so they can live in the HTTP package.
+- **Being a tool is part of the contract, not the binding.** `.as_tool()` comes before the method, and turns an operation's `Exposure` from `Private` to `Tool`. The table holds a `Contract` and its bindings, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
 - **Names come from types.** `FindAccount` becomes `find_account`, held in an `OperationName` whose field is private. Nobody writes the string.
 - **What a failure means is a `match`, not a list of strings.** `akimbo.Problems` writes `FindProblem.Case`, the cases without their data. The app gives each one a kind and a title at the edge, and leaving one out is a compile error:
 
@@ -184,12 +185,12 @@ impl akimbo.Failure for FindProblem.Case {
 
 What the compiler refuses, each tested in v0.0.23: the wrong answer type, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation with no binding or missing from the union, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, and a tool whose answer isn't a JSON object.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation with no binding or missing from the union, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, and an operation bound twice that is a tool only once.
 
 Still to build:
 
 - **Checking in two steps, because no single context sees everything.** Contract checks operations against the union and gives a `CheckedContract`. HTTP checks bindings against that, such as a path naming a field that doesn't exist, and gives a `Site`. Only a `Site` can be served.
-- Tool exposure as a union, `Private` or `Tool { description }`, so a tool without a description can't exist.
+- A tool with no HTTP address. The contract allows it now, but the table still asks for a binding.
 
 Known limits:
 
@@ -201,7 +202,7 @@ Known limits:
 
 ## The package split
 
-The files already divide along these lines, and `./check` keeps it that way. One question is left: Agent reads the table to find its tools, but it shouldn't depend on HTTP.
+The files already divide along these lines, and `./check` keeps it that way.
 
 | File in `packages/akimbo` | Goes to |
 |---|---|
@@ -245,7 +246,7 @@ Later: a weekly run against the latest Blood, allowed to fail.
 ## Decided
 
 - Query or command is said on the operation's type. The HTTP method, including QUERY, belongs to the binding.
-- HTTP and Agent are separate contexts.
+- HTTP and Agent are separate contexts. Whether agents may use an operation is said on the operation, so Agent never sees a binding.
 - Contract holds a problem's type, kind and title. HTTP turns the kind into a status, and MCP leaves the status out.
 - Access works by proof: a check returns an `Actor`, and only that unlocks `Authorized`.
 

@@ -1,14 +1,14 @@
-/// The MCP hand: stateless 2026-07-28 over HTTP, built from the same table.
+/// The MCP hand: stateless 2026-07-28 over HTTP, built from the same contract.
 namespace akimbo
 
-pub fn tools(t: Table) -> Vec<mcp.Tool> fails { mcp.Error } {
+pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
     let out: Vec<mcp.Tool> = Vec.new()
-    for b in t.bindings {
-        if !b.tool { continue }
-        let hints = mcp.Tool.Annotations { read_only_hint: .Some(b.op.purpose is .Query) }
+    for op in c.operations {
+        if op.exposure is .Private { continue }
+        let hints = mcp.Tool.Annotations { read_only_hint: .Some(op.purpose is .Query) }
         out.push(
-            mcp.Tool.new(b.op.name.text(), b.op.about.clone(), mcp.Schema.from_value(b.op.input)?)
-                .with_output_schema(mcp.Schema.from_value(b.op.output)?)
+            mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(op.input)?)
+                .with_output_schema(mcp.Schema.from_value(op.output)?)
                 .with_annotations(hints),
         )
     }
@@ -41,19 +41,19 @@ priv fn header_mismatch(req: http.Request, body: std.json.Value) -> Option<str> 
     .None
 }
 
-priv fn mcp_response(table: Table, req: http.Request) -> http.Response needs { Api } {
+priv fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api } {
     if req.header("origin") is .Some(_) { return rpc_error(403, -32600, "browser origins are not allowed") }
     if plain_call(req) is .Some(plain) {
-        if table.tool(plain.name) is .Some(at) {
+        if contract.tool(plain.name) is .Some(at) {
             let body = req.body_bytes()
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
-            return match run_tool(table.bindings[at].op, plain.name, given) {
+            return match run_tool(contract.operations[at], plain.name, given) {
                 .Ok(json) => answered(within(plain.id, body), json)
                 .Err(problem) => refused(within(plain.id, body), problem)
             }
         }
     }
-    session_response(table, req)
+    session_response(contract, req)
 }
 
 /// The operation's JSON, or the problem to tell the agent about.
@@ -69,30 +69,32 @@ priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, s
     }
 }
 
-/// Where a tool's binding is. `None` for operations that weren't offered to agents.
-priv fn Table.tool(t: Table, name: str) -> Option<u64> {
-    for i in 0..t.bindings.len() {
-        if t.bindings[i].tool && t.bindings[i].op.name.raw == name { return .Some(i) }
+/// Where a tool is in the contract. `None` for operations that weren't offered to agents.
+priv fn Contract.tool(c: Contract, name: str) -> Option<u64> {
+    for i in 0..c.operations.len() {
+        if c.operations[i].exposure is .Tool && c.operations[i].name.raw == name { return .Some(i) }
     }
     .None
 }
 
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
-priv fn session_response(table: Table, req: http.Request) -> http.Response needs { Api } {
+priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api } {
     let body = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return rpc_error(400, -32700, "invalid JSON") }
     if header_mismatch(req, body) is .Some(name) {
         return rpc_error(400, -32020, "Header mismatch: ${name} does not match the body")
     }
     try {
-        let catalog = mcp.Catalog.new(tools: tools(table)?)?
+        let catalog = mcp.Catalog.new(tools: tools(contract)?)?
         let session = mcp.Session.new(mcp.Session.Config.new("akimbo", "0.0.1"), move catalog)?
         if session.feed(req.body_bytes()) is .Some(event) {
             match move event {
                 .CallTool(call) => {
-                    let at = table.tool(call.name) ?? 0
-                    let result = match run_tool(table.bindings[at].op, call.name, call.arguments_raw) {
-                        .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: .Some(mcp.JsonObject.parse(json)?) }
-                        .Err(problem) => mcp.Tool.Result.error(problem)
+                    let result = match contract.tool(call.name) {
+                        .Some(at) => match run_tool(contract.operations[at], call.name, call.arguments_raw) {
+                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: .Some(mcp.JsonObject.parse(json)?) }
+                            .Err(problem) => mcp.Tool.Result.error(problem)
+                        }
+                        .None => mcp.Tool.Result.error("there is no tool called ${call.name}")
                     }
                     let _ = session.reply_tool(call.id, move result)
                 }

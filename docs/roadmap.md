@@ -145,7 +145,7 @@ Akimbo uses them itself for `OperationName`, `Path`, `ProblemType`, `Title`, `St
 QUERY is a read with a body: safe, idempotent and cacheable. It suits searches too complex for a URL.
 
 ```rust
-SearchAccounts.operation().query("/accounts/search").as_tool()
+SearchAccounts.operation().as_tool().query("/accounts/search")
 ```
 
 - Marked read-only for agents, like GET

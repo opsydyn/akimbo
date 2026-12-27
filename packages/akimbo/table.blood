@@ -32,7 +32,7 @@ pub fn Path.fields(p: Path) -> Vec<str> {
     out
 }
 
-pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot>, pub tool: bool = false }
+pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot> }
 
 /// One field a URL can fill, worked out when the table is built. Path fields come first, in path order.
 pub struct Slot { priv name: str, priv opening: str, priv takes: Takes, priv in_path: bool }
@@ -58,7 +58,6 @@ priv fn bind(move op: Described, method: http.Method, raw: str) -> Binding {
     }
     Binding { op, method, path, slots }
 }
-pub fn Binding.as_tool(move b: Binding) -> Binding { Binding { tool: true, ..b } }
 
 /// Methods that fit a query.
 pub trait Reads {
@@ -66,8 +65,8 @@ pub trait Reads {
     fn query(move op: Self, path: str) -> Binding
 }
 impl<Q: Answers<Out, Bad> + Named + ChangesNothing + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Reads for Operation<Q, Out, Bad> {
-    fn get(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query), .Get, path) }
-    fn query(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query), .Query, path) }
+    fn get(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query, op.exposure), .Get, path) }
+    fn query(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query, op.exposure), .Query, path) }
 }
 
 /// Methods that fit a command.
@@ -78,13 +77,14 @@ pub trait Writes {
     fn delete(move op: Self, path: str) -> Binding
 }
 impl<Q: Answers<Out, Bad> + Named + ChangesSomething + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Writes for Operation<Q, Out, Bad> {
-    fn post(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Post, path) }
-    fn put(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Put, path) }
-    fn patch(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Patch, path) }
-    fn delete(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command), .Delete, path) }
+    fn post(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Post, path) }
+    fn put(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Put, path) }
+    fn patch(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Patch, path) }
+    fn delete(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Delete, path) }
 }
 
-pub struct Table { pub bindings: Vec<Binding>, pub routes: Vec<OperationName> }
+/// The contract, and where HTTP finds each part of it.
+pub struct Table { pub contract: Contract, pub bindings: Vec<Binding> }
 /// Meant for a `const`, where a mistake stops the build. To see which one, print `mistakes(draft(..))`.
 pub fn table<Route: Routes>(move bindings: Vec<Binding>) -> Table {
     let made = draft<Route>(move bindings)
@@ -92,7 +92,11 @@ pub fn table<Route: Routes>(move bindings: Vec<Binding>) -> Table {
     made
 }
 /// The same without the check, to look at the mistakes yourself.
-pub fn draft<Route: Routes>(move bindings: Vec<Binding>) -> Table { Table { bindings, routes: Route.names() } }
+pub fn draft<Route: Routes>(move bindings: Vec<Binding>) -> Table {
+    let operations: Vec<Described> = Vec.new()
+    for b in bindings { if !operations.any({ op => op.name == b.op.name }) { operations.push(b.op.clone()) } }
+    Table { contract: Contract { operations, routes: Route.names() }, bindings }
+}
 
 // What the compiler can't see
 
@@ -106,15 +110,22 @@ pub enum Mistake {
     ReservedProblemField { operation: OperationName, field: str }
     /// MCP needs a tool to answer with a JSON object, not a list or a bare value.
     ToolAnswerNotObject { operation: OperationName }
+    /// Bound twice, and offered to agents only once. Say the same both times.
+    ToolOnlySometimes { operation: OperationName }
 }
 
 /// Empty means the table is sound.
 pub fn mistakes(t: Table) -> Vec<Mistake> {
     let out: Vec<Mistake> = Vec.new()
+    for op in t.contract.operations {
+        if op.exposure is .Tool && base_type(op.output) != "object" { out.push(.ToolAnswerNotObject { operation: op.name.clone() }) }
+        for b in t.bindings {
+            if b.op.name == op.name && b.op.exposure != op.exposure { out.push(.ToolOnlySometimes { operation: op.name.clone() }) }
+        }
+    }
     for b in t.bindings {
         let operation = b.op.name
-        if b.tool && base_type(b.op.output) != "object" { out.push(.ToolAnswerNotObject { operation: operation.clone() }) }
-        if !t.routes.contains(operation) { out.push(.NotInRoutes { operation: operation.clone() }) }
+        if !t.contract.routes.contains(operation) { out.push(.NotInRoutes { operation: operation.clone() }) }
         for each in b.path.segments {
             match each {
                 .Malformed(_) => out.push(.MalformedPath { operation: operation.clone(), path: b.path.text() })
@@ -130,7 +141,7 @@ pub fn mistakes(t: Table) -> Vec<Mistake> {
             }
         }
     }
-    for name in t.routes {
+    for name in t.contract.routes {
         let bound = false
         for b in t.bindings { if b.op.name == name { bound = true } }
         if !bound { out.push(.NoBinding { operation: name.clone() }) }

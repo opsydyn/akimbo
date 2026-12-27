@@ -11,6 +11,10 @@ pub fn OperationName.text(n: OperationName) -> str { n.raw.clone() }
 @derive(Copy, Eq, Show)
 pub enum Purpose { Query, Command }
 
+/// Whether agents may use an operation. Nothing is offered unless its author says so.
+@derive(Copy, Eq, Show)
+pub enum Exposure { Private, Tool }
+
 // An operation and its types
 
 /// "This operation answers with Out, or fails with Bad."
@@ -18,13 +22,17 @@ pub trait Answers<Out, Bad> {
     fn operation() -> Operation<Self, Out, Bad> { Operation<Self, Out, Bad> {} }
 }
 
-/// Holds three types and no data.
-pub struct Operation<Q, Out, Bad> {}
+/// Three types, and whether agents may use it.
+pub struct Operation<Q, Out, Bad> { priv exposure: Exposure = .Private }
+
+/// Offers the operation to agents.
+pub fn Operation.as_tool<Q, Out, Bad>(move op: Operation<Q, Out, Bad>) -> Operation<Q, Out, Bad> { Operation<Q, Out, Bad> { exposure: .Tool } }
 
 /// The same operation as plain data, for HTTP, MCP and the client to read.
 pub struct Described {
     pub name: OperationName
     pub purpose: Purpose
+    pub exposure: Exposure
     pub about: str
     pub input: std.json.Value
     pub output: std.json.Value
@@ -32,11 +40,12 @@ pub struct Described {
     pub known: Vec<KnownProblem>
 }
 
-priv fn describe<Q: Named + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(purpose: Purpose) -> Described {
+priv fn describe<Q: Named + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(purpose: Purpose, exposure: Exposure) -> Described {
     let input = std.JsonSchema.json_schema<Q>()
     Described {
         name: Named.operation_name<Q>()
         purpose
+        exposure
         about: str_at(input, "description")
         input
         output: Out.json_schema()
@@ -44,6 +53,9 @@ priv fn describe<Q: Named + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSc
         known: Cases.known<Bad>()
     }
 }
+
+/// Everything an API promises, whoever is asking. How it's reached is not part of it.
+pub struct Contract { priv operations: Vec<Described>, priv routes: Vec<OperationName> }
 
 // Asking and answering
 

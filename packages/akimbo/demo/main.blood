@@ -69,20 +69,14 @@ fn run(route: Route) -> akimbo.Reply needs { LoadAccount, CheckEmail } {
     }
 }
 
-const API: akimbo.Table = api()
-
-fn api() -> akimbo.Table {
-    akimbo.table<Route>([
-        FindAccount.operation().as_tool().get("/accounts/{id}"),
-        RegisterAccount.operation().post("/accounts").created(),
-    ])
-}
+const API: akimbo.Table = akimbo.table<Route>([
+    FindAccount.operation().as_tool().get("/accounts/{id}"),
+    RegisterAccount.operation().post("/accounts").created(),
+])
 
 layer Accounts: akimbo.Api needs { LoadAccount, CheckEmail } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) }
 }
-
-test "the table is sound" { assert akimbo.mistakes(api()) == [] }
 
 test "a broken table says why" {
     let broken = akimbo.draft<Route>([FindAccount.operation().get("accounts/{number}")])

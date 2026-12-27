@@ -40,12 +40,16 @@ pub struct Described {
     pub known: Vec<KnownProblem>
 }
 
-priv fn describe<Q: Named + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(purpose: Purpose, exposure: Exposure) -> Described {
+/// Query or command, as a value. The derives write it.
+pub trait Purposeful { fn purpose() -> Purpose }
+
+/// Called only by the derive for the union, and by the bindings.
+pub fn x_describe<Q: Answers<Out, Bad> + Named + Purposeful + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(op: Operation<Q, Out, Bad>) -> Described {
     let input = std.JsonSchema.json_schema<Q>()
     Described {
         name: Named.operation_name<Q>()
-        purpose
-        exposure
+        purpose: Purposeful.purpose<Q>()
+        exposure: op.exposure
         about: str_at(input, "description")
         input
         output: Out.json_schema()
@@ -55,7 +59,10 @@ priv fn describe<Q: Named + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSc
 }
 
 /// Everything an API promises, whoever is asking. How it's reached is not part of it.
-pub struct Contract { priv operations: Vec<Described>, priv routes: Vec<OperationName> }
+/// It comes from the union of operations, so it's complete before HTTP or MCP has a say.
+pub struct Contract { priv operations: Vec<Described> }
+pub fn Contract.of<Route: Routes>() -> Contract { Contract { operations: Route.operations() } }
+pub fn Contract.has(c: Contract, name: OperationName) -> bool { c.operations.any({ op => op.name == name }) }
 
 // Asking and answering
 

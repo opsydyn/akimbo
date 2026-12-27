@@ -18,11 +18,25 @@ pub trait Problems {}
 
 // What those words stand for
 
-@deriver(akimbo.derive_mark)
+/// Marks a type, and says the same as a value.
+@deriver(akimbo.derive_changes_nothing, outputs: ["default", "impl akimbo.Purposeful for {T}"], uses: [akimbo.Purposeful, akimbo.x_query])
 pub trait ChangesNothing {}
-@deriver(akimbo.derive_mark)
+@deriver(akimbo.derive_changes_something, outputs: ["default", "impl akimbo.Purposeful for {T}"], uses: [akimbo.Purposeful, akimbo.x_command])
 pub trait ChangesSomething {}
-pub fn derive_mark(s: std.meta.Schema) -> std.meta.DerivePlan { std.meta.emit(std.meta.builder(s), []) }
+pub fn derive_changes_nothing(s: std.meta.Schema) -> std.meta.DerivePlan { mark(s, "akimbo.x_query") }
+pub fn derive_changes_something(s: std.meta.Schema) -> std.meta.DerivePlan { mark(s, "akimbo.x_command") }
+priv fn mark(s: std.meta.Schema, purpose: str) -> std.meta.DerivePlan {
+    try {
+        let purposeful = std.meta.declared_use(s, "akimbo.Purposeful")?
+        let say = std.meta.declared_use(s, purpose)?
+        let b = std.meta.builder(s)
+        let target = std.meta.named_ty(mut b, s.target)
+        std.meta.items(b, [
+            std.meta.Item.Impl { trait_def: s.trait_def, self_type: target, fns: [] },
+            std.meta.Item.Impl { trait_def: purposeful, self_type: target, fns: [std.meta.ImplFn { name: "purpose", overflow: std.meta.OverflowMode.Default, body: quote { $say() } }] },
+        ])
+    } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
 
 @deriver(akimbo.derive_named, uses: [akimbo.x_name])
 pub trait Named { fn operation_name() -> OperationName }
@@ -121,16 +135,17 @@ pub fn derive_cases(s: std.meta.Schema) -> std.meta.DerivePlan {
 }
 
 /// The union of everything an app can be asked.
-@deriver(akimbo.derive_routes, uses: [akimbo.x_name, akimbo.x_argument, akimbo.x_unknown])
+@deriver(akimbo.derive_routes, uses: [akimbo.Answers, akimbo.x_describe, akimbo.x_argument, akimbo.x_unknown])
 pub trait Routes {
-    fn names() -> Vec<OperationName>
+    fn operations() -> Vec<Described>
     fn parse(call: Call) -> Self fails { Invalid }
 }
 
 @budget(max_steps: 4000000)
 pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
     try {
-        let make = std.meta.declared_use(s, "akimbo.x_name")?
+        let describe = std.meta.declared_use(s, "akimbo.x_describe")?
+        let answers = std.meta.declared_use(s, "akimbo.Answers")?
         let argument = std.meta.declared_use(s, "akimbo.x_argument")?
         let unknown = std.meta.declared_use(s, "akimbo.x_unknown")?
         let b = std.meta.builder(s)
@@ -138,7 +153,7 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
         let target_ty = std.meta.named_ty(mut b, target)
         let call = std.meta.param(mut b, 0u32)
         let arms: Vec<std.meta.MatchArm> = Vec.new()
-        let names: Vec<std.meta.Expr> = Vec.new()
+        let operations: Vec<std.meta.Expr> = Vec.new()
         for v in s.variants() {
             let case = v.name
             if !v.positional || v.fields.len() != 1 {
@@ -152,10 +167,10 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
             let text = std.text.camel_case(case, '_')
             let pat = std.meta.str_pat(mut b, text)
             arms.push(std.meta.arm(mut b, pat, quote { $target.$case($argument::<$payload>($call)?) }))
-            names.push(quote { $make($text) })
+            operations.push(quote { $describe($answers.operation::<$payload>()) })
         }
         std.meta.emit(b, [
-            std.meta.ImplFn { name: "names", overflow: std.meta.OverflowMode.Default, body: quote { [..$names] } },
+            std.meta.ImplFn { name: "operations", overflow: std.meta.OverflowMode.Default, body: quote { [..$operations] } },
             std.meta.ImplFn { name: "parse", overflow: std.meta.OverflowMode.Default, body: quote { match $call.name { ..$arms, _ => $unknown::<$target_ty>($call)? } } },
         ])
     } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
@@ -163,6 +178,8 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
 
 // Called only by the code above. A derive can't reach a `priv` name, hence the `x_`.
 
+pub fn x_query() -> Purpose { .Query }
+pub fn x_command() -> Purpose { .Command }
 pub fn x_name(raw: str) -> OperationName { OperationName { raw: raw.clone() } }
 pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#/${name}" } } }
 pub fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }

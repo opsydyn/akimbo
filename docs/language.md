@@ -13,7 +13,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Term | Meaning | In code |
 |---|---|---|
 | Contract | Everything an API promises: its operations, shapes and failures | `Contract` |
-| Operation | One thing a caller can ask for. Either a query or a command | `Operation` `Described` `Answers` `Purpose` |
+| Operation | One thing a caller can ask for. Either a query or a command | `Operation` `Described` `Answers` `Purpose` `Purposeful` |
 | Operation name | What an operation is called, taken from its type | `OperationName` `Named` |
 | Query | An operation that changes nothing | `Query` `ChangesNothing` |
 | Command | An operation that changes something | `Command` `ChangesSomething` |
@@ -33,7 +33,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Binding | How an operation is reached over HTTP: its method and path | `Binding` `Reads` `Writes` |
 | Path | Where a binding lives, such as `/accounts/{id}` | `Path` `Segment` `Slot` `Source` |
 | Status | The HTTP number for a kind of problem | `Status` |
-| Table | A contract and every binding to it, checked when it's built | `Table` |
+| Table | A contract and every binding to it, checked when it's built | `Table` `Draft` |
 | Mistake | Something wrong with a table that the compiler can't see | `Mistake` |
 | Tool | An operation deliberately offered to agents | `Exposure` |
 | Server | The table, served to people and agents | `Server` |

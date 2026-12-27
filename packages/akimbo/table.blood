@@ -3,6 +3,10 @@ namespace akimbo
 
 // Where it lives
 
+/// Where agents ask. No binding may take it.
+priv const MCP_PATH: str = "/mcp"
+priv const MCP_ID: u32 = 10_000
+
 @derive(Eq, Show)
 pub enum Segment { Fixed(str), Field(str), Malformed(str) }
 
@@ -83,9 +87,9 @@ pub trait Reads {
     fn get(move op: Self, path: str) -> Binding
     fn query(move op: Self, path: str) -> Binding
 }
-impl<Q: Answers<Out, Bad> + Named + ChangesNothing + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Reads for Operation<Q, Out, Bad> {
-    fn get(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query, op.exposure), .Get, path) }
-    fn query(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Query, op.exposure), .Query, path) }
+impl<Q: Answers<Out, Bad> + Named + ChangesNothing + Purposeful + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Reads for Operation<Q, Out, Bad> {
+    fn get(move op: Self, path: str) -> Binding { bind(x_describe(op), .Get, path) }
+    fn query(move op: Self, path: str) -> Binding { bind(x_describe(op), .Query, path) }
 }
 
 /// Methods that fit a command.
@@ -95,26 +99,31 @@ pub trait Writes {
     fn patch(move op: Self, path: str) -> Binding
     fn delete(move op: Self, path: str) -> Binding
 }
-impl<Q: Answers<Out, Bad> + Named + ChangesSomething + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Writes for Operation<Q, Out, Bad> {
-    fn post(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Post, path) }
-    fn put(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Put, path) }
-    fn patch(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Patch, path) }
-    fn delete(move op: Self, path: str) -> Binding { bind(describe<Q, Out, Bad>(.Command, op.exposure), .Delete, path) }
+impl<Q: Answers<Out, Bad> + Named + ChangesSomething + Purposeful + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases> Writes for Operation<Q, Out, Bad> {
+    fn post(move op: Self, path: str) -> Binding { bind(x_describe(op), .Post, path) }
+    fn put(move op: Self, path: str) -> Binding { bind(x_describe(op), .Put, path) }
+    fn patch(move op: Self, path: str) -> Binding { bind(x_describe(op), .Patch, path) }
+    fn delete(move op: Self, path: str) -> Binding { bind(x_describe(op), .Delete, path) }
 }
 
-/// The contract, and where HTTP finds each part of it.
-pub struct Table { pub contract: Contract, pub bindings: Vec<Binding> }
+/// The contract, and where HTTP finds each part of it. Having one means it was checked.
+pub struct Table { priv contract: Contract, priv bindings: Vec<Binding> }
+/// The same, before anyone has checked it. It can't be served.
+pub struct Draft { priv contract: Contract, priv bindings: Vec<Binding> }
+
+pub fn draft<Route: Routes>(move bindings: Vec<Binding>) -> Draft {
+    let contract = Contract.of<Route>()
+    for op in mut contract.operations {
+        if bindings.any({ b => b.op.name == op.name && b.op.exposure is .Tool }) { op.exposure = .Tool }
+    }
+    Draft { contract, bindings }
+}
 /// Meant for a `const`, where a mistake stops the build. To see which one, print `mistakes(draft(..))`.
 pub fn table<Route: Routes>(move bindings: Vec<Binding>) -> Table {
     let made = draft<Route>(move bindings)
     assert mistakes(made) == []
-    made
-}
-/// The same without the check, to look at the mistakes yourself.
-pub fn draft<Route: Routes>(move bindings: Vec<Binding>) -> Table {
-    let operations: Vec<Described> = Vec.new()
-    for b in bindings { if !operations.any({ op => op.name == b.op.name }) { operations.push(b.op.clone()) } }
-    Table { contract: Contract { operations, routes: Route.names() }, bindings }
+    let Draft { contract, bindings: checked } = move made
+    Table { contract, bindings: checked }
 }
 
 // What the compiler can't see
@@ -123,6 +132,8 @@ pub fn draft<Route: Routes>(move bindings: Vec<Binding>) -> Table {
 pub enum Mistake {
     NotInRoutes { operation: OperationName }
     NoBinding { operation: OperationName }
+    /// Another binding or `/mcp` already answers there, or Blood's router can't read the path.
+    AddressRefused { why: http.RouteConflict }
     MalformedPath { operation: OperationName, path: str }
     PathFieldMissing { operation: OperationName, field: str }
     /// A list or an object can't be written in a URL. Bind to QUERY or POST, or take the parts one by one.
@@ -138,7 +149,7 @@ pub enum Mistake {
 }
 
 /// Empty means the table is sound.
-pub fn mistakes(t: Table) -> Vec<Mistake> {
+pub fn mistakes(t: Draft) -> Vec<Mistake> {
     let out: Vec<Mistake> = Vec.new()
     let meanings: Map<str, (OperationName, str)> = Map.new()
     for op in t.contract.operations {
@@ -157,7 +168,7 @@ pub fn mistakes(t: Table) -> Vec<Mistake> {
     }
     for b in t.bindings {
         let operation = b.op.name
-        if !t.contract.routes.contains(operation) { out.push(.NotInRoutes { operation: operation.clone() }) }
+        if !t.contract.has(operation) { out.push(.NotInRoutes { operation: operation.clone() }) }
         for each in b.path.segments {
             match each {
                 .Malformed(_) => out.push(.MalformedPath { operation: operation.clone(), path: b.path.text() })
@@ -176,10 +187,23 @@ pub fn mistakes(t: Table) -> Vec<Mistake> {
             }
         }
     }
-    for name in t.contract.routes {
-        let bound = false
-        for b in t.bindings { if b.op.name == name { bound = true } }
-        if !bound { out.push(.NoBinding { operation: name.clone() }) }
+    for op in t.contract.operations {
+        if !t.bindings.any({ b => b.op.name == op.name }) { out.push(.NoBinding { operation: op.name.clone() }) }
     }
+    if refused_address(t.bindings) is .Some(why) { out.push(.AddressRefused { why }) }
     out
+}
+
+/// Asks Blood's own router, so what passes here is what starts. Its answer names the path.
+priv fn refused_address(bindings: [Binding]) -> Option<http.RouteConflict> {
+    let b = http.RouterBuilder.new()
+    try {
+        for i in 0..bindings.len() {
+            let path = bindings[i].path
+            if !path.segments.any({ each => each is .Malformed(_) }) { b.add(bindings[i].method, path.text(), i.to_u32())? }
+        }
+        b.add(.Post, MCP_PATH, MCP_ID)?
+        let _ = b.compile()?
+        .None
+    } catch { why => .Some(why) }
 }

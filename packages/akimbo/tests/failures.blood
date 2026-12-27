@@ -1,4 +1,4 @@
-/// Failures that would confuse a caller, each stopped when the table is built.
+/// Mistakes that would confuse a caller, each stopped when the table is built.
 namespace akimbo.tests.failures
 
 @derive(akimbo.Value, Eq, Show)
@@ -41,4 +41,34 @@ test "a failure must keep its name, and mean one thing" {
     assert found.len() == 2
     assert found[0] is .FailureRenamed { case, .. } && case == "OutOfStock"
     assert found[1] is .FailureMeansTwoThings { case, .. } && case == "Missing"
+}
+
+@derive(akimbo.Routes)
+enum Reading { Read(Read) }
+
+priv fn refused(move bindings: Vec<akimbo.Binding>) -> bool {
+    let found = akimbo.mistakes(akimbo.draft<Reading>(move bindings))
+    found.len() == 1 && found[0] is .AddressRefused { .. }
+}
+
+test "two bindings can't share an address" {
+    assert akimbo.mistakes(akimbo.draft<Reading>([Read.operation().get("/a/{id}"), Read.operation().query("/a/{id}")])) == []
+    assert refused([Read.operation().get("/a/{id}"), Read.operation().get("/a/{id}")])
+}
+
+@derive(akimbo.Routes)
+enum Taking { TakeMcp(TakeMcp) }
+/// Tries to take the address agents use.
+@derive(akimbo.Command)
+struct TakeMcp { id: u64 }
+impl akimbo.Answers<Done, akimbo.Never> for TakeMcp {}
+
+test "/mcp belongs to agents" {
+    let found = akimbo.mistakes(akimbo.draft<Taking>([TakeMcp.operation().post("/mcp")]))
+    assert found.len() == 1 && found[0] is .AddressRefused { .. }
+}
+
+test "an operation nobody bound is still in the contract, and noticed" {
+    let found = akimbo.mistakes(akimbo.draft<Route>([Read.operation().get("/things/{id}")]))
+    assert found.any({ each => each is .NoBinding { operation } && operation.text() == "buy" })
 }

@@ -1,6 +1,6 @@
 # Akimbo monorepo plan
 
-Updated 26 December 2026. The repo exists with the prototype in one package. See also `roadmap.md` and `performance.md`.
+Updated 27 December 2026. The repo exists with the prototype in one package. See also `roadmap.md` and `performance.md`.
 
 ## North Star
 
@@ -41,46 +41,14 @@ If a change makes the smallest app longer, it needs a very good reason.
 - Opening bracket on the same line, as in Rust, TypeScript and Blood's own code. Never on a line of its own.
 - When a signature is too long, break the parameters and keep `needs` and `fails` on the closing line.
 
-Packages follow bounded contexts, not technical layers, and names come from the shared language below.
+Packages follow bounded contexts, not technical layers, and names come from the [shared language](language.md).
 
-## Shared language
+## Shared language and contexts
 
-| Term | Meaning |
-|---|---|
-| Contract | Everything an API promises: its operations, shapes and failures |
-| Operation | One thing a caller can ask for. Either a query or a command |
-| Query | An operation that changes nothing |
-| Command | An operation that changes something |
-| Workflow | The function that carries out a command: checked stages in, events out |
-| Event | Something that happened, in the past tense, such as AccountRegistered |
-| Capability | One thing a workflow needs from outside, such as checking whether an email is taken |
-| Actor | Proof that a caller passed the access check, and who they are |
-| Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them |
-| Failure | An expected way a workflow can go wrong, in the domain's own words |
-| Problem | What a caller is told about a failure: its kind (Invalid, NotFound or Conflict), a title, and fields safe to share |
-| Binding | How an operation is reached over HTTP: method, path and status |
-| Tool | An operation deliberately offered to agents |
-| Publication | Something generated from a contract: OpenAPI, a client, docs |
+- [`language.md`](language.md) holds the words: one for each idea, and the ones we've retired.
+- [`context-map.md`](context-map.md) holds the contexts, the layers inside today's single package, and who may use whom.
 
-"Endpoint" and "route table" from the first prototype are retired. "Endpoint" mixed two ideas: the operation and its HTTP binding.
-
-## Bounded contexts
-
-| Context | Type | Owns | Depends on |
-|---|---|---|---|
-| Contract | Core | Operations, shapes, failures, checking them against the operation union | Nothing |
-| HTTP | Supporting | Bindings and checking them, statuses, problem details, content types | Contract, Blood `http` |
-| Agent | Supporting | Tools, MCP requests and results | Contract, Blood `http` and `mcp` |
-| Publishing | Supporting | OpenAPI, Effect client, `fetch` client | Contract, HTTP bindings |
-| Access | Supporting, later | Who is calling and what they may do | Contract |
-| Explorer | Supporting, later | Browsing and trying operations | The OpenAPI document only |
-
-Relationships:
-
-- Contract is upstream of everything and never learns about HTTP or MCP.
-- HTTP and Agent are siblings and never call each other. A small composition package, `akimbo`, joins them into one server and is the only dependency an app needs. It holds no rules of its own.
-- Blood's `http` and `mcp` packages sit behind an anti-corruption layer, so a breaking Blood release touches one package.
-- OpenAPI is the published language for anyone outside the repo, including our own explorer.
+`./check` reads both and fails if the code disagrees, so they're the place to make a change, not just to write one down. Add Access and Explorer when work on them starts.
 
 ## Layout
 
@@ -91,7 +59,8 @@ akimbo/
   CLAUDE.md
   setup                  installs Blood and the test clients
   check                  everything that must pass before a commit
-  docs/                  this plan, the roadmap, performance notes
+  docs/                  this plan, the shared language, the context map, the roadmap, performance notes
+  tools/                 the check that code keeps to the language and the map
   packages/
     akimbo/              the whole prototype, with its three examples
       accounts/          the full pattern: domain and wire kept apart
@@ -108,8 +77,6 @@ Where it's going:
 
 ```
   docs/
-    language.md          the shared language
-    context-map.md       the contexts and who depends on whom
     decisions/           one short note per decision
   packages/
     contract/            core domain, no host access
@@ -132,8 +99,8 @@ Added when needed: `packages/access`, `clients/fetch`, `explorer`.
 
 ## How Blood enforces it
 
-- **Dependency direction:** each context is its own package, and it can only use packages listed in its `deps`. Contract lists none.
-- **A pure core:** Contract and the example's domain set `caps: []`, so they can't be given file, network or clock access.
+- **Dependency direction:** `./check` builds each layer with only the files and packages it may use. Once each context is its own package, its `deps` will do this instead. Contract lists none.
+- **A pure core:** Contract and the `accounts` domain are checked with `caps: []` and no packages.
 - **Valid by construction:** domain values are one-field structs with private fields, built only through a checking function at the type's home. Tested in v0.0.23: building an `Email` directly from another namespace is a compile error.
 - **Stages can't be skipped:** passing an `Unvalidated` form where `Validated` is expected is a compile error.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
@@ -234,12 +201,13 @@ Known limits:
 
 ## The package split
 
+The files already divide along these lines, and `./check` keeps it that way. One question is left: Agent reads the table to find its tools, but it shouldn't depend on HTTP.
+
 | File in `packages/akimbo` | Goes to |
 |---|---|
-| `table.blood` | Split: operations to `contract`, bindings and statuses to `http` |
-| `derive.blood`, `schema.blood` | `contract` |
-| `problem.blood` | `contract`. `Status` is already in `serve.blood`, for `http` |
-| `serve.blood` | `http`, except mounting `/mcp`, which goes to `akimbo` |
+| `operation.blood`, `problem.blood`, `derive.blood`, `schema.blood` | `contract` |
+| `table.blood`, `serve.blood` | `http` |
+| `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
 | `effect.blood` | `publishing` |
 | `accounts/` | `examples/accounts`, with the domain as its own package so `caps: []` applies |
@@ -256,10 +224,11 @@ Known limits:
 `./check` runs everything, and CI runs `./check`:
 
 1. `blood check` and `blood test`, including the allocation budgets
-2. Every example builds
-3. The committed Effect client matches a fresh one, and type-checks
-4. The recorded HTTP and MCP requests get the same answers
-5. The Effect client and the official MCP client work against a live server
+2. The code keeps to `language.md` and `context-map.md`
+3. Every example builds
+4. The committed Effect client matches a fresh one, and type-checks
+5. The recorded HTTP and MCP requests get the same answers
+6. The Effect client and the official MCP client work against a live server
 
 Later: a weekly run against the latest Blood, allowed to fail.
 
@@ -267,7 +236,7 @@ Later: a weekly run against the latest Blood, allowed to fail.
 
 1. ~~Repo with the prototype and its checks~~
 2. Push it to a private GitHub repo and see CI pass
-3. Write `language.md` and `context-map.md`
+3. ~~Write `language.md` and `context-map.md`~~ `./check` enforces both
 4. Finish the `accounts` scenario. Its events aren't saved anywhere yet
 5. Independent design review by a fresh agent, at max effort, with that code to judge
 6. Split into packages with no behaviour change
@@ -288,6 +257,6 @@ The review may still challenge everything here except the first.
 
 ## Watch for
 
-- **Too many packages too soon.** Four contexts and one composition package is enough. Add Access and Explorer when work on them starts.
+- **Too many packages too soon.** Four contexts and one composition package is enough.
 - **Borrowed code.** We found no licence file in Rain's repository on 25 December 2026, so take ideas from it, not code.
 - **Mapping code.** Keeping JSON out of the domain means writing conversions. It's worth it in `accounts` as a teaching example, but Akimbo shouldn't force it on small apps.

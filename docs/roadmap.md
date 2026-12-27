@@ -1,6 +1,6 @@
 # Akimbo roadmap
 
-Last updated: 26 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `monorepo-plan.md`.
+Last updated: 27 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`.
 
 ## Principles
 

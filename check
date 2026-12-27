@@ -17,6 +17,9 @@ same() {
 step "Blood: types, tests and allocation budgets"
 (cd packages/akimbo && blood check . && blood test)
 
+step "Design: the shared language and the layers"
+python3 tools/design.py
+
 step "Blood: every example builds"
 for example in accounts demo orders; do
   (cd packages/akimbo && blood build "akimbo.$example.main" -o "$PWD/../../build/$example")

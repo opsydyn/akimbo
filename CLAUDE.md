@@ -2,7 +2,7 @@
 
 An HTTP framework for the Blood language. One description of an API serves people over HTTP and agents over MCP. A prototype: not for production.
 
-Read `docs/monorepo-plan.md` before designing anything and `docs/roadmap.md` before picking work.
+Read `docs/monorepo-plan.md`, `docs/language.md` and `docs/context-map.md` before designing anything, and `docs/roadmap.md` before picking work.
 
 ## Commands
 
@@ -25,10 +25,14 @@ cd packages/akimbo && blood lint
 - **Small apps stay small.** If `demo/main.blood` gets longer, say why.
 - **MCP is as important as HTTP.** Nothing is offered to agents without `.as_tool()`.
 - **Every HTTP error is an RFC 9457 problem.** Never put internals in one.
-- **Opening bracket on the same line.** Use the words in the plan's shared language.
+- **Opening bracket on the same line.** As in Rust and TypeScript.
+- **One word for each idea.** Use the words in `docs/language.md`.
 
 ## When something changes
 
+- **A new public type in the framework:** give it a term in `docs/language.md`. If none fits, ask before inventing one.
+- **A new file:** put it in a layer in `docs/context-map.md`.
+- **"Doesn't build with only what it may use":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **An answer in `conformance/`:** a diff there is a change callers will see. Explain it in the commit.
 - **An allocation budget:** raise it only with a reason. To find the cause: `blood profile akimbo.accounts.main --alloc --lines`.
 - **A grant in `package.blood`:** it widens what a dependency may touch. Ask first.
@@ -36,6 +40,7 @@ cd packages/akimbo && blood lint
 
 ## Traps
 
+- `blood check` alone sees one package, so it accepts code that crosses layers. Only `./check`, or `python3 tools/design.py`, catches it.
 - A path or table mistake stops the build without saying why. Print `akimbo.mistakes(akimbo.draft<Route>([...]))`.
 - `packages/akimbo/derive.blood` has public `x_` helpers because a derive can't call private functions. Nothing else may use them.
 - Two apps in one package can't share a failure name.

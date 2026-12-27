@@ -1,0 +1,55 @@
+# Shared language
+
+One word for each idea, in conversation, docs and code. `./check` reads the tables below, so they can't go stale:
+
+- Every public type in the framework belongs to a term here.
+- Every type named here exists.
+- Words we've retired don't come back.
+
+If a new type fits no term, that's a design question before it's a naming one.
+
+## Terms
+
+| Term | Meaning | In code |
+|---|---|---|
+| Contract | Everything an API promises: its operations, shapes and failures | Not a type yet |
+| Operation | One thing a caller can ask for. Either a query or a command | `Operation` `Described` `Answers` `Purpose` |
+| Operation name | What an operation is called, taken from its type | `OperationName` `Named` |
+| Query | An operation that changes nothing | `Query` `ChangesNothing` |
+| Command | An operation that changes something | `Command` `ChangesSomething` |
+| Route | The union of every operation in one app | `Routes` |
+| Value | A type that callers can send or receive | `Value` |
+| Call | What a caller sent, before anyone has checked it | `Call` |
+| Reply | What an operation gave back: an answer or a failure | `Reply` `Api` |
+| Workflow | The function that carries out a command: checked stages in, events out | The app's own |
+| Event | Something that happened, in the past tense, such as AccountRegistered | The app's own |
+| Capability | One thing a workflow needs from outside, such as checking whether an email is taken | The app's own |
+| Actor | Proof that a caller passed the access check, and who they are | Not built yet |
+| Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them | Not built yet |
+| Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` |
+| Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` |
+| Invalid | The problem of a request we can't read, with every mistake in it | `Invalid` `InvalidField` |
+| Pointer | Where in a request something is, such as `#/email` | `Pointer` `InputField` `Fields` |
+| Binding | How an operation is reached over HTTP: its method and path | `Binding` `Reads` `Writes` |
+| Path | Where a binding lives, such as `/accounts/{id}` | `Path` `Segment` `Slot` |
+| Status | The HTTP number for a kind of problem | `Status` |
+| Table | Every binding in one app, checked when it's built | `Table` |
+| Mistake | Something wrong with a table that the compiler can't see | `Mistake` |
+| Tool | An operation deliberately offered to agents | A field of `Binding` |
+| Server | The table, served to people and agents | `Server` |
+| Publication | Something generated from a contract: OpenAPI, a client, docs | Not a type yet |
+
+## Retired
+
+| Don't say | Say | Why |
+|---|---|---|
+| endpoint | operation or binding | It mixed what you can ask for with how it's reached |
+| route table | table | The table holds bindings. Routes are the union of operations |
+
+## Other people's words
+
+Names we have to spell their way: `HttpApiEndpoint` is Effect's.
+
+## Each app has its own language
+
+The words of `accounts`, such as Registration or AccountRegistered, belong to that example's domain and aren't listed here. A bigger app would keep a page like this of its own.

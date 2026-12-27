@@ -35,6 +35,7 @@ Agents connect to `http://127.0.0.1:8096/mcp`.
 - `packages/akimbo/demo`: the smallest app, in one file
 - `packages/akimbo/accounts`: the full pattern, with the domain and the wire kept apart
 - `packages/akimbo/orders`: an MCP example that changes something
+- `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
 
 No licence has been chosen yet.

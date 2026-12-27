@@ -17,3 +17,17 @@ pub fn Name.text(n: Name) -> str { n.raw.clone() }
 
 @derive(Eq, Show)
 pub struct Account { pub id: AccountId, pub name: Name, pub email: Email }
+
+/// Everyone who has an account: what all the events so far add up to.
+pub struct Accounts { priv by_id: Map<u64, Account>, priv emails: std.Set<str>, priv last: u64 }
+pub fn Accounts.none() -> Accounts { Accounts { by_id: Map.new(), emails: std.Set.new(), last: 0 } }
+pub fn Accounts.find(all: Accounts, id: AccountId) -> Option<Account> { try all.by_id.get(id.number) }
+/// Adds what happened. `false` if it can't have happened: two accounts never share an id or an email.
+pub fn Accounts.add(mut all: Accounts, event: AccountRegistered) -> bool {
+    let account = event.account.clone()
+    if all.by_id.contains(account.id.number) || all.emails.contains(account.email.text()) { return false }
+    if account.id.number > all.last { all.last = account.id.number }
+    all.emails.insert(account.email.text())
+    all.by_id.insert(account.id.number, account)
+    true
+}

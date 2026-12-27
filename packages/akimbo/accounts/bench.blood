@@ -10,9 +10,11 @@ layer OnlyAda: domain.LoadAccount {
         try { domain.Account { id, name: domain.Name.parse("Ada")?, email: domain.Email.parse("ada@x.io")? } }
     }
 }
-layer AdaIsTaken: domain.CheckEmail { fn is_taken(email: domain.Email) -> bool { email.text() == "ada@x.io" } }
-layer AlwaysTwo: domain.NextAccountId { fn next() -> domain.AccountId { domain.AccountId { number: 2 } } }
-layer SavesNothing: SaveEvent { fn registered(event: domain.AccountRegistered) {} }
+layer SavesNothing: SignUp {
+    fn register(form: domain.Registration) -> domain.AccountRegistered fails { NotRegistered } {
+        domain.register(domain.Accounts.none(), form) catch { bad => fail NotRegistered.Refused(bad) }
+    }
+}
 
 priv fn ask(name: str) -> str {
     let head = "Host: 127.0.0.1:8096\r\n"
@@ -54,7 +56,7 @@ priv fn drive(router: http.Router, raw: str, times: u64, mut tx: std.bytes.Bytes
 }
 
 priv fn many(name: str, times: u64) -> u64 {
-    provide { OnlyAda, AdaIsTaken, AlwaysTwo, SavesNothing, Accounts, akimbo.Server(API) } {
+    provide { OnlyAda, SavesNothing, Accounts, akimbo.Server(API) } {
         let .Ok(router) = try http.compile_app() else { return 0 }
         let tx = std.bytes.Bytes.with_capacity(4096)
         drive(router, ask(name), times, mut tx)

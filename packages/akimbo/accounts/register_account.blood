@@ -10,18 +10,16 @@ pub struct AccountRegistered { pub account: Account }
 @derive(Eq, Show)
 pub enum RegisterFailed { EmailTaken { email: Email } }
 
-pub service CheckEmail { fn is_taken(email: Email) -> bool }
-pub service NextAccountId { fn next() -> AccountId }
-
-pub fn register(form: Registration) -> AccountRegistered needs { CheckEmail, NextAccountId } fails { RegisterFailed } {
-    if CheckEmail.is_taken(form.email) { fail RegisterFailed.EmailTaken { email: form.email.clone() } }
-    AccountRegistered { account: Account { id: NextAccountId.next(), name: form.name.clone(), email: form.email.clone() } }
+/// Decides against everyone at once, because no two accounts may share an email. It changes nothing.
+pub fn register(everyone: Accounts, form: Registration) -> AccountRegistered fails { RegisterFailed } {
+    if everyone.emails.contains(form.email.text()) { fail RegisterFailed.EmailTaken { email: form.email.clone() } }
+    AccountRegistered { account: Account { id: AccountId { number: everyone.last + 1 }, name: form.name.clone(), email: form.email.clone() } }
 }
 
-layer Taken: CheckEmail { fn is_taken(email: Email) -> bool { true } }
-layer One: NextAccountId { fn next() -> AccountId { AccountId { number: 1 } } }
-
-test "a used email is refused" {
+test "a used email is refused, and a new one gets the next id" {
+    let everyone = Accounts.none()
     let form = Registration { name: Name.parse("Ada")?, email: Email.parse("ada@x.io")? }
-    provide { Taken, One } { assert (try register(form)) == .Err(.EmailTaken { email: form.email.clone() }) }
+    assert everyone.add(register(everyone, form)?)
+    assert (try register(everyone, form)) == .Err(.EmailTaken { email: form.email.clone() })
+    assert register(everyone, Registration { name: Name.parse("Bob")?, email: Email.parse("bob@x.io")? })?.account.id.number == 2
 }

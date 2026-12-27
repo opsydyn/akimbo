@@ -3,13 +3,10 @@ namespace akimbo.accounts
 
 priv const FILE: str = "/data/accounts.jsonl"
 
-priv fn form(name: str, email: str) -> domain.Registration fails { domain.NameRejected, domain.EmailRejected } {
-    domain.Registration { name: domain.Name.parse(name)?, email: domain.Email.parse(email)? }
-}
-priv fn sign_up(name: str, email: str) -> akimbo.Reply needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent } {
+priv fn sign_up(name: str, email: str) -> akimbo.Reply needs { domain.LoadAccount, SignUp } {
     run(.RegisterAccount(RegisterAccount { name: name.clone(), email: email.clone() })) ?? .Broken
 }
-priv fn look_up(id: u64) -> akimbo.Reply needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent } {
+priv fn look_up(id: u64) -> akimbo.Reply needs { domain.LoadAccount, SignUp } {
     run(.FindAccount(FindAccount { id })) ?? .Broken
 }
 
@@ -36,6 +33,8 @@ test "an unfinished last line is dropped, and a damaged one stops the start" {
     assert replay("${ADA}{\"AccountReg")?.end == whole
     assert replay("${ADA}{\"Acc\0\0\0\n")?.end == whole
     assert (try replay("${ADA}nonsense\n")) is .Err(.Damaged { line }) && line == 2
+    // Zeros are only an unfinished write at the very end. Before other lines, they are damage.
+    assert (try replay("{\"Acc\0\0\n${ADA}")) is .Err(.Damaged { line: at }) && at == 1
     // The same account twice, and an email the domain would refuse.
     assert (try replay("${ADA}${ADA}")) is .Err(.Damaged { .. })
     assert (try replay(ADA.replace("ada@x.io", "nope"))) is .Err(.Damaged { .. })
@@ -80,6 +79,38 @@ test "a full disk is our fault, and leaves the file whole" {
     }
 }
 
+/// A disk that breaks completely after the first half of a line.
+priv layer DeadDisk: std.sys.Fs needs { std.sys.Fs } {
+    let writes: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn write_at(fd: std.os.Fd, at: u64, bytes: [u8]) -> u64 fails { std.sys.IoError } {
+        if writes.fetch_add(1, .AcqRel) > 0 { fail std.sys.io_of(std.os.EIO, FILE) }
+        std.sys.Fs.write_at(fd, at, bytes[0..bytes.len() / 2])?
+    }
+    fn truncate(fd: std.os.Fd, len: u64) fails { std.sys.IoError } {
+        if writes.load(.Acquire) == 2 { let _ = writes.fetch_add(100, .AcqRel); fail std.sys.io_of(std.os.EIO, FILE) }
+        std.sys.Fs.truncate(fd, len)?
+    }
+    ..
+}
+
+test "when even the undo fails, nothing more is saved until a restart" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.Fs.write(FILE, ADA.clone().into_bytes().into_vec())?
+        provide { DeadDisk } {
+            provide { LogFile(FILE) } {
+                assert sign_up("Bob", "bob@x.io") == .Broken
+                let left = std.sys.Fs.read(FILE)?.len()
+                assert left > ADA.len()
+                assert sign_up("Eve", "eve@x.io") == .Broken
+                assert std.sys.Fs.read(FILE)?.len() == left
+                assert look_up(1) is .Ok(_)
+            }
+        }
+        provide { LogFile(FILE) } { assert sign_up("Bob", "bob@x.io") == .Ok("{\"id\":2}") }
+    }
+}
+
 /// Signs up two people, and remembers how many were told it worked.
 priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Stdio } {
     let told: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
@@ -99,7 +130,7 @@ priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Stdio } {
     }
     fn verify() -> bool fails { std.sys.IoError } {
         try {
-            provide { LogFile(FILE) } { domain.NextAccountId.next().number > told.load(.Acquire) }
+            provide { LogFile(FILE) } { look_up(told.load(.Acquire)) is .Ok(_) || told.load(.Acquire) == 0 }
         } catch { _ => fail std.sys.io_of(std.os.EIO, FILE) }
     }
 }

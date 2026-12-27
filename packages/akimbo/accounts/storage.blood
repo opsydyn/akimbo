@@ -1,10 +1,10 @@
 /// Accounts, kept as a log of what happened: one JSON line per event, safely on disk before anyone is told.
-/// The workflows know none of this. They ask for `LoadAccount`, `CheckEmail` and `NextAccountId`.
+/// The workflows know none of this. A sign-up is decided and saved as one step, so nobody can slip in between.
 namespace akimbo.accounts
 
-pub service SaveEvent { fn registered(event: domain.AccountRegistered) fails { NotSaved } }
-/// The reason goes to our own log, never to a caller.
-pub struct NotSaved {}
+pub service SignUp { fn register(form: domain.Registration) -> domain.AccountRegistered fails { NotRegistered } }
+/// Refused by the domain, or not saved. The reason for the second goes to our own log, never to a caller.
+pub enum NotRegistered { Refused(domain.RegisterFailed), NotSaved }
 
 @derive(Eq, Show)
 pub enum CantOpen {
@@ -38,29 +38,13 @@ priv fn read_line(raw: [u8]) -> domain.AccountRegistered fails { Unreadable } {
     } catch { _ => fail Unreadable {} }
 }
 
-// What the events add up to
-
-priv struct Saved { by_id: Map<u64, domain.Account>, emails: std.Set<str>, last: u64 }
-
-priv fn Saved.none() -> Saved { Saved { by_id: Map.new(), emails: std.Set.new(), last: 0 } }
-/// Two accounts can't share an id or an email, whatever the workflow or the file says.
-priv fn Saved.allows(all: Saved, event: domain.AccountRegistered) -> bool {
-    !all.by_id.contains(event.account.id.number) && !all.emails.contains(event.account.email.text())
-}
-priv fn Saved.add(mut all: Saved, event: domain.AccountRegistered) {
-    let account = event.account.clone()
-    if account.id.number > all.last { all.last = account.id.number }
-    all.emails.insert(account.email.text())
-    all.by_id.insert(account.id.number, account)
-}
-
 // The file
 
 /// `end` is where the last whole line stops. `sound` turns false if we no longer know what's on disk.
-priv struct Log { accounts: Saved, end: u64, sound: bool }
+priv struct Log { accounts: domain.Accounts, end: u64, sound: bool }
 
 priv fn replay(bytes: [u8]) -> Log fails { CantOpen } {
-    let log = Log { accounts: Saved.none(), end: 0, sound: true }
+    let log = Log { accounts: domain.Accounts.none(), end: 0, sound: true }
     let line: u64 = 0
     while log.end < bytes.len() {
         let rest = bytes[log.end..bytes.len()]
@@ -72,8 +56,7 @@ priv fn replay(bytes: [u8]) -> Log fails { CantOpen } {
             if log.end + stop + 1 == bytes.len() && has_zero(raw) { break }
             fail CantOpen.Damaged { line }
         } }
-        if !log.accounts.allows(event) { fail CantOpen.Damaged { line } }
-        log.accounts.add(event)
+        if !log.accounts.add(event) { fail CantOpen.Damaged { line } }
         log.end += stop + 1
     }
     log
@@ -120,31 +103,31 @@ priv fn undo(fd: std.os.Fd, end: u64) -> bool needs { std.sys.Fs } {
     (try { std.sys.Fs.truncate(fd, end)?; std.sys.Fs.sync(fd, .Stable)? }).is_ok()
 }
 
-pub layer LogFile(path: str): domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent needs { std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
+pub layer LogFile(path: str): domain.LoadAccount, SignUp needs { std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
     let fd: std.os.Fd = open_file(path)?
     defer std.sys.Fs.close_quiet(move fd)
     let log: std.sync.Mutex<Log> = start(path, fd)?
 
-    fn by_id(id: domain.AccountId) -> Option<domain.Account> { log.with { mut l => try l.accounts.by_id.get(id.number) } }
-    fn is_taken(email: domain.Email) -> bool { log.with { mut l => l.accounts.emails.contains(email.text()) } }
-    fn next() -> domain.AccountId { log.with { mut l => domain.AccountId { number: l.accounts.last + 1 } } }
-    fn registered(event: domain.AccountRegistered) fails { NotSaved } {
-        let saved: std.Result<(), NotSaved> = log.with { mut l => try save(fd, mut l, event) }
-        saved?
+    fn by_id(id: domain.AccountId) -> Option<domain.Account> { log.with { mut l => l.accounts.find(id) } }
+    fn register(form: domain.Registration) -> domain.AccountRegistered fails { NotRegistered } {
+        let done: std.Result<domain.AccountRegistered, NotRegistered> = log.with { mut l => try decide_and_save(fd, mut l, form) }
+        done?
     }
 }
 
-priv fn save(fd: std.os.Fd, mut log: Log, event: domain.AccountRegistered) needs { std.sys.Fs, std.sys.Stdio } fails { NotSaved } {
-    if !log.sound || !log.accounts.allows(event) {
-        std.sys.Stdio.eprintln(if log.sound { "accounts: refused an event that contradicts the log" } else { "accounts: not saving until a restart" })
-        fail NotSaved {}
+priv fn decide_and_save(fd: std.os.Fd, mut log: Log, form: domain.Registration) -> domain.AccountRegistered needs { std.sys.Fs, std.sys.Stdio } fails { NotRegistered } {
+    let event = domain.register(log.accounts, form) catch { bad => fail NotRegistered.Refused(bad) }
+    if !log.sound {
+        std.sys.Stdio.eprintln("accounts: not saving until a restart")
+        fail NotRegistered.NotSaved
     }
     let line = written(event)
     append(fd, log.end, line) catch { bad => {
         std.sys.Stdio.eprintln("accounts: could not save: $bad")
         log.sound = undo(fd, log.end)
-        fail NotSaved {}
+        fail NotRegistered.NotSaved
     } }
     log.end += line.len()
-    log.accounts.add(event)
+    let _ = log.accounts.add(event)
+    event
 }

@@ -8,7 +8,7 @@ Read `docs/monorepo-plan.md`, `docs/language.md` and `docs/context-map.md` befor
 
 ```sh
 ./setup            # once: installs the pinned Blood and the test clients
-./check            # before every commit: about 30 seconds
+./check            # before every commit: over a minute the first time, then much less
 ./check --update   # accept new recorded answers and a new client, then read the diff
 cd packages/akimbo && blood lint
 ```

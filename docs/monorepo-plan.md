@@ -105,7 +105,7 @@ Added when needed: `packages/access`, `clients/fetch`, `explorer`.
 - **Stages can't be skipped:** passing an `Unvalidated` form where `Validated` is expected is a compile error.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
 - **Capabilities, not repositories:** each workflow asks for the few things it uses, as small services. There is no general `Users` service with find, add, update and delete.
-- **Aggregates are immutable in style:** functions take one state and return the next, along with events.
+- **Decisions are pure:** `register(everyone, form)` takes what has happened so far and gives an event or a refusal. Storage runs it and saves the event as one step, under its lock.
 - **Access can't be skipped or faked.** Tested in v0.0.23. `access.check` is the only way to get an `Actor`, and only an `Actor` unlocks `Authorized`:
 
 ```rust
@@ -115,7 +115,7 @@ let who = access.check(token)?
 provide { access.Granted(who) } { close_account(id) }
 ```
 
-  Calling `close_account` without the check, forging an `Actor` and writing a fake layer are all compile errors. The idea of an `Authorized` capability comes from [Rain](https://github.com/abradburne/rain).
+  Calling `close_account` without the check, forging an `Actor` and writing a fake layer are all compile errors. The last one only holds if the service's function is `priv`. The idea of an `Authorized` capability comes from [Rain](https://github.com/abradburne/rain).
 - **Workflows can be recorded and replayed.** Tested in v0.0.23: one layer wraps the real capability and writes down each answer, another replays them with no database, and the workflow doesn't change.
 
 Where Blood differs from F#: `needs` replaces passing dependencies as function parameters, method chaining or `let` steps replace `|>`, and ownership means some explicit `.clone()` calls.
@@ -157,21 +157,21 @@ fn run(route: Route) -> akimbo.Reply needs { LoadAccount, CheckEmail } {
 - **Operations and bindings are separate.** `operation()` gives the operation, and the method says how it is reached:
 
 ```rust
-const API: akimbo.Table = api()
-
-fn api() -> akimbo.Table {
-    akimbo.table<Route>([
-        FindAccount.operation().as_tool().get("/accounts/{id}"),
-        SearchAccounts.operation().query("/accounts/search"),
-        RegisterAccount.operation().post("/accounts"),
-    ])
-}
+const API: akimbo.Table = akimbo.table<Route>([
+    FindAccount.operation().as_tool().get("/accounts/{id}"),
+    SearchAccounts.operation().query("/accounts/search"),
+    RegisterAccount.operation().post("/accounts").created(),
+])
 ```
 
   The table is built at compile time and handed to `akimbo.Server(API)`. See `performance.md`.
 
   Queries only have `get` and `query`. Commands only have `post`, `put`, `patch` and `delete`. These come from the traits `Reads` and `Writes`, so they can live in the HTTP package.
 - **Being a tool is part of the contract, not the binding.** `.as_tool()` comes before the method, and turns an operation's `Exposure` from `Private` to `Tool`. The table holds a `Contract` and its bindings, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
+- **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
+- **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
+- **An operation that can't fail** declares `akimbo.Never` and answers with `akimbo.always(q, value)`.
+- **Success is 200** unless the binding says `.created()`.
 - **Names come from types.** `FindAccount` becomes `find_account`, held in an `OperationName` whose field is private. Nobody writes the string.
 - **What a failure means is a `match`, not a list of strings.** `akimbo.Problems` writes `FindProblem.Case`, the cases without their data. The app gives each one a kind and a title at the edge, and leaving one out is a compile error:
 
@@ -185,27 +185,30 @@ impl akimbo.Failure for FindProblem.Case {
 - **The route union reads calls itself.** `@derive(akimbo.Routes)` gives `Route.parse(call)`, so the app layer is one one-line function. Arguments are read as the named operation's own type, so a caller can't name a different one.
 - **One derive word per type:** `Value`, `Query`, `Command`, `Problems` or `Routes`. The first four are Blood derive bundles that include JSON and its schema. Derives write only what a person would otherwise retype, never behaviour.
 
-What the compiler refuses, each tested in v0.0.23: the wrong answer type, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
+What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation with no binding or missing from the union, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, and an operation bound twice that is a tool only once.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation with no binding or missing from the union, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, two bindings on one address, a binding on `/mcp`, a list or nested value in a URL, a failure whose JSON was renamed, one failure name with two meanings, and an operation bound twice that is a tool only once.
 
 Still to build:
 
 - **Checking in two steps, because no single context sees everything.** Contract checks operations against the union and gives a `CheckedContract`. HTTP checks bindings against that, such as a path naming a field that doesn't exist, and gives a `Site`. Only a `Site` can be served.
-- A tool with no HTTP address. The contract allows it now, but the table still asks for a binding.
+- A tool with no HTTP address. The contract now comes from `Route`, so only the way to mark one is missing.
 
 Known limits:
 
-- `accounts` relies on the server taking one request at a time, so "is this email taken?" and saving can't race. Running one server per core needs a shared store that decides both at once. The file refuses a second server until then.
+- Only one server can use the `accounts` file. Running one per core needs storage that several can share, and it must still decide and save as one step.
+- **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.Broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
+- Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
 - Each save waits for the disk. Saving several at once would be the next step if that's too slow.
-- The compiler allows one operation to declare two different answers. The check step must catch it.
 - `x_name` and four other helpers in `derive.blood` must be public, because a derive can't call a private function. They could be used to forge a name on purpose.
 - `FindAccount.get(...)`, without `operation()`, isn't possible: Blood refuses an `impl` for every type at once.
-- Two apps in one package can't both have a failure called `FindFailed`, because the generated names clash.
+- Two apps in one package can both have a `FindFailed`, but its `impl akimbo.Failure for` needs the full name, such as `app.rooms.FindFailed.Case`.
 - The cost is one input struct, one `Answers` line and usually one failure union with its problems per operation. This is the first thing to judge against "the smallest app stays small".
 
 ## The package split
+
+**On hold for the framework.** Do it when something outside needs Contract by itself. Before that, `./check` should build each layer as its own package, because `priv` doesn't count between files today. The examples can move out at any time.
 
 The files already divide along these lines, and `./check` keeps it that way.
 
@@ -245,8 +248,8 @@ Later: a weekly run against the latest Blood, allowed to fail.
 2. Push it to a private GitHub repo and see CI pass
 3. ~~Write `language.md` and `context-map.md`~~ `./check` enforces both
 4. ~~Finish the `accounts` scenario~~ Its events are saved, and survive a crash
-5. Independent design review by a fresh agent, at max effort, with that code to judge
-6. Split into packages with no behaviour change
+5. ~~Independent design review~~ Done on 27 December 2026. Its serious findings are fixed
+6. Move only the examples into packages of their own. The review showed that splitting the framework now would make 11 private names public, and the smallest app would have to list four packages
 7. Then the rest of roadmap milestone 1
 
 ## Decided

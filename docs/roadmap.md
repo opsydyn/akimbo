@@ -16,11 +16,11 @@ Working in the prototype:
 - `Route` union as the source of truth, using `std.JsonSchema`
 - A different answer and failure type for each operation, checked by the compiler
 - HTTP GET, POST and QUERY, with path and query-string inputs
-- MCP 2026-07-28 over HTTP, tested with the official TypeScript client
+- MCP 2026-07-28 over HTTP, and older clients too, tested with the official TypeScript client
 - Generated Effect client, type-checked and run
 - Names, failure kinds and methods taken from types, not strings
 - A check that lists, as typed values, the mismatches the compiler can't see
-- RFC 9457 problems for every HTTP error, read back as tagged errors by the Effect client
+- RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged errors by the Effect client
 - An `accounts` example with the domain, the wire and storage kept apart. Its events are saved to a file and survive a power cut
 - Every wrong field in a request reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
@@ -38,7 +38,8 @@ Known gaps: no auth, QUERY has none of its header rules yet, and request bodies 
 - [x] Short syntax: types said once, names from types, failure kinds as a `match` (prototype)
 - [ ] Newtypes for ids and other domain values
 - [x] RFC 9457 problem details as the only error format (prototype)
-- [ ] QUERY's header rules, plus PUT, PATCH and DELETE (QUERY routing works in the prototype)
+- [x] QUERY, PUT, PATCH and DELETE, with fields from the path, query string and body (prototype)
+- [ ] QUERY's header rules
 
 ### 2. Safe to expose
 

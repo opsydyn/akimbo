@@ -30,7 +30,7 @@ CPU time per MCP call of `find_account`, same setup:
 Every request used to rebuild all bindings and their JSON Schemas: 1.25 µs and 80 allocations. Blood can run that at compile time:
 
 ```rust
-const API: akimbo.Table = api()
+const API: akimbo.Table = akimbo.table<Route>([...])
 
 provide { ..., akimbo.Server(API) } { http.serve(8096)? }
 ```

@@ -21,7 +21,7 @@ priv fn plain_call(req: http.Request) -> Option<PlainCall> {
 }
 
 /// One strict pass: it validates and reads at the same time, and copies nothing but the name.
-/// Every key must be known and appear once, so nobody can show a proxy one tool and us another.
+/// Every key must be known and appear once. Anything else takes the longer path, where a repeated key's last value counts.
 priv fn find_parts(body: [u8]) -> PlainCall fails { NotPlain } {
     try {
         let read = std.json.Pull.with_surrogates(body, .Reject)

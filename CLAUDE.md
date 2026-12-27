@@ -24,7 +24,7 @@ cd packages/akimbo && blood lint
 - **Functional style.** Functions and types, not annotations on handlers. A derive may write what a person would otherwise retype, never behaviour.
 - **Small apps stay small.** If `demo/main.blood` gets longer, say why.
 - **MCP is as important as HTTP.** Nothing is offered to agents without `.as_tool()`.
-- **Every HTTP error is an RFC 9457 problem.** Never put internals in one.
+- **Every HTTP error we send is an RFC 9457 problem.** Never put internals in one.
 - **Opening bracket on the same line.** As in Rust and TypeScript.
 - **One word for each idea.** Use the words in `docs/language.md`.
 
@@ -42,7 +42,9 @@ cd packages/akimbo && blood lint
 
 - After the server stops, its port stays open for about 10 ms. Wait for it to close before starting another, as `conformance/crash.py` does.
 - `blood check` alone sees one package, so it accepts code that crosses layers. Only `./check`, or `python3 tools/design.py`, catches it.
-- A path or table mistake stops the build without saying why. Print `akimbo.mistakes(akimbo.draft<Route>([...]))`.
-- `packages/akimbo/derive.blood` has public `x_` helpers because a derive can't call private functions. Nothing else may use them.
-- Two apps in one package can't share a failure name.
+- A path or table mistake stops the build without saying why. In a test, `dbg(akimbo.mistakes(akimbo.draft<Route>([...])))` shows the reason.
+- Overflow, a failed `assert` or a bad index in a workflow stops the whole server. Give incoming numbers a range with `where`.
+- A `priv` function called with a dot can only be used in its own file.
+- `packages/akimbo/derive.blood` has public `x_` helpers because a derive can't call private functions. Apps must not use them.
+- Two apps in one package can share a failure name only if `impl akimbo.Failure for` spells it out in full.
 - `plain_call.blood` only handles the common MCP call. When unsure it must return `.None`, so Blood's `mcp` answers.

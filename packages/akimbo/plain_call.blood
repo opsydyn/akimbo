@@ -153,12 +153,15 @@ priv fn agrees(req: http.Request, header: str, want: str) -> bool {
 priv const ANSWER_START: str = "{\"jsonrpc\":\"2.0\",\"result\":{\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"akimbo\",\"version\":\"0.0.1\"}},\"content\":[{\"type\":\"text\",\"text\":"
 
 /// The same JSON goes out twice: as text for the model, and as data for the program around it.
-priv fn answered(id: [u8], json: str) -> http.Response {
+priv fn answered(id: [u8], json: str, as_data: bool) -> http.Response {
     let out = std.bytes.Bytes.with_capacity(ANSWER_START.len() + json.len() * 3 + 64)
     out.push_str(ANSWER_START)
     std.json.push_str(mut out, json)
-    out.push_str("}],\"structuredContent\":")
-    out.push_str(json)
+    out.push_str("}]")
+    if as_data {
+        out.push_str(",\"structuredContent\":")
+        out.push_str(json)
+    }
     out.push_str("},\"id\":")
     finish(move out, id)
 }

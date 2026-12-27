@@ -119,8 +119,6 @@ pub enum Mistake {
     NotForUrls { operation: OperationName, field: str }
     /// RFC 9457 already gives this name a meaning.
     ReservedProblemField { operation: OperationName, field: str }
-    /// MCP needs a tool to answer with a JSON object, not a list or a bare value.
-    ToolAnswerNotObject { operation: OperationName }
     /// Bound twice, and offered to agents only once. Say the same both times.
     ToolOnlySometimes { operation: OperationName }
 }
@@ -129,7 +127,6 @@ pub enum Mistake {
 pub fn mistakes(t: Table) -> Vec<Mistake> {
     let out: Vec<Mistake> = Vec.new()
     for op in t.contract.operations {
-        if op.exposure is .Tool && base_type(op.output) != "object" { out.push(.ToolAnswerNotObject { operation: op.name.clone() }) }
         for b in t.bindings {
             if b.op.name == op.name && b.op.exposure != op.exposure { out.push(.ToolOnlySometimes { operation: op.name.clone() }) }
         }

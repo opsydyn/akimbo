@@ -63,7 +63,13 @@ pub fn derive_fields(s: std.meta.Schema) -> std.meta.DerivePlan {
             let pat = std.meta.push_pat(mut b, std.meta.PatNode.Variant { ty: std.meta.emitted_def(0), variant: case.clone(), fields: [] })
             arms.push(std.meta.arm(mut b, pat, quote { $pointer($name) }))
         }
-        if cases.len() == 0 { return std.meta.emit(b, []) }
+        // Blood has no empty unions, so an input without fields of its own gets one case that points at all of it.
+        if cases.len() == 0 {
+            let whole = ""
+            cases.push(std.meta.Variant { name: "Whole", fields: [], attrs: [] })
+            let pat = std.meta.push_pat(mut b, std.meta.PatNode.Variant { ty: std.meta.emitted_def(0), variant: "Whole", fields: [] })
+            arms.push(std.meta.arm(mut b, pat, quote { $pointer($whole) }))
+        }
         let self_ = std.meta.param(mut b, 0u32)
         std.meta.items(b, [
             std.meta.Item.Type { name: info.name.concat(".Field"), linear: false, variants: cases },
@@ -158,7 +164,7 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
 // Called only by the code above. A derive can't reach a `priv` name, hence the `x_`.
 
 pub fn x_name(raw: str) -> OperationName { OperationName { raw: raw.clone() } }
-pub fn x_pointer(name: str) -> Pointer { Pointer { raw: "#/${name}" } }
+pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#/${name}" } } }
 pub fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }
 pub fn x_argument<Q: std.Json>(call: Call) -> Q fails { Invalid } {
     std.json.decode_bytes<Q>(call.arguments) catch { bad => fail unreadable(bad.format()) }

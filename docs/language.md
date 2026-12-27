@@ -26,7 +26,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Capability | One thing a workflow needs from outside, such as checking whether an email is taken | The app's own |
 | Actor | Proof that a caller passed the access check, and who they are | Not built yet |
 | Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them | Not built yet |
-| Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` |
+| Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` `Never` |
 | Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` |
 | Invalid | The problem of a request we can't read, with every mistake in it | `Invalid` `InvalidField` |
 | Pointer | Where in a request something is, such as `#/email` | `Pointer` `InputField` `Fields` |

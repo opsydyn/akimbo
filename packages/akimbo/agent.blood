@@ -6,13 +6,22 @@ pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
     for op in c.operations {
         if op.exposure is .Private { continue }
         let hints = mcp.Tool.Annotations { read_only_hint: .Some(op.purpose is .Query) }
-        out.push(
-            mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(op.input)?)
-                .with_output_schema(mcp.Schema.from_value(op.output)?)
-                .with_annotations(hints),
-        )
+        let tool = mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(as_object(op.input))?).with_annotations(hints)
+        out.push(if op.answers_object() { tool.with_output_schema(mcp.Schema.from_value(op.output)?) } else { tool })
     }
     out
+}
+
+/// Blood's `mcp` only carries objects as data, so an agent gets a list or a bare value as text alone.
+priv fn Described.answers_object(op: Described) -> bool { base_type(op.output) == "object" }
+
+/// MCP wants the word "object" at the top, which the schema of a union leaves out.
+priv fn as_object(schema: std.json.Value) -> std.json.Value {
+    if get(schema, "type") is .Some(_) { return schema.clone() }
+    let out = std.json.object()
+    out.push("type", .Str { value: "object" })
+    for key in keys(schema) { out.push(key, get(schema, key) ?? .Null) }
+    out.finish()
 }
 
 priv fn rpc_response(status: u16, move json: str) -> http.Response {
@@ -48,7 +57,7 @@ priv fn mcp_response(contract: Contract, req: http.Request) -> http.Response nee
             let body = req.body_bytes()
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
             return match run_tool(contract.operations[at], plain.name, given) {
-                .Ok(json) => answered(within(plain.id, body), json)
+                .Ok(json) => answered(within(plain.id, body), json, contract.operations[at].answers_object())
                 .Err(problem) => refused(within(plain.id, body), problem)
             }
         }
@@ -94,7 +103,7 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
                 .CallTool(call) => {
                     let result = match contract.tool(call.name) {
                         .Some(at) => match run_tool(contract.operations[at], call.name, call.arguments_raw) {
-                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: .Some(mcp.JsonObject.parse(json)?) }
+                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.operations[at].answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
                             .Err(problem) => mcp.Tool.Result.error(problem)
                         }
                         .None => mcp.Tool.Result.error("there is no tool called ${call.name}")

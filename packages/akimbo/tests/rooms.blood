@@ -20,6 +20,13 @@ struct CancelBooking { id: u64, reason: Option<str> }
 @derive(akimbo.Query)
 struct FindRoom { room: str, people: u32 = 1, tall: f64 = 2.0 }
 
+/// List every room.
+@derive(akimbo.Query)
+struct ListRooms {}
+/// Look for bookings by one thing or another.
+@derive(akimbo.Query)
+enum SearchBookings { ByRoom { room: str }, ByPerson { person: str } }
+
 @derive(akimbo.Problems)
 enum BookingFailed { NoSuchBooking { id: u64 } }
 impl akimbo.Failure for BookingFailed.Case {
@@ -29,9 +36,14 @@ impl akimbo.Failure for BookingFailed.Case {
 impl akimbo.Answers<Booking, BookingFailed> for MoveBooking {}
 impl akimbo.Answers<Cancelled, BookingFailed> for CancelBooking {}
 impl akimbo.Answers<Found, BookingFailed> for FindRoom {}
+impl akimbo.Answers<Vec<str>, akimbo.Never> for ListRooms {}
+impl akimbo.Answers<Vec<u64>, akimbo.Never> for SearchBookings {}
 
 @derive(akimbo.Routes)
-enum Route { MoveBooking(MoveBooking), CancelBooking(CancelBooking), FindRoom(FindRoom) }
+enum Route { MoveBooking(MoveBooking), CancelBooking(CancelBooking), FindRoom(FindRoom), ListRooms(ListRooms), SearchBookings(SearchBookings) }
+
+fn rooms() -> Vec<str> { ["blue".clone(), "red".clone()] }
+fn search(q: SearchBookings) -> Vec<u64> { match q { .ByRoom { .. } => [1], .ByPerson { .. } => [2, 3] } }
 
 /// Every answer repeats what it was given, so a test can see what arrived.
 fn run(route: Route) -> akimbo.Reply {
@@ -39,6 +51,8 @@ fn run(route: Route) -> akimbo.Reply {
         .MoveBooking(c) => akimbo.answer(c, .Ok(Booking { id: c.id, slot: c.slot.clone() }))
         .CancelBooking(c) => akimbo.answer(c, if c.id == 404 { .Err(BookingFailed.NoSuchBooking { id: c.id }) } else { .Ok(Cancelled { id: c.id, reason: c.reason.clone() }) })
         .FindRoom(q) => akimbo.answer(q, .Ok(Found { room: q.room.clone(), people: q.people, tall: q.tall }))
+        .ListRooms(q) => akimbo.always(q, rooms())
+        .SearchBookings(q) => akimbo.always(q, search(q))
     }
 }
 
@@ -47,6 +61,8 @@ const API: akimbo.Table = akimbo.table<Route>([
     CancelBooking.operation().delete("/bookings/{id}"),
     FindRoom.operation().get("/rooms/{room}"),
     FindRoom.operation().query("/rooms/{room}"),
+    ListRooms.operation().as_tool().get("/rooms"),
+    SearchBookings.operation().as_tool().query("/bookings/search"),
 ])
 
 layer Rooms: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) } }
@@ -97,4 +113,27 @@ test "the generated client puts each field in the same place" {
     let at = client.find("HttpApiEndpoint.put(")?
     let put = client[at..client.len()]
     assert put.find("params: { id:")? < put.find("payload: Schema.Struct({ slot:")?
+}
+
+/// `more` goes into `_meta`. Anything there sends the call down the longer path.
+priv fn call_tool(name: str, arguments: str, more: str) -> str {
+    provide { Rooms, akimbo.Server(API) } {
+        let head = "Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: ${name}\r\n${JSON}"
+        let meta = "{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}${more}}"
+        let r = http.call(.Post, "/mcp", head, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"${name}\",\"arguments\":${arguments},\"_meta\":${meta}}}")
+        "${r.status} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
+    }
+}
+
+test "an operation can take nothing, never fail, and answer with a list" {
+    assert ask(.Get, "/rooms", "") == "200 [\"blue\",\"red\"]"
+    assert ask(.Query, "/bookings/search", "{\"ByPerson\":{\"person\":\"Ada\"}}") == "200 [2,3]"
+}
+
+test "agents get a list as text" {
+    for more in ["", ",\"traceparent\":\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\""] {
+        let answer = call_tool("list_rooms", "{}", more)
+        assert answer.starts_with("200 ") && answer.contains("[\\\"blue\\\",\\\"red\\\"]") && !answer.contains("structuredContent")
+    }
+    assert call_tool("search_bookings", "{\"ByRoom\":{\"room\":\"blue\"}}", "").contains("\"[1]\"")
 }

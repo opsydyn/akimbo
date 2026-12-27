@@ -144,3 +144,8 @@ pub fn Described.fields_of(op: Described, known: KnownProblem) -> std.json.Value
     for b in branches(op.problems) { if prop(b, known.type_.case) is .Some(found) { return found } }
     .Null
 }
+
+/// For an operation that can't fail. Blood has no empty unions, so this is a type nobody has a reason to make.
+@derive(std.Json, std.JsonSchema)
+pub struct Never { priv never: bool }
+impl Cases for Never { fn known() -> Vec<KnownProblem> { [] } }

@@ -80,3 +80,6 @@ pub fn answer<Q: Answers<Out, Bad>, Out: std.Json, Bad: std.Json>(q: Q, move r: 
         .Err(bad) => Reply.Failed(std.json.encode<Bad>(bad))
     }
 }
+
+/// The same for an operation that can't fail, declared with `Never`.
+pub fn always<Q: Answers<Out, Never>, Out: std.Json>(q: Q, move value: Out) -> Reply { Reply.Ok(std.json.encode<Out>(value)) }

@@ -75,7 +75,7 @@ Looked at and left out:
 
 - **Strict on purpose.** Every key must be known and appear once, and the headers must match. Anything else goes to Blood's `mcp`.
 - **A private operation still can't be called.** The fast path only finds operations marked `.as_tool()`.
-- **MCP needs a tool to answer with a JSON object**, so a tool that answers with a list stops the build.
+- **A list or a bare value goes to agents as text only.** MCP allows any JSON as data since 2026-07-28, but Blood's `mcp` still takes objects only.
 
 Listing tools still opens a session, at about 7.4 µs. Clients do that rarely, so it can wait.
 
@@ -92,6 +92,10 @@ The same Akimbo code, old and new Blood in turns, medians:
 | MCP call, real server | 230,000 a second | 232,000 a second |
 
 Requests are no faster: the differences are within the noise. Checking the code went from about 3 minutes to 10 seconds, because Akimbo no longer builds inside Blood's source tree.
+
+## The price of being right
+
+After the review of 27 December 2026, a `GET` decodes and checks its path, and MCP answers check whether they hold an object. In memory, old and new in turns, five rounds, fastest times: `GET` 327 to 353 ns, not found 342 to 354 ns, MCP call 1,023 to 1,050 ns. Allocations didn't change.
 
 ## Next, by what it buys
 

@@ -1,0 +1,150 @@
+/// Accounts, kept as a log of what happened: one JSON line per event, safely on disk before anyone is told.
+/// The workflows know none of this. They ask for `LoadAccount`, `CheckEmail` and `NextAccountId`.
+namespace akimbo.accounts
+
+pub service SaveEvent { fn registered(event: domain.AccountRegistered) fails { NotSaved } }
+/// The reason goes to our own log, never to a caller.
+pub struct NotSaved {}
+
+@derive(Eq, Show)
+pub enum CantOpen {
+    /// Another server is using this file.
+    InUse
+    /// Someone has to look at this line. Starting without it would quietly lose an account.
+    Damaged { line: u64 }
+    Disk { why: str }
+}
+
+// What's on disk. These shapes are the file's own, so the domain can change without breaking old files.
+
+@derive(std.Json)
+priv enum Line { AccountRegistered { id: u64, name: str, email: str } }
+
+priv fn written(event: domain.AccountRegistered) -> str {
+    let account = event.account
+    let line: Line = .AccountRegistered { id: account.id.number, name: account.name.text(), email: account.email.text() }
+    std.json.encode(line).concat("\n")
+}
+
+priv struct Unreadable {}
+/// Old lines pass the same checks as new requests, so nothing unchecked gets into the domain.
+priv fn read_line(raw: [u8]) -> domain.AccountRegistered fails { Unreadable } {
+    try {
+        match std.json.decode_bytes<Line>(raw)? {
+            .AccountRegistered { id, name, email } => domain.AccountRegistered {
+                account: domain.Account { id: domain.AccountId { number: id }, name: domain.Name.parse(name)?, email: domain.Email.parse(email)? }
+            }
+        }
+    } catch { _ => fail Unreadable {} }
+}
+
+// What the events add up to
+
+priv struct Saved { by_id: Map<u64, domain.Account>, emails: std.Set<str>, last: u64 }
+
+priv fn Saved.none() -> Saved { Saved { by_id: Map.new(), emails: std.Set.new(), last: 0 } }
+/// Two accounts can't share an id or an email, whatever the workflow or the file says.
+priv fn Saved.allows(all: Saved, event: domain.AccountRegistered) -> bool {
+    !all.by_id.contains(event.account.id.number) && !all.emails.contains(event.account.email.text())
+}
+priv fn Saved.add(mut all: Saved, event: domain.AccountRegistered) {
+    let account = event.account.clone()
+    if account.id.number > all.last { all.last = account.id.number }
+    all.emails.insert(account.email.text())
+    all.by_id.insert(account.id.number, account)
+}
+
+// The file
+
+/// `end` is where the last whole line stops. `sound` turns false if we no longer know what's on disk.
+priv struct Log { accounts: Saved, end: u64, sound: bool }
+
+priv fn replay(bytes: [u8]) -> Log fails { CantOpen } {
+    let log = Log { accounts: Saved.none(), end: 0, sound: true }
+    let line: u64 = 0
+    while log.end < bytes.len() {
+        let rest = bytes[log.end..bytes.len()]
+        let .Some(stop) = newline(rest) else { break }
+        line += 1
+        let raw = rest[0..stop]
+        let event = read_line(raw) catch { Unreadable {} => {
+            // JSON never holds a zero byte. In the last line, it's a write the power cut short.
+            if log.end + stop + 1 == bytes.len() && has_zero(raw) { break }
+            fail CantOpen.Damaged { line }
+        } }
+        if !log.accounts.allows(event) { fail CantOpen.Damaged { line } }
+        log.accounts.add(event)
+        log.end += stop + 1
+    }
+    log
+}
+priv fn newline(bytes: [u8]) -> Option<u64> {
+    for i in 0..bytes.len() { if bytes[i] == '\n' { return .Some(i) } }
+    .None
+}
+
+priv fn has_zero(bytes: [u8]) -> bool {
+    for each in bytes { if each == 0 { return true } }
+    false
+}
+
+priv fn open_file(path: str) -> std.os.Fd needs { std.sys.Fs } fails { CantOpen } {
+    try { std.sys.Fs.open(path, .ReadWriteCreate)? } catch { bad => fail CantOpen.Disk { why: "$bad" } }
+}
+
+priv fn folder(path: str) -> str { let up = std.path.parent(path) ?? ""; if up == "" { "." } else { up } }
+
+/// Takes the file for ourselves, reads it, and drops a last line that was never finished.
+priv fn start(path: str, fd: std.os.Fd) -> std.sync.Mutex<Log> needs { std.sys.Fs } fails { CantOpen } {
+    std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch { _ => fail CantOpen.InUse }
+    try {
+        let bytes = std.sys.Fs.read(path)?
+        let log = replay(bytes)?
+        if log.end < bytes.len() { std.sys.Fs.truncate(fd, log.end)? }
+        std.sys.Fs.sync(fd, .Stable)?
+        std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder(path)))?
+        std.sync.Mutex.new(move log)
+    } catch {
+        std.sys.IoError { path: at, kind } => fail CantOpen.Disk { why: "${std.sys.IoError { path: at, kind }}" }
+        bad => fail bad
+    }
+}
+
+/// Returns only once the line would survive a power cut.
+priv fn append(fd: std.os.Fd, at: u64, line: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let done: u64 = 0
+    while done < line.len() { done += std.sys.Fs.write_at(fd, at + done, line[done..line.len()])? }
+    std.sys.Fs.sync(fd, .Stable)?
+}
+priv fn undo(fd: std.os.Fd, end: u64) -> bool needs { std.sys.Fs } {
+    (try { std.sys.Fs.truncate(fd, end)?; std.sys.Fs.sync(fd, .Stable)? }).is_ok()
+}
+
+pub layer LogFile(path: str): domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent needs { std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
+    let fd: std.os.Fd = open_file(path)?
+    defer std.sys.Fs.close_quiet(move fd)
+    let log: std.sync.Mutex<Log> = start(path, fd)?
+
+    fn by_id(id: domain.AccountId) -> Option<domain.Account> { log.with { mut l => try l.accounts.by_id.get(id.number) } }
+    fn is_taken(email: domain.Email) -> bool { log.with { mut l => l.accounts.emails.contains(email.text()) } }
+    fn next() -> domain.AccountId { log.with { mut l => domain.AccountId { number: l.accounts.last + 1 } } }
+    fn registered(event: domain.AccountRegistered) fails { NotSaved } {
+        let saved: std.Result<(), NotSaved> = log.with { mut l => try save(fd, mut l, event) }
+        saved?
+    }
+}
+
+priv fn save(fd: std.os.Fd, mut log: Log, event: domain.AccountRegistered) needs { std.sys.Fs, std.sys.Stdio } fails { NotSaved } {
+    if !log.sound || !log.accounts.allows(event) {
+        std.sys.Stdio.eprintln(if log.sound { "accounts: refused an event that contradicts the log" } else { "accounts: not saving until a restart" })
+        fail NotSaved {}
+    }
+    let line = written(event)
+    append(fd, log.end, line) catch { bad => {
+        std.sys.Stdio.eprintln("accounts: could not save: $bad")
+        log.sound = undo(fd, log.end)
+        fail NotSaved {}
+    } }
+    log.end += line.len()
+    log.accounts.add(event)
+}

@@ -8,6 +8,7 @@ priv fn respond(op: Described, args: [u8]) -> http.Response needs { Api } {
             .Some(problem) => problem_response(move problem)
             .None => http.Response.status_problem(500)
         }
+        .Ok(.Broken) => http.Response.status_problem(500)
         .Err(bad) => problem_response(bad.explain())
     }
 }

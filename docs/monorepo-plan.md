@@ -63,7 +63,7 @@ akimbo/
   tools/                 the check that code keeps to the language and the map
   packages/
     akimbo/              the whole prototype, with its three examples
-      accounts/          the full pattern: domain and wire kept apart
+      accounts/          the full pattern: domain, wire and storage kept apart
       demo/              the smallest app
       orders/            an MCP example that changes something
   clients/
@@ -127,6 +127,8 @@ Where Blood differs from F#: `needs` replaces passing dependencies as function p
 - A domain failure becomes a problem in `wire.blood`, through a `match`. A new failure won't compile until someone decides what callers are told.
 - One file per workflow. Everything it needs to be understood sits together.
 - Commands return events. Turning events into a response or a saved record happens at the edge.
+- An event is saved before the caller hears about it. If saving fails, the reply is `Broken`: a plain 500, with the reason in our own log.
+- Storage has its own shapes on disk, and reads old lines through the domain's own checks. It can't see the wire, HTTP or Akimbo.
 - Operations use the business's words: `register_account`, not `add_user`.
 - Failures are part of the domain. Status codes are not. HTTP maps each kind of problem to a status: Conflict to 409, NotFound to 404, Invalid to 400.
 - Queries bind to GET or QUERY and are read-only for agents. Commands bind to POST, PUT, PATCH or DELETE.
@@ -194,6 +196,9 @@ Still to build:
 
 Known limits:
 
+- `accounts` relies on the server taking one request at a time, so "is this email taken?" and saving can't race. Running one server per core needs a shared store that decides both at once. The file refuses a second server until then.
+- The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
+- Each save waits for the disk. Saving several at once would be the next step if that's too slow.
 - The compiler allows one operation to declare two different answers. The check step must catch it.
 - `x_name` and four other helpers in `derive.blood` must be public, because a derive can't call a private function. They could be used to forge a name on purpose.
 - `FindAccount.get(...)`, without `operation()`, isn't possible: Blood refuses an `impl` for every type at once.
@@ -230,6 +235,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 4. The committed Effect client matches a fresh one, and type-checks
 5. The recorded HTTP and MCP requests get the same answers
 6. The Effect client and the official MCP client work against a live server
+7. An account survives `kill -9`, and a second server can't open the same file
 
 Later: a weekly run against the latest Blood, allowed to fail.
 
@@ -238,7 +244,7 @@ Later: a weekly run against the latest Blood, allowed to fail.
 1. ~~Repo with the prototype and its checks~~
 2. Push it to a private GitHub repo and see CI pass
 3. ~~Write `language.md` and `context-map.md`~~ `./check` enforces both
-4. Finish the `accounts` scenario. Its events aren't saved anywhere yet
+4. ~~Finish the `accounts` scenario~~ Its events are saved, and survive a crash
 5. Independent design review by a fresh agent, at max effort, with that code to judge
 6. Split into packages with no behaviour change
 7. Then the rest of roadmap milestone 1

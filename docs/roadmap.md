@@ -21,7 +21,7 @@ Working in the prototype:
 - Names, failure kinds and methods taken from types, not strings
 - A check that lists, as typed values, the mismatches the compiler can't see
 - RFC 9457 problems for every HTTP error, read back as tagged errors by the Effect client
-- An `accounts` example with the domain and the wire kept apart
+- An `accounts` example with the domain, the wire and storage kept apart. Its events are saved to a file and survive a power cut
 - Every wrong field in a request reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
 
@@ -43,7 +43,7 @@ Known gaps: no auth, QUERY has none of its header rules yet, and request bodies 
 ### 2. Safe to expose
 
 - [ ] `Authorized` capability, shared by HTTP and MCP: an operation that needs it can't run until the access check has passed (pattern tested in v0.0.23)
-- [ ] Error domains: storage and network errors never reach a caller
+- [x] Error domains: storage errors never reach a caller (prototype: `Reply.Broken`)
 - [ ] CORS, including preflight for QUERY
 - [ ] `Content-Type` checks on every body
 
@@ -66,7 +66,7 @@ Known gaps: no auth, QUERY has none of its header rules yet, and request bodies 
 - [x] No session for a plain MCP call: about 232,000 a second on one core (prototype)
 - [x] Problems written ahead of time (prototype)
 - [x] Allocation limits in `./check` (the budgets are in `accounts/bench.blood`)
-- [ ] One server per core
+- [ ] One server per core. `accounts` would first need storage that several servers can share
 
 ### 6. API explorer
 

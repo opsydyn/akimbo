@@ -40,6 +40,7 @@ cd packages/akimbo && blood lint
 
 ## Traps
 
+- After the server stops, its port stays open for about 10 ms. Wait for it to close before starting another, as `conformance/crash.py` does.
 - `blood check` alone sees one package, so it accepts code that crosses layers. Only `./check`, or `python3 tools/design.py`, catches it.
 - A path or table mistake stops the build without saying why. Print `akimbo.mistakes(akimbo.draft<Route>([...]))`.
 - `packages/akimbo/derive.blood` has public `x_` helpers because a derive can't call private functions. Nothing else may use them.

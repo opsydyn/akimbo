@@ -64,8 +64,9 @@ pub struct Call { pub name: view str, pub arguments: [u8] }
 
 /// `Failed` holds the case as Blood writes it: `{"EmailTaken":{"email":".."}}`.
 /// `Described.explain` turns that into a problem.
+/// `Broken` is for what nobody promised, such as a full disk. The caller learns only that it's our fault.
 @derive(Eq, Show)
-pub enum Reply { Ok(str), Failed(str) }
+pub enum Reply { Ok(str), Failed(str), Broken }
 
 /// The only thing an app implements.
 pub service Api {

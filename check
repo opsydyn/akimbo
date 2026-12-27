@@ -31,6 +31,9 @@ same clients/effect/api.ts build/api.ts
 (cd clients/effect && npx --no-install tsc -p .)
 
 if (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; then echo "Port 8096 is in use." >&2; exit 1; fi
+# A fresh file holding only Ada, so the recorded answers stay the same.
+cp conformance/accounts.jsonl build/accounts.jsonl
+export ACCOUNTS_FILE=$PWD/build/accounts.jsonl
 "$APP" & SERVER=$!
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null && break; sleep 0.1; done
@@ -46,5 +49,9 @@ same conformance/mcp/expected.txt build/mcp.txt
 step "Real clients against the live server"
 (cd clients/effect && node check.ts)
 (cd conformance/mcp && node client.mjs)
+
+step "Accounts survive a crash"
+kill $SERVER; wait $SERVER 2>/dev/null || true
+python3 conformance/crash.py "$APP"
 
 printf '\nAll checks passed.\n'

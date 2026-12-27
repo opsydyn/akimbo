@@ -9,12 +9,13 @@ const check = Effect.gen(function* () {
   const { api } = yield* HttpApiClient.make(Api, { baseUrl: "http://127.0.0.1:8096" })
 
   assert.equal((yield* api.find_account({ params: { id: 1 } })).email, "ada@x.io")
-  assert.equal((yield* api.register_account({ payload: { name: "Bob", email: "bob@x.io" } })).id, 2)
+  const { id } = yield* api.register_account({ payload: { name: "Carol", email: "carol@x.io" } })
+  assert.equal((yield* api.find_account({ params: { id } })).name, "Carol")
 
-  const missing = yield* api.find_account({ params: { id: 9 } }).pipe(
+  const missing = yield* api.find_account({ params: { id: 999 } }).pipe(
     Effect.catchTag("NoSuchAccount", (e) => Effect.succeed(`no account ${e.id}`))
   )
-  assert.equal(missing, "no account 9")
+  assert.equal(missing, "no account 999")
 
   const taken = yield* api.register_account({ payload: { name: "Ada", email: "ada@x.io" } }).pipe(
     Effect.catchTag("EmailTaken", (e) => Effect.succeed(`${e.email} is taken`))

@@ -8,16 +8,22 @@ fn find_account(q: FindAccount) -> AccountView needs { domain.LoadAccount } fail
     view(domain.find(domain.AccountId { number: q.id }) catch { bad => fail find_problem(bad) })
 }
 
-fn register_account(form: domain.Registration) -> Registered needs { domain.CheckEmail, domain.NextAccountId } fails { RegisterProblem } {
-    registered(domain.register(form) catch { bad => fail register_problem(bad) })
+/// The workflow decides, then what happened is saved. Only then does the caller hear about it.
+fn register_account(form: domain.Registration) -> Registered needs { domain.CheckEmail, domain.NextAccountId, SaveEvent } fails { RegisterProblem, NotSaved } {
+    let event = domain.register(form) catch { bad => fail register_problem(bad) }
+    SaveEvent.registered(event)?
+    registered(event)
 }
 
-fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId } fails { akimbo.Invalid } {
+fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent } fails { akimbo.Invalid } {
     match route {
         .FindAccount(q) => akimbo.answer(q, try find_account(q))
         .RegisterAccount(c) => {
             let form = registration(c)?
-            akimbo.answer(c, try register_account(form))
+            try { akimbo.answer(c, .Ok(register_account(form)?)) } catch {
+                NotSaved {} => .Broken
+                bad => akimbo.answer(c, .Err(bad))
+            }
         }
     }
 }
@@ -31,7 +37,7 @@ fn api() -> akimbo.Table {
     ])
 }
 
-layer Accounts: akimbo.Api needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId } {
+layer Accounts: akimbo.Api needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?)? }
 }
 
@@ -42,23 +48,24 @@ test "every mistake is reported" {
     assert both is .Err(bad) && bad.errors.len() == 2
 }
 
-// Stand-ins for a real database
-
-layer OnlyAda: domain.LoadAccount {
-    fn by_id(id: domain.AccountId) -> Option<domain.Account> {
-        if id.number != 1 { return .None }
-        try { domain.Account { id, name: domain.Name.parse("Ada")?, email: domain.Email.parse("ada@x.io")? } }
-    }
-}
-layer AdaIsTaken: domain.CheckEmail { fn is_taken(email: domain.Email) -> bool { email.text() == "ada@x.io" } }
-layer AlwaysTwo: domain.NextAccountId { fn next() -> domain.AccountId { domain.AccountId { number: 2 } } }
-
-pub fn main() fails { std.sys.IoError, http.RouteConflict } {
-    provide { std.sys.Host, OnlyAda, AdaIsTaken, AlwaysTwo, Accounts, akimbo.Server(API) } {
+pub fn main() -> u8 {
+    provide { std.sys.Host } {
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) {
-            std.sys.Stdio.write_out(akimbo.effect_client(API))?
-            return ()
+            std.sys.Stdio.write_out(akimbo.effect_client(API)) ?? ()
+            return 0
         }
-        http.serve(8096)?
+        let path = std.sys.Env.var("ACCOUNTS_FILE") ?? "accounts.jsonl"
+        let why = try {
+            provide { LogFile(path), Accounts, akimbo.Server(API) } { http.serve(8096)? }
+            return 0
+        } catch {
+            CantOpen.InUse => "another server is using ${path}"
+            CantOpen.Damaged { line } => "line ${line} of ${path} is damaged, so nothing was started"
+            CantOpen.Disk { why } => why
+            std.sys.IoError { path: at, kind } => "${std.sys.IoError { path: at, kind }}"
+            bad => "$bad"
+        }
+        std.sys.Stdio.eprintln("accounts: ${why}")
+        1
     }
 }

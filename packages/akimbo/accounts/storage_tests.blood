@@ -1,0 +1,111 @@
+/// What a log has to survive: a restart, a second server, a full disk, a damaged line and a power cut.
+namespace akimbo.accounts
+
+priv const FILE: str = "/data/accounts.jsonl"
+
+priv fn form(name: str, email: str) -> domain.Registration fails { domain.NameRejected, domain.EmailRejected } {
+    domain.Registration { name: domain.Name.parse(name)?, email: domain.Email.parse(email)? }
+}
+priv fn sign_up(name: str, email: str) -> akimbo.Reply needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent } {
+    run(.RegisterAccount(RegisterAccount { name: name.clone(), email: email.clone() })) ?? .Broken
+}
+priv fn look_up(id: u64) -> akimbo.Reply needs { domain.LoadAccount, domain.CheckEmail, domain.NextAccountId, SaveEvent } {
+    run(.FindAccount(FindAccount { id })) ?? .Broken
+}
+
+test "accounts survive a restart" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        provide { LogFile(FILE) } {
+            assert sign_up("Ada", "ada@x.io") == .Ok("{\"id\":1}")
+            assert sign_up("Bob", "bob@x.io") == .Ok("{\"id\":2}")
+            assert sign_up("Eve", "ada@x.io") is .Failed(_)
+        }
+        provide { LogFile(FILE) } {
+            assert look_up(2) == .Ok("{\"id\":2,\"name\":\"Bob\",\"email\":\"bob@x.io\"}")
+            assert sign_up("Eve", "bob@x.io") is .Failed(_)
+            assert sign_up("Eve", "eve@x.io") == .Ok("{\"id\":3}")
+        }
+    }
+}
+
+priv const ADA: str = "{\"AccountRegistered\":{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}}\n"
+
+test "an unfinished last line is dropped, and a damaged one stops the start" {
+    let whole = ADA.len()
+    assert replay("${ADA}{\"AccountReg")?.end == whole
+    assert replay("${ADA}{\"Acc\0\0\0\n")?.end == whole
+    assert (try replay("${ADA}nonsense\n")) is .Err(.Damaged { line }) && line == 2
+    // The same account twice, and an email the domain would refuse.
+    assert (try replay("${ADA}${ADA}")) is .Err(.Damaged { .. })
+    assert (try replay(ADA.replace("ada@x.io", "nope"))) is .Err(.Damaged { .. })
+}
+
+test "saving works again after an unfinished line" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        // The start never reached the disk but the end did, so what's left would look like a damaged line.
+        let unfinished = "\0\0\0\0${"n".repeat(200)}\n"
+        std.sys.Fs.write(FILE, "${ADA}${unfinished}".into_bytes().into_vec())?
+        provide { LogFile(FILE) } { assert sign_up("Bob", "bob@x.io") == .Ok("{\"id\":2}") }
+        provide { LogFile(FILE) } { assert look_up(2) is .Ok(_) }
+    }
+}
+
+/// A disk that takes half of what it's given, then has no room for the rest.
+priv layer FullDisk: std.sys.Fs needs { std.sys.Fs } {
+    fn write_at(fd: std.os.Fd, at: u64, bytes: [u8]) -> u64 fails { std.sys.IoError } {
+        if bytes.len() < 40 { fail std.sys.io_of(std.os.ENOSPC, FILE) }
+        std.sys.Fs.write_at(fd, at, bytes[0..bytes.len() - 20])?
+    }
+    ..
+}
+
+test "a full disk is our fault, and leaves the file whole" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        std.sys.Fs.write(FILE, ADA.clone().into_bytes().into_vec())?
+        provide { FullDisk } {
+            provide { LogFile(FILE), Accounts, akimbo.Server(API) } {
+                let head = "Content-Type: application/json\r\n"
+                let refused = http.call(.Post, "/accounts", head, "{\"name\":\"Bob\",\"email\":\"bob@x.io\"}")
+                assert refused.status == 500
+                let told = std.text.from_utf8_lossy(refused.body.as_bytes())
+                assert !told.contains("disk") && !told.contains("data")
+                assert http.call(.Get, "/accounts/1").status == 200
+                assert http.call(.Get, "/accounts/2").status == 404
+            }
+        }
+        assert std.sys.Fs.read_text(FILE)? == ADA
+    }
+}
+
+/// Signs up two people, and remembers how many were told it worked.
+priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Stdio } {
+    let told: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+
+    fn setup() fails { std.sys.IoError } {
+        told.store(0, .Release)
+        std.sys.Fs.make_dir_all("/data")?
+    }
+    fn run() fails { std.sys.IoError } {
+        try {
+            provide { LogFile(FILE) } {
+                for email in ["ada@x.io", "bob@x.io"] {
+                    if sign_up("Someone with a name long enough to matter", email) is .Ok(_) { let _ = told.fetch_add(1, .AcqRel) }
+                }
+            }
+        } catch { _ => fail std.sys.io_of(std.os.EIO, FILE) }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        try {
+            provide { LogFile(FILE) } { domain.NextAccountId.next().number > told.load(.Acquire) }
+        } catch { _ => fail std.sys.io_of(std.os.EIO, FILE) }
+    }
+}
+
+test "nobody is told they have an account that a power cut can take away" {
+    let sweep = provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Stdio.Null, SignUps } { std.sim.sim_fs_cut_sweep()? }
+    assert sweep.baseline() && sweep.passed()
+    assert sweep.edges() >= 4
+}

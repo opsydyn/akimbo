@@ -25,15 +25,16 @@ You need Clang 16 or newer, Node 22.18 or newer, and Python 3.
 ./setup
 ./check
 ./build/accounts                          # port 8096
+curl -H 'Content-Type: application/json' -d '{"name":"Ada","email":"ada@x.io"}' http://127.0.0.1:8096/accounts
 curl http://127.0.0.1:8096/accounts/1
 ```
 
-Agents connect to `http://127.0.0.1:8096/mcp`.
+Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. Agents connect to `http://127.0.0.1:8096/mcp`.
 
 ## Look around
 
 - `packages/akimbo/demo`: the smallest app, in one file
-- `packages/akimbo/accounts`: the full pattern, with the domain and the wire kept apart
+- `packages/akimbo/accounts`: the full pattern, with the domain, the wire and storage kept apart
 - `packages/akimbo/orders`: an MCP example that changes something
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`

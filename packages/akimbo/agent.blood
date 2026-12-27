@@ -56,6 +56,8 @@ priv fn mcp_response(contract: Contract, req: http.Request) -> http.Response nee
     session_response(contract, req)
 }
 
+priv const BROKEN: str = "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\"}"
+
 /// The operation's JSON, or the problem to tell the agent about.
 priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api } {
     match try Api.call(Call { name, arguments }) {
@@ -63,8 +65,9 @@ priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, s
         .Ok(.Failed(json)) => match op.explain(json) {
             // The same problem HTTP sends, without a status: agents have no use for one.
             .Some(problem) => .Err(problem.closed())
-            .None => .Err("{\"type\":\"about:blank\",\"title\":\"Internal Server Error\"}")
+            .None => .Err(BROKEN)
         }
+        .Ok(.Broken) => .Err(BROKEN)
         .Err(bad) => .Err(bad.explain().closed())
     }
 }

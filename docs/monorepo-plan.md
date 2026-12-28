@@ -104,7 +104,7 @@ Added when needed: `packages/access`, `clients/fetch`, `explorer`.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
 - **Capabilities, not repositories:** each workflow asks for the few things it uses, as small services. There is no general `Users` service with find, add, update and delete.
 - **Decisions are pure:** `register(everyone, form)` takes what has happened so far and gives an event or a refusal. Storage runs it and saves the event as one step, under its lock.
-- **Access can't be skipped or faked.** A workflow that needs a `Customer` says so in its signature, and the only way to get one is a `By`, which only Akimbo can make:
+- **Access can't be skipped or faked.** A workflow that needs a `Customer` says so in its signature, and a request only brings one inside a `By`, which only Akimbo can make:
 
 ```rust
 fn cancel(who: Customer, c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFailed } { ... }
@@ -115,7 +115,7 @@ enum Route { FindOrder(FindOrder), CancelOrder(akimbo.By<Customer, CancelOrder>)
 .CancelOrder(c) => akimbo.answer(c, try cancel(c.who, c.asks))
 ```
 
-  Tested in v0.0.25: calling `cancel` without a customer, making a `By` or a `Token` by hand, and naming a type that isn't a `Caller` are all compile errors.
+  Tested in v0.0.25: calling `cancel` without a customer, making a `By` or a `Token` by hand, and naming a type that isn't a `Caller` are all compile errors. An app's own code can still build a `Customer` itself, as storage must. To rule that out elsewhere, seal the type in the domain package.
 - **Workflows can be recorded and replayed.** Tested in v0.0.23: one layer wraps the real capability and writes down each answer, another replays them with no database, and the workflow doesn't change.
 
 Where Blood differs from F#: `needs` replaces passing dependencies as function parameters, method chaining or `let` steps replace `|>`, and ownership means some explicit `.clone()` calls.

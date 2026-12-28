@@ -13,10 +13,6 @@ pub fn OperationName.lent(n: OperationName) -> view str from { n } { n.raw }
 @derive(Copy, Eq, Show)
 pub enum Purpose { Query, Command }
 
-/// Whether agents may use an operation. Nothing is offered unless its author says so.
-@derive(Copy, Eq, Show)
-pub enum Exposure { Private, Tool }
-
 // An operation and its types
 
 /// "This operation answers with Out, or fails with Bad."
@@ -24,17 +20,13 @@ pub trait Answers<Out, Bad> {
     fn operation() -> Operation<Self, Out, Bad> { Operation<Self, Out, Bad> {} }
 }
 
-/// Three types, and whether agents may use it.
-pub struct Operation<Q, Out, Bad> { priv exposure: Exposure = .Private }
-
-/// Offers the operation to agents.
-pub fn Operation.as_tool<Q, Out, Bad>(move op: Operation<Q, Out, Bad>) -> Operation<Q, Out, Bad> { Operation<Q, Out, Bad> { exposure: .Tool } }
+/// Three types: what is asked, the answer and the failure.
+pub struct Operation<Q, Out, Bad> {}
 
 /// The same operation as plain data, for HTTP, MCP and the client to read.
 pub struct Described {
     pub name: OperationName
     pub purpose: Purpose
-    pub exposure: Exposure
     pub about: str
     pub input: std.json.Value
     pub output: std.json.Value
@@ -46,13 +38,12 @@ pub struct Described {
 /// Query or command, as a value. The derives write it.
 pub trait Purposeful { fn purpose() -> Purpose }
 
-/// Called only by the derive for the union, and by the bindings.
+/// Called only by the derive for the union, the bindings and the tools.
 pub fn x_describe<Q: Answers<Out, Bad> + Named + Purposeful + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(op: Operation<Q, Out, Bad>) -> Described {
     let input = std.JsonSchema.json_schema<Q>()
     Described {
         name: Named.operation_name<Q>()
         purpose: Purposeful.purpose<Q>()
-        exposure: op.exposure
         about: str_at(input, "description")
         input
         output: Out.json_schema()
@@ -62,20 +53,22 @@ pub fn x_describe<Q: Answers<Out, Bad> + Named + Purposeful + std.JsonSchema, Ou
     }
 }
 
+/// An operation offered to agents. It needs no address, and nothing is offered unless its author lists it.
+pub struct Tool { priv op: Described }
+pub fn Tool.operation(t: Tool) -> view Described from { t } { t.op }
+pub fn Operation.tool<Q: Answers<Out, Bad> + Named + Purposeful + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(move op: Operation<Q, Out, Bad>) -> Tool { Tool { op: x_describe(op) } }
+
 /// What an app calls itself, and which version it is. Agents are told both.
 @derive(Eq, Show)
 pub struct App { pub name: str, pub version: str }
 
-/// Everything an API promises, whoever is asking. How it's reached is not part of it.
-/// It comes from the union of operations, so it's complete before HTTP or MCP has a say.
-pub struct Contract { priv app: App, priv operations: Vec<Described> }
-pub fn Contract.of<Route: Routes>(app: App) -> Contract { Contract { app: app.clone(), operations: Route.operations() } }
+/// Everything an API promises, whoever is asking, and what it offers to agents. Addresses are not part of it.
+/// The operations come from their union, so they're complete before HTTP or MCP has a say.
+pub struct Contract { priv app: App, priv operations: Vec<Described>, priv tools: Vec<Tool> }
+pub fn Contract.of<Route: Routes>(app: App, move tools: Vec<Tool>) -> Contract { Contract { app: app.clone(), operations: Route.operations(), tools } }
 pub fn Contract.app(c: Contract) -> view App from { c } { c.app }
 pub fn Contract.operations(c: Contract) -> [Described] from { c } { c.operations }
-/// Offers one operation to agents.
-pub fn Contract.offer(mut c: Contract, name: OperationName) {
-    for op in mut c.operations { if op.name == name { op.exposure = .Tool } }
-}
+pub fn Contract.tools(c: Contract) -> [Tool] from { c } { c.tools }
 pub fn Contract.has(c: Contract, name: OperationName) -> bool { c.operations.any({ op => op.name == name }) }
 
 // Asking and answering

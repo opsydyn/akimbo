@@ -3,8 +3,8 @@ namespace akimbo
 
 pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
     let out: Vec<mcp.Tool> = Vec.new()
-    for op in c.operations() {
-        if op.exposure is .Private { continue }
+    for each in c.tools() {
+        let op = each.operation()
         let hints = mcp.Tool.Annotations { read_only_hint: .Some(op.purpose is .Query) }
         let tool = mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(as_object(op.input))?).with_annotations(hints)
         out.push(if op.answers_object() { tool.with_output_schema(mcp.Schema.from_value(op.output)?) } else { tool })
@@ -54,10 +54,11 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
     if req.header("origin") is .Some(_) { return rpc_error(403, -32600, "browser origins are not allowed") }
     if plain_call(req) is .Some(plain) {
         if contract.tool(plain.name) is .Some(at) {
+            let op = contract.tools()[at].operation()
             let body = req.body_bytes()
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
-            return match run_tool(contract.operations()[at], plain.name, given) {
-                .Ok(json) => answered(within(plain.id, body), json, contract.operations()[at].answers_object())
+            return match run_tool(op, plain.name, given) {
+                .Ok(json) => answered(within(plain.id, body), json, op.answers_object())
                 .Err(problem) => refused(within(plain.id, body), problem)
             }
         }
@@ -83,11 +84,9 @@ priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, s
     .Err(BROKEN)
 }
 
-/// Where a tool is in the contract. `None` for operations that weren't offered to agents.
+/// Where a tool is in the list. `None` for operations that weren't offered to agents.
 priv fn Contract.tool(c: Contract, name: str) -> Option<u64> {
-    for i in 0..c.operations().len() {
-        if c.operations()[i].exposure is .Tool && c.operations()[i].name.lent() == name { return .Some(i) }
-    }
+    for i in 0..c.tools().len() { if c.tools()[i].operation().name.lent() == name { return .Some(i) } }
     .None
 }
 
@@ -118,8 +117,8 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
             match move event {
                 .CallTool(call) => {
                     let result = match contract.tool(call.name) {
-                        .Some(at) => match run_tool(contract.operations()[at], call.name, call.arguments_raw) {
-                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.operations()[at].answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
+                        .Some(at) => match run_tool(contract.tools()[at].operation(), call.name, call.arguments_raw) {
+                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.tools()[at].operation().answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
                             .Err(problem) => mcp.Tool.Result.error(problem)
                         }
                         .None => mcp.Tool.Result.error("there is no tool called ${call.name}")

@@ -12,10 +12,12 @@ struct FindAccount { id: AccountId }
 impl akimbo.Answers<Account, FindFailed> for FindAccount {}
 
 const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", version: "1.0.0" }, [
-    FindAccount.operation().as_tool().get("/accounts/{id}"),
+    FindAccount.operation().get("/accounts/{id}"),
     RegisterAccount.operation().post("/accounts"),
-])
+], [FindAccount.operation().tool()])
 ```
+
+The first list is for people over HTTP, the second for agents over MCP. An operation can be in either, or both.
 
 ## Try it
 

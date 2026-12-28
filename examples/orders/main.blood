@@ -79,9 +79,9 @@ fn run(route: Route) -> akimbo.Reply needs { LoadOrder } {
 }
 
 const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "orders", version: "1.0.0" }, [
-    FindOrder.operation().as_tool().get("/orders/{id}"),
-    CancelOrder.operation().as_tool().post("/orders/{id}/cancel"),
-])
+    FindOrder.operation().get("/orders/{id}"),
+    CancelOrder.operation().post("/orders/{id}/cancel"),
+], [FindOrder.operation().tool(), CancelOrder.operation().tool()])
 
 layer Orders: akimbo.Api needs { LoadOrder } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) }

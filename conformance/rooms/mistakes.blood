@@ -70,9 +70,9 @@ test "/mcp belongs to agents" {
     assert found.len() == 1 && found[0] is .AddressRefused { .. }
 }
 
-test "an operation nobody bound is still in the contract, and noticed" {
+test "an operation nobody can reach is noticed" {
     let found = akimbo.mistakes(akimbo.draft<Route>(ME, [Read.operation().get("/things/{id}")]))
-    assert found.any({ each => each is .NoBinding { operation } && operation.text() == "buy" })
+    assert found.any({ each => each is .Unreachable { operation } && operation.text() == "buy" })
 }
 
 test "a broken path says what's wrong" {
@@ -82,7 +82,14 @@ test "a broken path says what's wrong" {
     assert found[1] is .PathFieldMissing { field, .. } && field == "number"
 }
 
-test "an operation can't be a tool only sometimes" {
-    let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().as_tool().get("/things/{id}"), Read.operation().query("/things/find")]))
-    assert found.len() == 1 && found[0] is .ToolOnlySometimes { .. }
+test "a tool needs no address, but it must be one of the app's operations" {
+    let none: Vec<akimbo.Binding> = []
+    assert akimbo.mistakes(akimbo.draft<Reading>(ME, none, [Read.operation().tool()])) == []
+    let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().get("/a/{id}")], [Buy.operation().tool()]))
+    assert found.len() == 1 && found[0] is .NotInRoutes { operation } && operation.text() == "buy"
+}
+
+test "a tool is listed once" {
+    let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().get("/a/{id}")], [Read.operation().tool(), Read.operation().tool()]))
+    assert found.len() == 1 && found[0] is .ToolTwice { .. }
 }

@@ -23,7 +23,7 @@ blood lint
 - **A `match` should list every case.** Avoid `_`, so a new case fails to compile.
 - **Functional style.** Functions and types, not annotations on handlers. A derive may write what a person would otherwise retype, never behaviour.
 - **Small apps stay small.** If `examples/small/main.blood` gets longer, say why.
-- **MCP is as important as HTTP.** Nothing is offered to agents without `.as_tool()`.
+- **MCP is as important as HTTP.** Nothing is offered to agents unless the table's second list has it: `FindAccount.operation().tool()`.
 - **Every HTTP error we send is an RFC 9457 problem.** Never put internals in one.
 - **Opening bracket on the same line.** As in Rust and TypeScript.
 - **One word for each idea.** Use the words in `docs/language.md`.

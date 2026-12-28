@@ -74,7 +74,7 @@ Looked at and left out:
 `plain_call.blood` recognises the one message agents nearly always send, checks it and writes the answer straight out. The official TypeScript client sends exactly that shape.
 
 - **Strict on purpose.** Every key must be known and appear once, and the headers must match. Anything else goes to Blood's `mcp`.
-- **A private operation still can't be called.** The fast path only finds operations marked `.as_tool()`.
+- **A private operation still can't be called.** The fast path only looks through the list of tools.
 - **A list or a bare value goes to agents as text only.** MCP allows any JSON as data since 2026-07-28, but Blood's `mcp` still takes objects only.
 
 Listing tools still opens a session, at about 7.4 µs. Clients do that rarely, so it can wait.
@@ -118,7 +118,7 @@ An MCP call also makes one allocation fewer.
 1. **All cores.** `http.serve` runs on one. Blood has the parts (`listen_reuseport_on`, `serve_on` with our own listener, `serve_sharded_until`), but the last takes a `Handler`, not an `App`. Untested.
 2. **Fewer kernel calls.** The kernel is about 70% of a request. Blood's server waits with `io_uring` but then reads each request with its own call. Receiving into shared buffers would remove that call. This belongs in Blood's `http`, so propose it upstream.
 3. **Operations by number.** The server knows which operation it is, turns it into a name, and `Route.parse` compares names again. Cheap with two operations, untested with two hundred.
-4. **Tool names by index.** An MCP call looks through the bindings one by one. The same question for large APIs.
+4. **Tool names by index.** An MCP call looks through the tools one by one. The same question for large APIs.
 
 ## Compiler settings
 

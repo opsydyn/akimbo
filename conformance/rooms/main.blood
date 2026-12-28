@@ -37,6 +37,9 @@ struct FindRoom { room: str, people: u32 = 1, tall: f64 = 2.0 }
 /// List every room.
 @derive(akimbo.Query)
 struct ListRooms {}
+/// Suggest a room for a meeting. Only agents are offered this, so it has no address.
+@derive(akimbo.Query)
+struct SuggestRoom { people: u32 }
 /// Look for bookings by one thing or another.
 @derive(akimbo.Query)
 enum SearchBookings { ByRoom { room: str }, ByPerson { person: str } }
@@ -53,9 +56,10 @@ impl akimbo.Answers<Found, BookingFailed> for FindRoom {}
 impl akimbo.Answers<Vec<str>, akimbo.Never> for ListRooms {}
 impl akimbo.Answers<Vec<u64>, akimbo.Never> for SearchBookings {}
 impl akimbo.Answers<Details, akimbo.Never> for DescribeRoom {}
+impl akimbo.Answers<Found, akimbo.Never> for SuggestRoom {}
 
 @derive(akimbo.Routes)
-enum Route { MoveBooking(MoveBooking), CancelBooking(CancelBooking), FindRoom(FindRoom), ListRooms(ListRooms), SearchBookings(SearchBookings), DescribeRoom(DescribeRoom) }
+enum Route { MoveBooking(MoveBooking), CancelBooking(CancelBooking), FindRoom(FindRoom), ListRooms(ListRooms), SearchBookings(SearchBookings), DescribeRoom(DescribeRoom), SuggestRoom(SuggestRoom) }
 
 fn details(q: DescribeRoom) -> Details {
     if q.room == "bare" { return Details { name: "bare", note: .None, colour: .None, price: .Free, sale: .None, seats: Map.new(), sizes: [], open: false } }
@@ -73,6 +77,7 @@ fn run(route: Route) -> akimbo.Reply {
         .CancelBooking(c) => akimbo.answer(c, if c.id == 404 { .Err(BookingFailed.NoSuchBooking { id: c.id }) } else { .Ok(Cancelled { id: c.id, reason: c.reason.clone() }) })
         .FindRoom(q) => akimbo.answer(q, .Ok(Found { room: q.room.clone(), people: q.people, tall: q.tall }))
         .ListRooms(q) => akimbo.always(q, all_rooms())
+        .SuggestRoom(q) => akimbo.always(q, Found { room: "blue", people: q.people, tall: 2.0 })
         .DescribeRoom(q) => akimbo.always(q, details(q))
         .SearchBookings(q) => akimbo.always(q, search(q))
     }
@@ -84,9 +89,9 @@ const API: akimbo.Table = akimbo.table<Route>(ME, [
     FindRoom.operation().get("/rooms/{room}"),
     FindRoom.operation().query("/rooms/{room}"),
     DescribeRoom.operation().get("/rooms/{room}/details"),
-    ListRooms.operation().as_tool().get("/rooms"),
-    SearchBookings.operation().as_tool().query("/bookings/search"),
-])
+    ListRooms.operation().get("/rooms"),
+    SearchBookings.operation().query("/bookings/search"),
+], [ListRooms.operation().tool(), SearchBookings.operation().tool(), SuggestRoom.operation().tool()])
 
 layer Rooms: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) } }
 
@@ -168,6 +173,20 @@ test "agents get a list as text" {
             assert answer.starts_with("200 ") && answer.contains("[\\\"blue\\\",\\\"red\\\"]") && !answer.contains("structuredContent")
         }
         assert call_tool("search_bookings", "{\"ByRoom\":{\"room\":\"blue\"}}", "").contains("\"[1]\"")
+    }
+}
+
+test "an operation can be for agents alone" {
+    provide { std.sys.Stdio.Null } {
+        // Unknown metadata takes the longer path, and both must find it.
+        for more in ["", ",\"x.io/other\":1"] { assert call_tool("suggest_room", "{\"people\":4}", more).contains("\"room\":\"blue\",\"people\":4") }
+    }
+    assert !akimbo.effect_client(API).contains("suggest_room")
+}
+
+test "an operation for people alone is no tool" {
+    provide { std.sys.Stdio.Null } {
+        for more in ["", ",\"x.io/other\":1"] { assert !call_tool("cancel_booking", "{\"id\":7}", more).contains("\"id\":7") }
     }
 }
 

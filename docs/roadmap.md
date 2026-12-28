@@ -7,7 +7,7 @@ Last updated: 28 December 2026. Akimbo is an HTTP framework for [Blood](https://
 - An API is functions and types. No decorators on handlers.
 - Describe each thing once. HTTP, MCP, OpenAPI, clients and docs all come from the operations and their bindings.
 - Errors are typed from the Blood handler to the browser.
-- Nothing is exposed to agents unless it is marked as a tool.
+- Nothing is exposed to agents unless it is listed as a tool.
 
 ## Where we are
 
@@ -22,6 +22,7 @@ Working in the prototype:
 - A check that lists, as typed values, the mismatches the compiler can't see
 - RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged errors by the Effect client
 - An `accounts` example with the domain, the wire and storage kept apart. Its events are saved to a file and survive a power cut
+- Tools listed apart from addresses, so an operation can be for people, for agents or for both
 - Each app introduces itself to agents with its own name and version
 - Every wrong field in a request reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
@@ -147,7 +148,7 @@ Akimbo uses them itself for `OperationName`, `Path`, `ProblemType`, `Title`, `St
 QUERY is a read with a body: safe, idempotent and cacheable. It suits searches too complex for a URL.
 
 ```rust
-SearchAccounts.operation().as_tool().query("/accounts/search")
+SearchAccounts.operation().query("/accounts/search")
 ```
 
 - Marked read-only for agents, like GET

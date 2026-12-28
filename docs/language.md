@@ -13,7 +13,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Term | Meaning | In code |
 |---|---|---|
 | App | What an app calls itself, and its version. Agents are told both | `App` |
-| Contract | Everything an API promises: its operations, shapes and failures | `Contract` |
+| Contract | Everything an API promises: its operations, shapes and failures, and which are tools | `Contract` |
 | Operation | One thing a caller can ask for. Either a query or a command | `Operation` `Described` `Answers` `Purpose` `Purposeful` |
 | Operation name | What an operation is called, taken from its type | `OperationName` `Named` |
 | Query | An operation that changes nothing | `Query` `ChangesNothing` |
@@ -37,7 +37,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Status | The HTTP number for a kind of problem | `Status` |
 | Table | A contract and every binding to it, checked when it's built | `Table` `Draft` |
 | Mistake | Something wrong with a table that the compiler can't see | `Mistake` |
-| Tool | An operation deliberately offered to agents | `Exposure` |
+| Tool | An operation deliberately offered to agents. It needs no address | `Tool` |
 | Server | The table, served to people and agents | `Server` |
 | Publication | Something generated from a contract: OpenAPI, a client, docs | Not a type yet |
 

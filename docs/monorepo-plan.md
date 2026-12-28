@@ -155,16 +155,16 @@ fn run(route: Route) -> akimbo.Reply needs { LoadAccount, CheckEmail } {
 
 ```rust
 const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", version: "1.0.0" }, [
-    FindAccount.operation().as_tool().get("/accounts/{id}"),
+    FindAccount.operation().get("/accounts/{id}"),
     SearchAccounts.operation().query("/accounts/search"),
     RegisterAccount.operation().post("/accounts").created(),
-])
+], [FindAccount.operation().tool()])
 ```
 
   The table is built at compile time and handed to `akimbo.Server(API)`. See `performance.md`.
 
   Queries only have `get` and `query`. Commands only have `post`, `put`, `patch` and `delete`. These come from the traits `Reads` and `Writes`, so they can live in the HTTP package.
-- **Being a tool is part of the contract, not the binding.** `.as_tool()` comes before the method, and turns an operation's `Exposure` from `Private` to `Tool`. The table holds a `Contract` and its bindings, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
+- **Being a tool is part of the contract, not the binding.** The table takes two lists: bindings for people, tools for agents. An operation may be in either or both, so one can be for agents alone. A `Tool` holds its operation just as a `Binding` does, and there is no flag to get out of step. The contract keeps the tools, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
 - **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
 - **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
 - **An operation that can't fail** declares `akimbo.Never` and answers with `akimbo.always(q, value)`.
@@ -187,12 +187,11 @@ impl akimbo.Failure for FindProblem.Case {
 
 What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation with no binding or missing from the union, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, two bindings on one address, a binding on `/mcp`, a list or nested value in a URL, a failure whose JSON was renamed, one failure name with two meanings, and an operation bound twice that is a tool only once.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, two bindings on one address, a binding on `/mcp`, a list or nested value in a URL, a failure whose JSON was renamed, and one failure name with two meanings.
 
 Still to build:
 
 - **Checking in two steps, because no single context sees everything.** Contract checks operations against the union and gives a `CheckedContract`. HTTP checks bindings against that, such as a path naming a field that doesn't exist, and gives a `Site`. Only a `Site` can be served.
-- A tool with no HTTP address. The contract now comes from `Route`, so only the way to mark one is missing.
 
 Known limits:
 
@@ -254,7 +253,7 @@ Later: a weekly run against the latest Blood, allowed to fail.
 ## Decided
 
 - Query or command is said on the operation's type. The HTTP method, including QUERY, belongs to the binding.
-- HTTP and Agent are separate contexts. Whether agents may use an operation is said on the operation, so Agent never sees a binding.
+- HTTP and Agent are separate contexts. Tools have a list of their own in the table, decided on 28 December 2026, so Agent never sees a binding.
 - Contract holds a problem's type, kind and title. HTTP turns the kind into a status, and MCP leaves the status out.
 - Access works by proof: a check returns an `Actor`, and only that unlocks `Authorized`.
 

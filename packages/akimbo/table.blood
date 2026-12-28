@@ -138,14 +138,13 @@ pub fn Table.bindings(t: Table) -> [Binding] from { t } { t.bindings }
 /// The same, before anyone has checked it. It can't be served.
 pub struct Draft { priv contract: Contract, priv bindings: Vec<Binding> }
 
-pub fn draft<Route: Routes>(app: App, move bindings: Vec<Binding>) -> Draft {
-    let contract = Contract.of<Route>(app)
-    for b in bindings { if b.op.exposure is .Tool { contract.offer(b.op.name) } }
-    Draft { contract, bindings }
+pub fn draft<Route: Routes>(app: App, move bindings: Vec<Binding>, move tools: Vec<Tool> = []) -> Draft {
+    Draft { contract: Contract.of<Route>(app, move tools), bindings }
 }
+/// The first list is for people over HTTP, and the second for agents. An operation may be in either, or both.
 /// Meant for a `const`, where a mistake stops the build. To see which one, print `mistakes(draft(..))`.
-pub fn table<Route: Routes>(app: App, move bindings: Vec<Binding>) -> Table {
-    let made = draft<Route>(app, move bindings)
+pub fn table<Route: Routes>(app: App, move bindings: Vec<Binding>, move tools: Vec<Tool> = []) -> Table {
+    let made = draft<Route>(app, move bindings, move tools)
     assert mistakes(made) == []
     let Draft { contract, bindings: checked } = move made
     Table { contract, bindings: checked }
@@ -156,7 +155,9 @@ pub fn table<Route: Routes>(app: App, move bindings: Vec<Binding>) -> Table {
 @derive(Eq, Show)
 pub enum Mistake {
     NotInRoutes { operation: OperationName }
-    NoBinding { operation: OperationName }
+    /// Neither bound to an address nor offered as a tool, so nobody can ask for it.
+    Unreachable { operation: OperationName }
+    ToolTwice { operation: OperationName }
     /// Another binding or `/mcp` already answers there, or Blood's router can't read the path.
     AddressRefused { why: http.RouteConflict }
     MalformedPath { operation: OperationName, path: str }
@@ -169,8 +170,6 @@ pub enum Mistake {
     FailureRenamed { operation: OperationName, case: str }
     /// A problem's type must mean one thing. Give both the same title, kind and fields, or give one another name.
     FailureMeansTwoThings { first: OperationName, second: OperationName, case: str }
-    /// Bound twice, and offered to agents only once. Say the same both times.
-    ToolOnlySometimes { operation: OperationName }
 }
 
 /// Empty means the table is sound.
@@ -187,9 +186,12 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
                 .None => { meanings.insert(case.clone(), (op.name.clone(), means)); () }
             }
         }
-        for b in t.bindings {
-            if b.op.name == op.name && b.op.exposure != op.exposure { out.push(.ToolOnlySometimes { operation: op.name.clone() }) }
-        }
+    }
+    let tools = t.contract.tools()
+    for i in 0..tools.len() {
+        let name = tools[i].operation().name
+        if !t.contract.has(name) { out.push(.NotInRoutes { operation: name.clone() }) }
+        if tools[0..i].any({ each => each.operation().name == name }) { out.push(.ToolTwice { operation: name.clone() }) }
     }
     for b in t.bindings {
         let operation = b.op.name
@@ -214,7 +216,8 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
         }
     }
     for op in t.contract.operations() {
-        if !t.bindings.any({ b => b.op.name == op.name }) { out.push(.NoBinding { operation: op.name.clone() }) }
+        let bound = t.bindings.any({ b => b.op.name == op.name })
+        if !bound && !tools.any({ each => each.operation().name == op.name }) { out.push(.Unreachable { operation: op.name.clone() }) }
     }
     if refused_address(t.bindings) is .Some(why) { out.push(.AddressRefused { why }) }
     out

@@ -21,9 +21,9 @@ fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, storage.SignUp 
 }
 
 const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", version: "1.0.0" }, [
-    FindAccount.operation().as_tool().get("/accounts/{id}"),
+    FindAccount.operation().get("/accounts/{id}"),
     RegisterAccount.operation().post("/accounts").created(),
-])
+], [FindAccount.operation().tool()])
 
 layer Accounts: akimbo.Api needs { domain.LoadAccount, storage.SignUp } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?)? }

@@ -42,9 +42,10 @@ if (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; then echo "Port 8096 is in use
 cp conformance/accounts.jsonl build/accounts.jsonl
 export ACCOUNTS_FILE=$PWD/build/accounts.jsonl
 open_port() { (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; }
-serve() { "$1" & SERVER=$!; for _ in $(seq 50); do open_port && break; sleep 0.1; done; }
-# The port stays open for a moment after the server has gone.
-stop() { kill $SERVER; wait $SERVER 2>/dev/null || true; for _ in $(seq 50); do open_port || break; sleep 0.1; done; }
+# The port stays open for a moment after a server has gone.
+free_port() { for _ in $(seq 50); do open_port || return 0; sleep 0.1; done; echo "Port 8096 is still in use." >&2; exit 1; }
+serve() { free_port; "$1" & SERVER=$!; for _ in $(seq 50); do open_port && break; sleep 0.1; done; }
+stop() { kill $SERVER; wait $SERVER 2>/dev/null || true; free_port; }
 trap 'kill $SERVER 2>/dev/null || true' EXIT
 serve "$APP"
 

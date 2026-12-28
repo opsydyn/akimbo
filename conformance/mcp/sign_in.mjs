@@ -9,12 +9,17 @@ import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/cli
 
 const API = "http://127.0.0.1:8096"
 const b64 = (value) => Buffer.from(value).toString("base64url")
-const { publicKey, privateKey } = generateKeyPairSync("ed25519")
-const stranger = generateKeyPairSync("ed25519")
+const kinds = {
+  RS256: () => generateKeyPairSync("rsa", { modulusLength: 2048 }),
+  ES256: () => generateKeyPairSync("ec", { namedCurve: "P-256" }),
+  EdDSA: () => generateKeyPairSync("ed25519")
+}
+const pairs = Object.fromEntries(Object.entries(kinds).map(([alg, make]) => [alg, make()]))
 
-const token = (claims, key = privateKey) => {
-  const signed = `${b64(JSON.stringify({ alg: "EdDSA", typ: "at+jwt", kid: "k1" }))}.${b64(JSON.stringify(claims))}`
-  return `${signed}.${b64(sign(null, Buffer.from(signed), key))}`
+let alg = "RS256"
+const token = (claims, key = pairs[alg].privateKey) => {
+  const signed = `${b64(JSON.stringify({ alg, typ: "at+jwt", kid: alg }))}.${b64(JSON.stringify(claims))}`
+  return `${signed}.${b64(sign(alg === "EdDSA" ? null : "sha256", Buffer.from(signed), { key, dsaEncoding: "ieee-p1363" }))}`
 }
 
 // The sign-in service. Whoever comes is signed in as `person`, with what they asked for if `generous`.
@@ -52,7 +57,7 @@ await once(service, "listening")
 const issuer = `http://127.0.0.1:${service.address().port}`
 const claims = (more = {}) => ({ iss: issuer, aud: API, exp: Math.floor(Date.now() / 1000) + 300, sub: "Ada", scope: "staff", ...more })
 
-const keys = JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig", alg: "EdDSA" }] })
+const keys = JSON.stringify({ keys: Object.entries(pairs).map(([alg, { publicKey }]) => ({ ...publicKey.export({ format: "jwk" }), kid: alg, use: "sig", alg })) })
 const rooms = spawn("../../build/rooms", { env: { ...process.env, ROOMS_KEYS: keys, ROOMS_ISSUER: issuer }, stdio: "inherit" })
 
 try {
@@ -62,7 +67,8 @@ try {
 
   const closing = { name: "close_room", arguments: { room: "blue", why: "a leak" } }
   for (const options of [undefined, { versionNegotiation: { mode: "auto" } }]) {
-    for (const [who, staff] of [["Ada", true], ["Bob", false]]) {
+    for (const [who, staff, by] of [["Ada", true, "RS256"], ["Bob", false, "RS256"], ["Ada", true, "ES256"], ["Ada", true, "EdDSA"]]) {
+      alg = by
       person = who
       generous = staff
       const kept = {}
@@ -100,20 +106,22 @@ try {
   const close = async (shown) => (await fetch(`${API}/rooms/blue/close`, {
     method: "POST", body: JSON.stringify({ why: "a leak" }), headers: { "content-type": "application/json", authorization: `Bearer ${shown}` }
   })).status
-  const good = token(claims())
-  assert.equal(await close(good), 200)
-  assert.equal(await close(token(claims({ scope: "" }))), 403)
-  const past = Math.floor(Date.now() / 1000) - 600
-  for (const [why, bad] of Object.entries({
-    "another API's": token(claims({ aud: "https://other.example.com" })),
-    "another service's": token(claims({ iss: "https://login.example.com" })),
-    "too old": token(claims({ exp: past })),
-    "never ending": token(claims({ exp: undefined })),
-    "signed by a stranger": token(claims(), stranger.privateKey),
-    "changed on the way": good.replace(/\.[^.]+\./, `.${b64(JSON.stringify(claims({ sub: "Eve" })))}.`)
-  })) assert.equal(await close(bad), 401, why)
+  for (alg of Object.keys(kinds)) {
+    const good = token(claims())
+    assert.equal(await close(good), 200)
+    assert.equal(await close(token(claims({ scope: "" }))), 403)
+    const past = Math.floor(Date.now() / 1000) - 600
+    for (const [why, bad] of Object.entries({
+      "another API's": token(claims({ aud: "https://other.example.com" })),
+      "another service's": token(claims({ iss: "https://login.example.com" })),
+      "too old": token(claims({ exp: past })),
+      "never ending": token(claims({ exp: undefined })),
+      "signed by a stranger": token(claims(), kinds[alg]().privateKey),
+      "changed on the way": good.replace(/\.[^.]+\./, `.${b64(JSON.stringify(claims({ sub: "Eve" })))}.`)
+    })) assert.equal(await close(bad), 401, `${alg}, ${why}`)
+  }
 
-  console.log("Sign-in: ok, by the official MCP client, old and new")
+  console.log("Sign-in: ok, by the official MCP client, old and new, with RS256, ES256 and EdDSA")
 } finally {
   rooms.kill()
   service.close()

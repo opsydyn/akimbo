@@ -26,7 +26,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 |---|---|---|---|
 | Contract | `schema.blood` `problem.blood` `operation.blood` `access.blood` `derive.blood` | nothing | none |
 | Bindings | `table.blood` | Contract | `http` |
-| Tokens | `jwt.blood` | Contract | `jwt` |
+| Tokens | `jwt.blood` | Contract | `jwt` `tls` |
 | HTTP | `serve.blood` | Bindings | `http` |
 | Agent | `agent.blood` `plain_call.blood` | Contract | `http` `mcp` `jsonrpc` |
 | Publishing | `effect.blood` | HTTP | `http` |

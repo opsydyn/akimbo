@@ -177,7 +177,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it. That narrows cross-site requests but doesn't end them: a command sent with no body at all still gets through if anyone may use it. An operation in `By` is safe.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
-- **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count, and the key decides which kind, never the token.
+- **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
 - **Whether it's *your* order is a domain rule,** so it's an ordinary failure such as `NotYours`, with the kind `Forbidden`.
 - **Tokens travel in the `Authorization` header only.** Browsers don't add it by themselves, so another website can't act as a signed-in caller. No cookies.
@@ -237,8 +237,8 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc` and `jwt` packages to match.
-- `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, files for `tls`, and files and network for `tls.io`. Review any new grant.
+- Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match.
+- `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly. It asks for them to find the system's certificates. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the two test clients. Move to pnpm workspaces when there is a third TypeScript package. No moon yet.
 - One version for all packages until 1.0.
@@ -253,7 +253,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 6. The Effect client and the official MCP client work against a live server
 7. An account survives `kill -9`, and a second server can't open the same file
 8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
-9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back
+9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

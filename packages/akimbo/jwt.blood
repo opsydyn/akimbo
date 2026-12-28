@@ -1,18 +1,21 @@
 /// A ready-made `SignIn` for signed tokens (JWTs) from a sign-in service.
-/// The checking is done by Blood's `jwt` and `std.crypto`, which nobody has audited yet.
+/// The checking is done by Blood's `jwt`, `tls` and `std.crypto`, which nobody has audited yet.
 namespace akimbo
 
 /// The public keys a sign-in service signs with. Only kinds where the maker alone can sign: with a shared secret, whoever can check a token can forge one.
 pub struct Keys { priv all: Vec<SigningKey> }
 priv struct SigningKey { id: Option<str>, check: Check }
-priv enum Check { Ed25519([u8; 32]) }
+priv enum Check { Ed25519([u8; 32]), P256(Vec<u8>), Rsa { n: Vec<u8>, e: Vec<u8> } }
 
 @derive(Eq, Show)
 pub enum BadKeys { NotKeys, NoneWeCanUse }
 
 /// One key as RFC 7517 writes it. We read only what we use.
 @derive(std.Json)
-priv struct Jwk { kty: str, crv: Option<str>, x: Option<str>, kid: Option<str> }
+priv struct Jwk {
+    kty: str, kid: Option<str>, alg: Option<str>, @std.Json(rename: "use") purpose: Option<str>
+    crv: Option<str>, x: Option<str>, y: Option<str>, n: Option<str>, e: Option<str>
+}
 @derive(std.Json)
 priv struct Jwks { keys: Vec<Jwk> }
 
@@ -25,20 +28,68 @@ pub fn Keys.parse(jwks: str) -> Keys fails { BadKeys } {
     Keys { all }
 }
 priv fn Jwk.check(k: Jwk) -> Option<Check> {
-    if k.kty != "OKP" || (k.crv ?? "") != "Ed25519" { return .None }
-    let raw: [u8; 32] = [0u8; 32]
-    if decoded(k.x ?? "", mut raw) != 32 { return .None }
-    .Some(.Ed25519(raw))
+    if (k.purpose ?? "sig") != "sig" { return .None }
+    let check = k.material()?
+    // A key marked for another algorithm, such as RS512 or PS256, isn't ours to use.
+    if (k.alg ?? check.algorithm()) == check.algorithm() { .Some(check) } else { .None }
 }
-priv fn decoded(text: str, mut out: [u8]) -> u64 {
-    if std.enc.base64_encoded_len(out.len(), .UrlNoPad) != text.len() { return 0 }
-    std.enc.base64_decode_into(text, .UrlNoPad, mut out) catch { _ => 0 }
+priv fn Jwk.material(k: Jwk) -> Option<Check> {
+    match k.kty {
+        "RSA" => {
+            let (n, e) = (decoded(k.n)?, decoded(k.e)?)
+            if n.len() <= LONGEST_SIGNATURE && tls.rsa_key_ok(n, e) { .Some(.Rsa { n, e }) } else { .None }
+        }
+        "EC" => {
+            let (x, y) = (decoded(k.x)?, decoded(k.y)?)
+            if (k.crv ?? "") != "P-256" || x.len() != 32 || y.len() != 32 { return .None }
+            // SEC 1 writes a point as 4, then both halves.
+            let point: Vec<u8> = [4]
+            for b in x { point.push(b) }
+            for b in y { point.push(b) }
+            if tls.ec_point_valid(.P256, point) { .Some(.P256(point)) } else { .None }
+        }
+        "OKP" => {
+            let x = decoded(k.x)?
+            if (k.crv ?? "") != "Ed25519" || x.len() != 32 { return .None }
+            let raw: [u8; 32] = [0u8; 32]
+            for i in 0..32 { raw[i] = x[i] }
+            .Some(.Ed25519(raw))
+        }
+        _ => .None
+    }
+}
+priv fn decoded(text: Option<str>) -> Option<Vec<u8>> {
+    let .Some(raw) = text else { return .None }
+    .Some(std.enc.base64_decode_vec(raw, .UrlNoPad) catch { _ => return .None })
 }
 
 /// A key works for one kind of signature only, whatever the token claims about itself.
-priv fn Check.algorithm(c: Check) -> str { match c { .Ed25519(_) => "EdDSA" } }
+priv fn Check.algorithm(c: Check) -> str { match c { .Ed25519(_) => "EdDSA", .P256(_) => "ES256", .Rsa { .. } => "RS256" } }
 priv fn Check.accepts(c: Check, signed: [u8], signature: [u8]) -> bool {
-    match c { .Ed25519(key) => std.crypto.ed25519_verify_bytes(key, signed, signature) is .Valid }
+    match c {
+        .Ed25519(key) => std.crypto.ed25519_verify_bytes(key, signed, signature) is .Valid
+        .P256(point) => signature.len() == 64 && (try tls.ecdsa_verify(.P256, point, std.crypto.sha256(signed), der(signature))).is_ok()
+        .Rsa { n, e } => (try tls.rsa_pkcs1_verify(n, e, .Sha256, std.crypto.sha256(signed), signature)).is_ok()
+    }
+}
+/// A token writes the two halves of an ES256 signature side by side. Certificates, and so `tls`, write them in DER.
+priv fn der(raw: [u8]) -> Vec<u8> {
+    let inside: Vec<u8> = Vec.new()
+    push_number(mut inside, raw[0..32])
+    push_number(mut inside, raw[32..64])
+    let out: Vec<u8> = [0x30, inside.len().to_u8()]
+    for b in inside { out.push(b) }
+    out
+}
+/// Without leading zeros, but with one when it would otherwise look negative.
+priv fn push_number(mut out: Vec<u8>, half: [u8]) {
+    let at: u64 = 0
+    while at < 31 && half[at] == 0 { at = at + 1 }
+    let pad: u64 = if half[at] >= 128 { 1 } else { 0 }
+    out.push(2)
+    out.push((32 - at + pad).to_u8())
+    if pad == 1 { out.push(0) }
+    for b in half[at..32] { out.push(b) }
 }
 priv fn Keys.accept(k: Keys, header: jwt.RawHeader, signed: [u8], signature: [u8]) -> bool {
     for each in k.all {
@@ -48,6 +99,8 @@ priv fn Keys.accept(k: Keys, header: jwt.RawHeader, signed: [u8], signature: [u8
     false
 }
 
+/// In bytes: what an RSA key of 4096 bits makes.
+priv const LONGEST_SIGNATURE: u64 = 512
 /// Clocks may differ this much, in seconds.
 priv const LEEWAY: u64 = 60
 
@@ -57,7 +110,7 @@ pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims fails {
     let rules = jwt.Validation { allowed_algorithms: jwt.AlgorithmSet.empty(), now, leeway: LEEWAY, issuer: .Some(home.issuer().to_owned()), require_aud: true, require_sub: true }
     let kinds: Vec<str> = Vec.new()
     for each in keys.all { kinds.push(each.check.algorithm()) }
-    let read = jwt.verify_with(token, kinds, rules, 512, { header, signed, signature => keys.accept(header, signed, signature) })?
+    let read = jwt.verify_with(token, kinds, rules, LONGEST_SIGNATURE, { header, signed, signature => keys.accept(header, signed, signature) })?
     let for_us = match read.claims.aud {
         .Some(.Single(one)) => home.is(one)
         .Some(.Many(all)) => all.any({ one => home.is(one) })
@@ -97,7 +150,7 @@ priv fn published(seed: u8, id: str) -> str {
     std.enc.push_base64(mut x, std.crypto.ed25519_public_slice(secret), 32, .UrlNoPad)
     "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"kid\":\"${id}\",\"x\":\"${x}\"}"
 }
-priv fn two_keys() -> Keys fails { BadKeys } { Keys.parse("{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"other\"},${published(1, "one")},${published(2, "two")}]}")? }
+priv fn two_keys() -> Keys fails { BadKeys } { Keys.parse("{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-521\",\"kid\":\"other\"},${published(1, "one")},${published(2, "two")}]}")? }
 priv fn made(seed: u8, id: str, payload: str) -> str fails { jwt.Error } { jwt.sign_raw_payload(jwt.Header.with_kid(.EdDSA, id), payload, maker(seed))? }
 priv fn answer_to(token: str) -> std.Result<Claims, jwt.Error> fails { BadHome, BadKeys } {
     let home = Home.at("https://api.example.com", "https://login.example.com/")?
@@ -159,4 +212,50 @@ test "keys we can't use are left out, and none at all is a mistake" {
     assert (try Keys.parse("nonsense")) is .Err(.NotKeys)
     assert (try Keys.parse("{\"keys\":[]}")) is .Err(.NoneWeCanUse)
     assert (try Keys.parse("{\"keys\":[{\"kty\":\"oct\",\"k\":\"AAAA\"},{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"short\"}]}")) is .Err(.NoneWeCanUse)
+}
+
+// Made by Node, so that we aren't only agreeing with ourselves
+priv const SERVICE_KEYS: str = "{\"keys\":[{\"kty\":\"RSA\",\"n\":\"wlh4u8r51TZPBAN0hWcLFBJGM64JPUodQWkkuVRJDEuRDMi7WzAyb8oIHJVCLB4XbBfTW4BoDF99rp69FEEgLiMYoX4QDPeTUmY_awUpXjAuhQUKNc0kQwVosPYH9_BgnE6WvqZHOGmZ-enx-CvfZMYdWeXwCW7Ss--5-pi9ridiqGqK8i2jIhCO7kHdifu88Xc8z56ily56nxK-Xf1_h6LpsYfcQauRKW-3b7l3mUbM9epL1Las88GSApQ2lyMPnDZKkHki-g8fsGOf6VJsMBrz8M8n4929ZO8t-Z4NTArWxiWNUeG3IPSzWrZxPvccHADfFRambJQzVghp-InLqw\",\"e\":\"AQAB\",\"kid\":\"rsa\"},{\"kty\":\"EC\",\"x\":\"ORtBsnwPR0ZoUjjSvfq_NOmwZSOtTfmIna48IRQsJ7Y\",\"y\":\"euz73hN2p6rQ5DFPDhya1-lxvJY1s0Sl0AP6XlZDhrA\",\"crv\":\"P-256\",\"kid\":\"ec\"}]}"
+priv const RS256_TOKEN: str = "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYSJ9.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsInNjb3BlIjoic3RhZmYifQ.EZqBr2mI5jieVGPckTNZLejaY3wVd8uQnKz2UApP6kAwXzlDv8hXv3WDnZiZr4Igb-k-923hHg6ioxX2t_vxbD3iIpJ6PndJK-5PkqSW3Vf493ZbSid8cVreNzKpJ_az_z0SndJtDsM7TeXw7dDV6CPG7OsQhYuHcvTJdzesGS7iIyAMDcoUScmJeDpXGmShCSCwuzT1I-kzgeqWM-BOOLItHGnifzT4mEJ72h7pSjsc8aDWIh2HAgoMzUpFXoDWlw_qpOyvOIQ9XmwTEr3W8UrMVSa21O2ctJeyqDIf-Prq_1_wBIhjFkYlxJXoN7qU7Op0LVD14MCK1eSle3h2PA"
+/// Halves that start with a zero byte, or with the top bit set or clear: where turning them into DER goes wrong.
+priv const ES256_TOKENS: [str; 4] = [
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjE1OSJ9.ABE1Vez5m0lCSm0Ud3eglsudpTpW0jZfgTtSD2PhoflK-2ylcUV6MojxGLTTRRIiFdBxZp1qEBq6rEBWykBq2w"
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6Ijc2NSJ9.kJPs0iTLeAAyDTUyJ6wTcbFSpvP6_mRZhSXWU41PDTkAZ8WvwwRUhoDX2J1Aeod5ptAC0LRn4klyVj44BT_v3w"
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjEwIn0._F0-aZLAcmDTpbIVMcJTie0QU-gkD9LKNZoLanAoIVnEiPmyZkbIsop9ABVLqRfXFpzE0LQrCsEL2AtekIkbzA"
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjAifQ.cMgi8jQ43bDEBMd_x55WHoZ5T-xDRW6bc3SDX-1T97d4CjBLjLAjG50EpTotDB1LtPqLYpWTlnhikIHRzqBerQ"
+]
+/// Rightly signed by the ES256 key, but says it's RS256.
+priv const MISLABELLED_TOKEN: str = "eyJhbGciOiJSUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyJ9.4R0z2gd4zEOYKuYie08DikrZS92NZ8eeetj55FTK984SFkz6bMRpvvNY4trDqQLFMibcV9P8bVQF3S9DZBWvfA"
+
+priv fn read_with(keys: str, token: str) -> std.Result<Claims, jwt.Error> fails { BadHome, BadKeys } {
+    let home = Home.at("https://api.example.com", "https://login.example.com/")?
+    let known = Keys.parse(keys)?
+    try claims_in(token, home, known, NOW)
+}
+
+test "RS256 and ES256 tokens from a real signer are read" {
+    assert read_with(SERVICE_KEYS, RS256_TOKEN)? is .Ok(who) && who.subject == "7" && who.scopes == ["staff"]
+    for token in ES256_TOKENS { assert read_with(SERVICE_KEYS, token)? is .Ok(_) }
+}
+
+test "RS256 and ES256 signatures belong to one text and one key" {
+    let rsa = std.text.split(RS256_TOKEN, ".")
+    let (first, second) = (std.text.split(ES256_TOKENS[0], "."), std.text.split(ES256_TOKENS[1], "."))
+    assert read_with(SERVICE_KEYS, "${rsa[0]}.${first[1]}.${rsa[2]}")? is .Err(.InvalidSignature)
+    assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${second[2]}")? is .Err(.InvalidSignature)
+    // Each other's signature, under each other's name.
+    assert read_with(SERVICE_KEYS, "${rsa[0]}.${rsa[1]}.${first[2]}")? is .Err(.InvalidSignature)
+    assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${rsa[2]}")? is .Err(.InvalidSignature)
+    assert read_with(SERVICE_KEYS, MISLABELLED_TOKEN)? is .Err(.InvalidSignature)
+    // Nothing but zeros, which has fooled other checkers.
+    let zeros = ""
+    std.enc.push_base64(mut zeros, [0u8; 64], 64, .UrlNoPad)
+    assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${zeros}")? is .Err(.InvalidSignature)
+}
+
+test "a key for something else isn't used" {
+    for other in ["\"use\":\"enc\"", "\"alg\":\"PS256\"", "\"alg\":\"RS512\""] {
+        assert read_with(SERVICE_KEYS.replace("\"kid\":\"rsa\"", "\"kid\":\"rsa\",${other}"), RS256_TOKEN)? is .Err(_)
+    }
+    assert read_with(SERVICE_KEYS.replace("\"kid\":\"rsa\"", "\"kid\":\"rsa\",\"use\":\"sig\",\"alg\":\"RS256\""), RS256_TOKEN)? is .Ok(_)
 }

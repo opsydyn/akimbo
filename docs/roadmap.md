@@ -29,7 +29,7 @@ Working in the prototype:
 
 Runs on Blood v0.0.25, as a normal project outside Blood's source tree.
 
-Known gaps: no CORS, and tokens can only be checked if they are signed with EdDSA. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
+Known gaps: no CORS, and a sign-in service's keys are only read when the app starts. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
 
 ## Milestones
 
@@ -47,8 +47,7 @@ Known gaps: no CORS, and tokens can only be checked if they are signed with EdDS
 
 - [x] Access, shared by HTTP and MCP: `By<Customer, CancelOrder>` can't exist until the caller is known (prototype)
 - [x] Agents find out by themselves where to sign in: protected resource metadata (RFC 9728), proven with the official MCP client (prototype)
-- [x] A ready-made `SignIn` for JWTs, with EdDSA signatures (prototype: `akimbo.Jwt`)
-- [ ] RS256 and ES256 signatures, which most sign-in services use. Tried and working, but `tls` has to be listed as a dependency, with the file access it already has through `http`
+- [x] A ready-made `SignIn` for JWTs signed with RS256, ES256 or EdDSA (prototype: `akimbo.Jwt`)
 - [ ] Fetch the service's keys, and fetch them again when they change. Today the app passes them in when it starts
 - [ ] `insufficient_scope`, so an agent learns which scopes to ask for next
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)

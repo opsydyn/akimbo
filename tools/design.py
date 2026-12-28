@@ -61,6 +61,7 @@ def check_language():
 # The layers
 
 CAPS = "caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]"  # What Blood's `http` asks for.
+ASKS = {"http": ", " + CAPS, "tls": ", caps: [.Fs]"}
 
 
 def check_layers():
@@ -84,8 +85,8 @@ def check_layers():
 
     packages = {}
     for name, (files, _, outside) in rows.items():
-        deps = [f'Dep {{ name: "layer.{other.lower()}"{", " + CAPS if rows[other][2] else ""} }}' for other in sorted(reach(name) - {name})]
-        deps += [f'Dep {{ name: "{each}", source: .Blood{", " + CAPS if each == "http" else ""} }}' for each in outside]
+        deps = [f'Dep {{ name: "layer.{other.lower()}"{", " + CAPS if "http" in rows[other][2] else ""} }}' for other in sorted(reach(name) - {name})]
+        deps += [f'Dep {{ name: "{each}", source: .Blood{ASKS.get(each, "")} }}' for each in outside]
         closed = "" if outside else ", caps: []"
         manifest = f'Package {{ name: "layer.{name.lower()}", src: ".", deps: [{", ".join(deps)}]{closed} }}\n'
         packages[name] = {"package.blood": manifest} | {file: (SOURCE / file).read_text() for file in files}
@@ -111,8 +112,11 @@ def sealed(kind, reach, packages):
         members = sorted(reach[name])
         wanted = {f"{each.lower()}/{file}": text for each in members for file, text in packages[each].items()}
         wanted["workspace.blood"] = re.sub(r"members: \[.*?\]", "members: [" + ", ".join(f'"{each.lower()}"' for each in members) + "]", (ROOT / "workspace.blood").read_text())
-        # Blood refuses a grant for a package that isn't there.
-        if not any('name: "http"' in packages[each]["package.blood"] for each in members): wanted["workspace.blood"] = re.sub(r"\n +Grant \{ via: \[\"http\".*", "", wanted["workspace.blood"])
+        # Blood wants exactly the grants that are needed: none without `http`, and `tls` only where nobody lists it as a dependency.
+        manifests = "".join(packages[each]["package.blood"] for each in members)
+        grants = r"(\n +Grant \{ via: \[\"http\", )(\"schedule\".*)"
+        if 'name: "http"' not in manifests: wanted["workspace.blood"] = re.sub(r"\n +Grant \{ via: \[\"http\".*", "", wanted["workspace.blood"])
+        elif 'name: "tls"' not in manifests: wanted["workspace.blood"] = re.sub(grants, r'\1\2\1"tls"], caps: [.Fs] }', wanted["workspace.blood"])
         if fill(stage, wanted): blood("pkg", "lock", at=stage)
         made = blood("check", ".", "--all-errors", at=stage)
         return [] if made.returncode == 0 else [f"{name} uses something it may not, or a name another package keeps private:\n{(made.stdout + made.stderr).strip()}"]

@@ -269,6 +269,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
 11. A page in a real browser can use the API from a site it knows, and from no other. `/docs` works and contacts nobody else
+12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, and the new key works without a restart
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

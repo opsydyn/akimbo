@@ -30,7 +30,7 @@ Working in the prototype:
 
 Runs on Blood v0.0.25, as a normal project outside Blood's source tree.
 
-Known gaps: a sign-in service's keys are only read when the app starts. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
+Known gaps: fetching sign-in keys hasn't been tried against a real service. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
 
 ## Milestones
 

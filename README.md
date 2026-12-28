@@ -36,6 +36,15 @@ provide { ..., akimbo.Jwt(home, akimbo.Keys.parse(jwks)?), akimbo.Guarded(API) }
 
 Agents then find out by themselves where to sign in. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
+## Web pages
+
+A web page can't use your API until you name the site it comes from, your own included:
+
+```rust
+let sites = akimbo.Sites.of(["https://app.example.com", "http://localhost:5173"])?
+provide { ..., akimbo.Server(API.open_to(sites)) } { http.serve(8096)? }
+```
+
 ## Try it
 
 You need Clang 16 or newer, Node 22.18 or newer, and Python 3.

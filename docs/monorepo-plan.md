@@ -78,6 +78,7 @@ akimbo/
     mcp/                 recorded MCP requests, and the official client
     access/              who can ask for what, one line an operation
     rooms/               an app of awkward cases, called by the Effect client
+    browser/             a web page that uses rooms, in a real browser
 ```
 
 Where it's going:
@@ -174,7 +175,9 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **An app says who it is.** `akimbo.App { name, version }` comes first in the table, and agents are told both.
 - **A `Reply` is sealed.** Only `answer`, `always` and `broken` can make one, so a workflow can't send JSON its contract doesn't promise.
 - **What an answer looks like is a union, `Shape`,** worked out at build time. The client and the checks `match` on it, not on JSON Schema text.
-- **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it. That narrows cross-site requests but doesn't end them: a command sent with no body at all still gets through if anyone may use it. An operation in `By` is safe.
+- **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it.
+- **Web pages are shut out unless you name their site.** `API.open_to(sites)` gives the same table, open to those. A command from any other page gets a 403 before the app sees it, so nothing happens behind anyone's back. A read still runs, because it changes nothing, but the browser keeps the answer from the page. There's no "any site".
+- **What a known site may do isn't configured.** The router knows which methods an address takes, and a trusted page may send any header. Being known isn't being signed in.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
@@ -207,6 +210,7 @@ Known limits:
 
 - **Token checking rests on cryptography nobody has audited.** Blood says so of its `jwt`, `tls` and `std.crypto`. Until that changes, let a gateway you trust check tokens for anything that matters.
 - `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart.
+- **Your own web app has to be named too,** even at the same address as the API, because browsers say which page a command comes from. Forget it and its commands get a 403.
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
@@ -240,7 +244,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 - Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly. It asks for them to find the system's certificates. Review any new grant.
 - Build releases with `--lto thin`.
-- npm for the two test clients. Move to pnpm workspaces when there is a third TypeScript package. No moon yet.
+- npm for the three test clients. No workspaces and no moon yet: they share nothing.
 - One version for all packages until 1.0.
 
 `./check` runs everything, and CI runs `./check`:
@@ -254,6 +258,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 7. An account survives `kill -9`, and a second server can't open the same file
 8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature
+10. A page in a real browser can use the API from a site it knows, and from no other
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

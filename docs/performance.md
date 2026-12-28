@@ -121,6 +121,10 @@ On 28 December 2026, bodies had to say they are JSON, and plain MCP calls began 
 
 On 28 December 2026, every call began to carry who asked for it. For operations open to anyone, in memory, old and new in turns, four rounds on a noisy machine, fastest times: `GET` 341 to 348 ns, not found 363 to 368 ns, MCP call 1,037 to 1,092 ns. Allocations didn't change. A token is only looked up when an operation needs a known caller, and that costs whatever the app's `SignIn` costs.
 
+## The price of minding web pages
+
+Every request is now asked which page it comes from, even when no site is allowed. In memory, old and new in turns, five rounds, medians on 28 December 2026: `GET` 343 to 361 ns, not found 364 to 382 ns, MCP call 1,091 to 1,147 ns. Allocations didn't change. An app that has called `open_to` adds a few headers to each answer, which we haven't measured.
+
 ## Next, by what it buys
 
 1. **All cores.** `http.serve` runs on one. Blood has the parts (`listen_reuseport_on`, `serve_on` with our own listener, `serve_sharded_until`), but the last takes a `Handler`, not an `App`. Untested.

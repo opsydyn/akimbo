@@ -365,6 +365,51 @@ test "who can ask for what is written down" {
     assert all.contains("suggest_room: anyone, by agents\n")
 }
 
+/// What a page from `origin` gets: the status, then what its browser goes by.
+priv fn visit(origin: str, method: http.Method, path: str, more: str) -> str needs { http.App } {
+    let from = if origin == "" { "" } else { "Origin: ${origin}\r\n" }
+    let r = http.call(method, path, "${from}${more}", "")
+    "${r.status} ${r.header("access-control-allow-origin") ?? "-"} ${r.header("access-control-allow-methods") ?? "-"} ${r.header("access-control-allow-headers") ?? "-"} ${r.header("vary") ?? "-"}"
+}
+priv const OURS: str = "https://rooms.example.com"
+priv const ASKS_FIRST: str = "Access-Control-Request-Method: PUT\r\nAccess-Control-Request-Headers: authorization, content-type, traceparent\r\n"
+
+test "a page from a site we know may use everything, and its browser is told so" {
+    let sites = akimbo.Sites.of([OURS])?
+    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
+        assert visit(OURS, .Options, "/bookings/1/slot", ASKS_FIRST) == "204 ${OURS} PUT authorization, content-type, traceparent Origin"
+        assert visit(OURS, .Options, "/mcp", "Access-Control-Request-Method: POST\r\n") == "204 ${OURS} POST - Origin"
+        assert visit(OURS, .Get, "/rooms", "") == "200 ${OURS} - - Origin"
+        assert visit(OURS, .Delete, "/bookings/1", "") == "200 ${OURS} - - Origin"
+        // It can read refusals too, and being known is not being signed in.
+        assert visit(OURS, .Post, "/rooms/blue/close", "") == "401 ${OURS} - - Origin"
+        assert visit(OURS, .Get, "/nowhere", "") == "404 ${OURS} - - Origin"
+        assert visit(OURS, .Options, "/bookings/1/slot", "") == "405 ${OURS} - - Origin"
+    }
+}
+
+test "a page from anywhere else can't make us do anything" {
+    let sites = akimbo.Sites.of([OURS])?
+    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
+        for origin in ["https://evil.com", "null", "https://rooms.example.com.evil.com"] {
+            assert visit(origin, .Delete, "/bookings/1", "") == "403 - - - Origin"
+            assert visit(origin, .Post, "/rooms/blue/close", "Authorization: Bearer staff\r\n") == "403 - - - Origin"
+            assert visit(origin, .Post, "/mcp", JSON) == "403 - - - Origin"
+            assert visit(origin, .Options, "/bookings/1/slot", ASKS_FIRST) == "405 - - - Origin"
+            // Reading changes nothing, and the browser keeps the answer from the page.
+            assert visit(origin, .Get, "/rooms", "") == "200 - - - Origin"
+        }
+        assert visit("", .Delete, "/bookings/1", "") == "200 - - - Origin"
+    }
+}
+
+test "without open_to, no page may use the API" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        assert visit(OURS, .Delete, "/bookings/1", "") == "403 - - - -" && visit(OURS, .Options, "/bookings/1/slot", ASKS_FIRST) == "405 - - - -"
+        assert visit("", .Delete, "/bookings/1", "") == "200 - - - -" && visit(OURS, .Get, "/rooms", "") == "200 - - - -"
+    }
+}
+
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 /// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`.
 pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys } {
@@ -374,7 +419,9 @@ pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimb
             provide { Rooms, akimbo.Jwt(home, akimbo.Keys.parse(keys)?), akimbo.Guarded(API) } { return http.serve(8096)? }
         }
     }
-    provide { std.sys.Host, Rooms, Badges, akimbo.Guarded(API) } {
+    // The page that `conformance/browser` may use us from.
+    let sites = akimbo.Sites.of(["http://localhost:8101"])?
+    provide { std.sys.Host, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }
         http.serve(8096)?

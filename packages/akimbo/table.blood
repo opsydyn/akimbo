@@ -153,8 +153,11 @@ impl<Q: Answers<Out, Bad> + Named + ChangesSomething + Purposeful + std.JsonSche
     fn delete(move op: Self, path: str) -> Binding { bind(x_describe(op), .Delete, path) }
 }
 
-/// The contract, and where HTTP finds each part of it. Having one means it was checked.
-pub struct Table { priv contract: Contract, priv bindings: Vec<Binding> }
+/// The contract, where HTTP finds each part of it, and which web pages may use it. Having one means it was checked.
+pub struct Table { priv contract: Contract, priv bindings: Vec<Binding>, priv sites: Sites }
+/// The same table, open to web pages from these sites. Without this, a page can't use it at all. They still have to sign in where anyone else would.
+pub fn Table.open_to(t: Table, sites: Sites) -> Table { Table { contract: t.contract.clone(), bindings: t.bindings.clone(), sites: sites.clone() } }
+pub fn Table.sites(t: Table) -> view Sites from { t } { t.sites }
 pub fn Table.contract(t: Table) -> view Contract from { t } { t.contract }
 pub fn Table.bindings(t: Table) -> [Binding] from { t } { t.bindings }
 /// The same, before anyone has checked it. It can't be served.
@@ -174,7 +177,7 @@ pub fn table<Route: Routes>(app: App, move bindings: Vec<Binding>, move tools: V
     let made = draft<Route>(app, move bindings, move tools)
     assert mistakes(made) == []
     let Draft { contract, bindings: checked } = move made
-    Table { contract, bindings: checked }
+    Table { contract, bindings: checked, sites: Sites.none() }
 }
 
 /// Who can ask for what, one operation a line. Record it, and a review sees every change.

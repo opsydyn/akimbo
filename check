@@ -68,6 +68,9 @@ python3 conformance/crash.py "$APP"
 step "Awkward types, read by a real client"
 serve build/rooms
 (cd clients/effect && node rooms.ts)
+
+step "Web pages, in a real browser"
+(cd conformance/browser && node check.mjs)
 stop
 
 step "Signing in, by the official MCP client"

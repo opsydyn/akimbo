@@ -89,13 +89,22 @@ priv fn without_scheme(address: str) -> str {
     let at = address.find("://") ?? { return "" }
     address[at + 3..address.len()].clone()
 }
+/// A name or a number, and maybe a port. A pattern such as `*.example.com` isn't one.
+priv fn is_host(text: str) -> bool {
+    let bytes: [u8] = text
+    for b in bytes {
+        let known = (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '.' || b == '-' || b == ':'
+        if !known { return false }
+    }
+    true
+}
 /// Refuses anything that could end a quoted header early, too.
 priv fn host_of(address: str) -> str fails { BadHome } {
     let bytes: [u8] = address
     for b in bytes { if b <= ' ' || b > '~' || b == '"' || b == '\\' || b == '?' || b == '#' || b == '@' || b == ',' { fail BadHome.NotAnAddress(address.clone()) } }
     let rest = without_scheme(address)
     let host = std.text.split(rest, "/")[0].clone()
-    if host == "" { fail BadHome.NotAnAddress(address.clone()) }
+    if host == "" || !is_host(host) { fail BadHome.NotAnAddress(address.clone()) }
     if address.starts_with("https://") { return host }
     let here = host == "localhost" || host == "127.0.0.1" || host.starts_with("localhost:") || host.starts_with("127.0.0.1:")
     if address.starts_with("http://") && here { return host }
@@ -113,6 +122,38 @@ pub fn Home.describe(h: Home, app: App, door: str) -> str {
 }
 /// Whether a token made for `audience` was made for us, by either door.
 pub fn Home.is(h: Home, audience: str) -> bool { audience == h.api || audience == "${h.api}/" || audience == "${h.api}/mcp" }
+
+// Opening up to web pages
+
+/// The web pages that may use an API from a browser, by the address they were loaded from.
+@derive(Eq, Show)
+pub struct Sites { priv all: Vec<str> }
+/// Each is an address without a path: "https://app.example.com". There's no way to say "any site".
+pub fn Sites.of(all: Vec<str>) -> Sites fails { BadHome } {
+    for each in all { if host_of(each)? != without_scheme(each) || has_capitals(each) { fail BadHome.NotAnAddress(each.clone()) } }
+    Sites { all: all.clone() }
+}
+pub fn Sites.none() -> Sites { Sites { all: [] } }
+pub fn Sites.is_empty(s: Sites) -> bool { s.all.is_empty() }
+
+/// A browser says which page is asking, and the page can't change that. Anything else that calls us says nothing.
+@derive(Eq, Show)
+pub enum Visitor { NoPage, Welcome(str), Stranger }
+pub fn Sites.visitor(s: Sites, origin: Option<str>) -> Visitor {
+    let .Some(page) = origin else { return .NoPage }
+    if s.all.contains(page) { .Welcome(page.clone()) } else { .Stranger }
+}
+
+test "a site is one address, never a pattern" {
+    let good: Vec<str> = ["https://app.example.com", "http://localhost:5173", "https://app.example.com:8443"]
+    let sites = Sites.of(good)?
+    assert sites.visitor(.Some("https://app.example.com")) == .Welcome("https://app.example.com") && sites.visitor(.None) is .NoPage
+    for other in ["null", "", "https://app.example.com.evil.com", "https://evil.com", "http://app.example.com", "https://app.example.com:444", "https://APP.example.com"] { assert sites.visitor(.Some(other.clone())) is .Stranger }
+    for bad in ["*", "https://*", "https://*.example.com", "null", "https://a.com/", "https://a.com/app", "http://a.com", "https://A.com"] {
+        let one: Vec<str> = [bad.clone()]
+        assert (try Sites.of(one)).is_err()
+    }
+}
 
 // To everyone but its caller, an operation in `By` is the same operation
 

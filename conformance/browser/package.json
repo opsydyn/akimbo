@@ -1,0 +1,6 @@
+{
+  "name": "akimbo-browser-check",
+  "private": true,
+  "type": "module",
+  "dependencies": { "esbuild": "0.28.2", "playwright": "1.63.0" }
+}

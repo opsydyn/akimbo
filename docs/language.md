@@ -29,6 +29,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Capability | One thing a workflow needs from outside, such as checking whether an email is taken | The app's own |
 | Caller | Whoever sent a call. An app gives each kind it knows a type of its own, such as Customer | `Caller` `By` `Asker` |
 | Access | Who may ask for an operation: anyone, or only one kind of caller | `Access` `Refused` |
+| Site | Where a web page was loaded from. An API lists the ones whose pages may use it | `Sites` `Visitor` |
 | Token | What a caller shows to prove who they are. A secret | `Token` |
 | Claims | What a good token says about its holder | `Claims` `SignIn` `SignInDown` `Nobody` `Jwt` |
 | Home | Where an API lives, and which sign-in service makes tokens for it | `Home` `BadHome` |

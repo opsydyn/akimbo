@@ -29,7 +29,7 @@ Working in the prototype:
 
 Runs on Blood v0.0.25, as a normal project outside Blood's source tree.
 
-Known gaps: no CORS, and a sign-in service's keys are only read when the app starts. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
+Known gaps: a sign-in service's keys are only read when the app starts. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
 
 ## Milestones
 
@@ -51,7 +51,7 @@ Known gaps: no CORS, and a sign-in service's keys are only read when the app sta
 - [ ] Fetch the service's keys, and fetch them again when they change. Today the app passes them in when it starts
 - [ ] `insufficient_scope`, so an agent learns which scopes to ask for next
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
-- [ ] CORS, including preflight for QUERY
+- [x] CORS, including preflight for QUERY, proven in a real browser (prototype: `API.open_to(sites)`)
 - [x] `Content-Type` checks on every body, for people and agents (prototype)
 
 ### 3. Describe it
@@ -160,7 +160,7 @@ SearchAccounts.operation().query("/accounts/search")
 - Every answer from an address that takes QUERY says `Accept-Query: application/json`, whichever method was used. A 405 doesn't yet
 - Input we can read but not accept gets 400, like everywhere else in Akimbo. The RFC allows 422 but doesn't ask for it, and one rule is easier to learn
 - A QUERY with nothing to send, because everything is in the path, stops the build
-- Cross-origin calls need a CORS preflight, and HTML forms can't send it
+- A browser asks first before a page on another site may send one, and HTML forms can't send it at all
 
 Already there: `Method.Query` in Blood's `http`, `HttpApiEndpoint.query` in Effect 4.2, and a `query` operation in OpenAPI 3.2.
 

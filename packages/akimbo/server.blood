@@ -1,4 +1,4 @@
-/// Two hands, one table: HTTP for people, MCP for agents. This joins them and decides nothing.
+/// Two hands, one table: HTTP for people, MCP for agents. This joins them, and minds which web pages may come in.
 namespace akimbo
 
 /// For an app where anyone may ask for anything. An operation that wants to know who's asking is shut to everyone here.
@@ -24,6 +24,39 @@ priv fn lay_out(table: Table, mut b: http.RouterBuilder) fails { http.RouteConfl
     b.add(.Post, MCP_PATH, MCP_ID)?
 }
 priv fn respond_to(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+    let origin = req.header("origin")
+    // Most calls come from no page at all, and then there's nothing to add.
+    if origin is .None && table.sites().is_empty() { return hand_over(table, req) }
+    let response = match table.sites().visitor(origin) {
+        .NoPage => hand_over(table, req)
+        .Stranger => turned_away(table, req) ?? hand_over(table, req)
+        .Welcome(site) => welcomed(if is_preflight(req) { permission(req) } else { hand_over(table, req) }, site)
+    }
+    // A shared cache must not give one site's answer to another.
+    if table.sites().is_empty() { response } else { response.with_added_header("Vary", "Origin") }
+}
+
+/// A page we don't know can't make us do anything. It may still ask, but its browser won't show it the answer.
+priv fn turned_away(table: Table, req: http.Request) -> Option<http.Response> {
+    if http.unmatched_response(req) is .Some(_) { return .None }
+    let id = req.route_id()
+    if id == MCP_ID { return .Some(mcp_refusal()) }
+    if id < MCP_ID && table.bindings()[id.to_u64()].op.purpose is .Command { return .Some(http.problem(403, "this site may not use this API")) }
+    .None
+}
+/// Lets the page read the answer, whatever it is, and the headers of ours that a page may need.
+priv fn welcomed(move response: http.Response, site: str) -> http.Response {
+    response.with_header("Access-Control-Allow-Origin", site).with_header("Access-Control-Expose-Headers", "Accept, Accept-Query, Allow, WWW-Authenticate")
+}
+/// Before most requests a browser first asks whether the page may. The router has already found which methods the address takes.
+priv fn is_preflight(req: http.Request) -> bool { req.match_status == 405 && req.head.method is .Options && req.header("access-control-request-method") is .Some(_) }
+/// A site we trust may send any header: tracing adds its own, and we ignore the ones we don't know.
+priv fn permission(req: http.Request) -> http.Response {
+    let yes = http.Response.status(204).with_header("Access-Control-Allow-Methods", req.allow).with_header("Access-Control-Max-Age", "3600")
+    if req.header("access-control-request-headers") is .Some(asked) { yes.with_header("Access-Control-Allow-Headers", asked) } else { yes }
+}
+
+priv fn hand_over(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     if http.unmatched_response(req) is .Some(_) { return unmatched(req) }
     let id = req.route_id()
     if id == MCP_ID { return mcp_response(table.contract(), req) }

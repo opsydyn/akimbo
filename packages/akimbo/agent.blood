@@ -50,8 +50,11 @@ priv fn header_mismatch(req: http.Request, body: std.json.Value) -> Option<str> 
     .None
 }
 
+/// For a web page from a site we weren't told about. MCP wants a 403 for it.
+pub fn mcp_refusal() -> http.Response { rpc_error(403, -32600, "browser origins are not allowed") }
+
+/// Whoever calls this has already turned strangers' web pages away.
 pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
-    if req.header("origin") is .Some(_) { return rpc_error(403, -32600, "browser origins are not allowed") }
     match MediaType.of(req.header("content-type")) {
         .Json => ()
         .Unsaid => return rpc_error(400, -32600, SAY_JSON)

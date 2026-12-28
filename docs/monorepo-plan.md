@@ -228,7 +228,8 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 | File in `packages/akimbo` | Goes to |
 |---|---|
-| `operation.blood`, `problem.blood`, `derive.blood`, `schema.blood` | `contract` |
+| `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood` | `contract` |
+| `jwt.blood` | `jwt`, for apps that want it |
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
@@ -236,7 +237,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp` and `jsonrpc` packages to match.
+- Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc` and `jwt` packages to match.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, files for `tls`, and files and network for `tls.io`. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the two test clients. Move to pnpm workspaces when there is a third TypeScript package. No moon yet.

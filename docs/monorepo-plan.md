@@ -76,6 +76,7 @@ akimbo/
   conformance/
     http/                recorded HTTP requests and answers
     mcp/                 recorded MCP requests, and the official client
+    openapi/             the OpenAPI documents, and a check that they are true
     access/              who can ask for what, one line an operation
     rooms/               an app of awkward cases, called by the Effect client
     browser/             a web page that uses rooms, in a real browser
@@ -208,6 +209,7 @@ Still to build:
 
 Known limits:
 
+- **Text in a path can't hold a slash,** not even an encoded one, and Blood answers that 400 itself, in plain text. Take such a value from the query string or the body.
 - **Token checking rests on cryptography nobody has audited.** Blood says so of its `jwt`, `tls` and `std.crypto`. Until that changes, let a gateway you trust check tokens for anything that matters.
 - `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart.
 - **Your own web app has to be named too,** even at the same address as the API, because browsers say which page a command comes from. Forget it and its commands get a 403.
@@ -237,14 +239,14 @@ The files already divide along these lines, and `./check` keeps it that way.
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
-| `effect.blood` | `publishing` |
+| `effect.blood`, `openapi.blood` | `publishing` |
 
 ## Tooling
 
 - Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly. It asks for them to find the system's certificates. Review any new grant.
 - Build releases with `--lto thin`.
-- npm for the three test clients. No workspaces and no moon yet: they share nothing.
+- npm for the test clients. No workspaces and no moon yet: they share nothing.
 - One version for all packages until 1.0.
 
 `./check` runs everything, and CI runs `./check`:
@@ -258,7 +260,8 @@ The files already divide along these lines, and `./check` keeps it that way.
 7. An account survives `kill -9`, and a second server can't open the same file
 8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature
-10. A page in a real browser can use the API from a site it knows, and from no other
+10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
+11. A page in a real browser can use the API from a site it knows, and from no other
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

@@ -16,6 +16,7 @@ Working in the prototype:
 - `Route` union as the source of truth, using `std.JsonSchema`
 - A different answer and failure type for each operation, checked by the compiler
 - HTTP GET, POST and QUERY, with path and query-string inputs
+- OpenAPI 3.2 for HTTP callers, printed from the same table
 - MCP 2026-07-28 over HTTP, and older clients too, tested with the official TypeScript client
 - Generated Effect client, type-checked and run. An operation with two addresses is one function, at the first
 - Names, failure kinds and methods taken from types, not strings
@@ -56,7 +57,8 @@ Known gaps: a sign-in service's keys are only read when the app starts. Problem 
 
 ### 3. Describe it
 
-- [ ] OpenAPI 3.2 export
+- [x] OpenAPI 3.2 export, checked against a live server (prototype: `akimbo.openapi(API)`)
+- [ ] Serve the document, and decide who may read it
 - [x] Effect client: problem details as tagged errors (prototype)
 - [ ] Effect client: newtypes as branded types
 - [ ] Plain `fetch` TypeScript client
@@ -129,6 +131,19 @@ let (name, email) = akimbo.both(
 - For three or more fields, nest it: `both(both(a, b), c)`.
 
 Still to do: a base address for problem types, because the RFC recommends absolute URIs. JSON of the wrong type, such as a number for a name, still stops at the first mistake and has no pointer, because Blood's decoder stops there.
+
+## Design: OpenAPI 3.2
+
+`akimbo.openapi(API)` prints the document, as `effect_client` prints the client. It's for HTTP callers: an operation that only agents can use isn't in it.
+
+- **Blood's JSON Schemas go in as they are,** because OpenAPI 3.2 uses the same version. So number limits come along, except those a `where` adds, which Blood leaves out of its schemas.
+- **One response for each status,** listing every problem that has it. `default` is for what nobody promised, such as a 415 or a 500.
+- **An open operation says so,** with an empty `security`.
+- **Text in a path has a pattern.** Blood's router refuses slashes, control characters, and a dot or a space at the end.
+- **An operation's second address gets a numbered id,** such as `find_room_2`, because every id must differ.
+- **Checked for truth, not only for form.** `./check` makes requests from the document alone and compares each answer with what was promised.
+
+Not in it yet: where the server is, the licence, and how to get a token.
 
 ## Design: newtypes
 

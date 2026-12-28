@@ -40,6 +40,10 @@ pub fn main() -> u8 {
             std.sys.Stdio.write_out(akimbo.effect_client(API)) ?? ()
             return 0
         }
+        if std.sys.Env.var("PRINT_OPENAPI") is .Some(_) {
+            std.sys.Stdio.write_out(akimbo.openapi(API)) ?? ()
+            return 0
+        }
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) {
             std.sys.Stdio.write_out(akimbo.access_list(API)) ?? ()
             return 0

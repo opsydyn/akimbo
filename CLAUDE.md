@@ -37,6 +37,7 @@ blood lint
 - **A new file:** put it in a layer in `docs/context-map.md`.
 - **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **A line in `conformance/access/`:** it changes who can ask for what. Never accept it without asking first.
+- **`conformance/openapi/`:** what other people's tools read. A field or status that disappears will break someone.
 - **An answer in `conformance/`:** a diff there is a change callers will see. Explain it in the commit.
 - **An allocation budget:** raise it only with a reason. To find the cause: `blood profile accounts.main --alloc --lines`.
 - **A grant in `workspace.blood`, or `caps` in a `package.blood`:** it widens what a dependency may touch. Ask first.

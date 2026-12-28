@@ -130,6 +130,7 @@ layer TwoSessions: akimbo.SignIn {
 
 pub fn main() fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, TwoOrders, TwoSessions, Orders, akimbo.Guarded(API) } {
+        if std.sys.Env.var("PRINT_OPENAPI") is .Some(_) { return std.sys.Stdio.write_out(akimbo.openapi(API))? }
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         http.serve(8096)?
     }

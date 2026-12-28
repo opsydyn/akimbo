@@ -1,0 +1,386 @@
+{
+  "openapi": "3.2.0",
+  "info": {
+    "title": "orders",
+    "version": "1.0.0"
+  },
+  "paths": {
+    "/orders/{id}": {
+      "get": {
+        "operationId": "find_order",
+        "summary": "Look up an order and its status.",
+        "security": [],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "Packing",
+                        "Shipped",
+                        "Cancelled"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invalid"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoSuchOrder"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    },
+    "/orders/{id}/cancel": {
+      "post": {
+        "operationId": "cancel_order",
+        "summary": "Cancel an order of yours that hasn't shipped yet.",
+        "security": [
+          {
+            "token": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The answer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "integer",
+                      "minimum": 0
+                    },
+                    "status": {
+                      "type": "string",
+                      "enum": [
+                        "Packing",
+                        "Shipped",
+                        "Cancelled"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "status"
+                  ]
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid request",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invalid"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Sign in first",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NotSignedIn"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You may not do this, or: That order isn't yours",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/NotAllowed"
+                    },
+                    {
+                      "$ref": "#/components/schemas/NotYours"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such order",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NoSuchOrder"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The order has already shipped",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AlreadyShipped"
+                }
+              }
+            }
+          },
+          "default": {
+            "$ref": "#/components/responses/Unexpected"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Invalid": {
+        "type": "object",
+        "title": "Invalid request",
+        "properties": {
+          "type": {
+            "const": "/problems/invalid"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 400
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "detail": {
+                  "type": "string"
+                },
+                "pointer": {
+                  "type": "string",
+                  "description": "Where in the request, such as #/email"
+                }
+              },
+              "required": [
+                "detail"
+              ]
+            }
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "errors"
+        ]
+      },
+      "NotSignedIn": {
+        "type": "object",
+        "title": "Sign in first",
+        "properties": {
+          "type": {
+            "const": "/problems/not-signed-in"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 401
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
+        ]
+      },
+      "NotAllowed": {
+        "type": "object",
+        "title": "You may not do this",
+        "properties": {
+          "type": {
+            "const": "/problems/not-allowed"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 403
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status"
+        ]
+      },
+      "NoSuchOrder": {
+        "type": "object",
+        "title": "No such order",
+        "properties": {
+          "type": {
+            "const": "/problems/no-such-order"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 404
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "id"
+        ]
+      },
+      "NotYours": {
+        "type": "object",
+        "title": "That order isn't yours",
+        "properties": {
+          "type": {
+            "const": "/problems/not-yours"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 403
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "id"
+        ]
+      },
+      "AlreadyShipped": {
+        "type": "object",
+        "title": "The order has already shipped",
+        "properties": {
+          "type": {
+            "const": "/problems/already-shipped"
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "const": 409
+          },
+          "id": {
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "type",
+          "title",
+          "status",
+          "id"
+        ]
+      }
+    },
+    "responses": {
+      "Unexpected": {
+        "description": "Anything else that went wrong",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "type": "object",
+              "properties": {
+                "type": {
+                  "type": "string"
+                },
+                "title": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "integer"
+                },
+                "detail": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "title",
+                "status"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "securitySchemes": {
+      "token": {
+        "type": "http",
+        "scheme": "bearer"
+      }
+    }
+  }
+}

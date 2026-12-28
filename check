@@ -37,6 +37,12 @@ for app in accounts orders rooms; do
   same "conformance/access/$app.txt" "build/$app.access"
 done
 
+step "OpenAPI: up to date"
+for app in accounts orders rooms; do
+  PRINT_OPENAPI=1 "build/$app" | python3 -m json.tool --indent 2 --no-ensure-ascii > "build/$app.openapi.json"
+  same "conformance/openapi/$app.json" "build/$app.openapi.json"
+done
+
 if (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; then echo "Port 8096 is in use." >&2; exit 1; fi
 # A fresh file holding only Ada, so the recorded answers stay the same.
 cp conformance/accounts.jsonl build/accounts.jsonl
@@ -68,6 +74,9 @@ python3 conformance/crash.py "$APP"
 step "Awkward types, read by a real client"
 serve build/rooms
 (cd clients/effect && node rooms.ts)
+
+step "OpenAPI: valid, and true of the live server"
+(cd conformance/openapi && node check.mjs)
 
 step "Web pages, in a real browser"
 (cd conformance/browser && node check.mjs)

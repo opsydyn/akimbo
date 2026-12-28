@@ -1,0 +1,72 @@
+/// The cases a document can get wrong, and that a validator wouldn't notice.
+namespace rooms.openapi
+
+/// Read a note.
+///
+/// Notes are short.
+@derive(akimbo.Query)
+struct Read { id: u64, lines: Option<u8> }
+/// Replace a note.
+@derive(akimbo.Command)
+struct Write { id: u64, text: Option<str> }
+@derive(akimbo.Value)
+struct Note { text: str }
+@derive(akimbo.Problems)
+enum ReplaceFailed { Locked { by: str, until: Option<u64> }, Full, NoSuchNote }
+impl akimbo.Failure for ReplaceFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem { match case { .Locked => .Conflict("Someone is writing"), .Full => .Conflict("No room"), .NoSuchNote => .NotFound("No such note") } }
+}
+impl akimbo.Answers<Note, akimbo.Never> for Read {}
+impl akimbo.Answers<Note, ReplaceFailed> for Write {}
+struct Editor {}
+impl akimbo.Caller for Editor { fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Editor {}) } }
+@derive(akimbo.Routes)
+enum Route { Read(Read), Write(akimbo.By<Editor, Write>) }
+
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "no\"tes", version: "2" }, [
+    Read.operation().get("/notes/{id}"),
+    Write.operation().put("/notes/{id}"),
+    Read.operation().query("/notes"),
+])
+
+priv fn at(path: [str]) -> std.json.Value fails { std.json.Bad, NotFound } {
+    let found = std.json.Value.parse(akimbo.openapi(API))?
+    for each in path { found = found.get(each)? }
+    found
+}
+
+test "an operation at two addresses has two ids" {
+    assert at(["paths", "/notes/{id}", "get", "operationId"])?.as_str() == .Some("read")
+    assert at(["paths", "/notes", "query", "operationId"])?.as_str() == .Some("read_2")
+}
+
+test "one address is one path, whatever its methods" {
+    assert at(["paths"])?.len() == 2 && at(["paths", "/notes/{id}"])?.len() == 2
+}
+
+test "a URL can leave a value out, and a body can also say null" {
+    let lines = at(["paths", "/notes/{id}", "get", "parameters"])?.at(1)?
+    assert lines.get("required")?.as_bool() == .Some(false) && lines.get("schema")?.encode() == "{\"type\":\"integer\",\"minimum\":0,\"maximum\":255}"
+    let body = at(["paths", "/notes/{id}", "put", "requestBody"])?
+    assert body.get("required")?.as_bool() == .Some(false)
+    assert body.encode().contains("\"text\":{\"type\":[\"string\",\"null\"]}") && !body.encode().contains("\"id\"")
+    // A QUERY must send something, even when nothing in it is needed.
+    assert at(["paths", "/notes", "query", "requestBody", "required"])?.as_bool() == .Some(true)
+}
+
+test "problems with one status share a response" {
+    let conflict = at(["paths", "/notes/{id}", "put", "responses", "409"])?.encode()
+    assert conflict.contains("\"description\":\"Someone is writing, or: No room\"") && conflict.contains("schemas/Locked\"},{") && conflict.contains("schemas/Full\"")
+    assert at(["components", "schemas", "Locked", "required"])?.encode() == "[\"type\",\"title\",\"status\",\"by\"]"
+}
+
+test "who may ask, in the document's own terms" {
+    assert at(["paths", "/notes/{id}", "put", "security"])?.encode() == "[{\"token\":[]}]"
+    assert at(["paths", "/notes/{id}", "get", "security"])?.len() == 0
+}
+
+test "names and comments are written out safely" {
+    assert at(["info", "title"])?.as_str() == .Some("no\"tes")
+    assert at(["paths", "/notes/{id}", "get", "summary"])?.as_str() == .Some("Read a note.")
+    assert at(["paths", "/notes/{id}", "get", "description"])?.encode().contains("Notes are short.")
+}

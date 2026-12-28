@@ -21,6 +21,7 @@ fi
 blood pkg fetch
 (cd clients/effect && npm ci --no-fund --no-audit)
 (cd conformance/mcp && npm ci --no-fund --no-audit)
+(cd conformance/openapi && npm ci --no-fund --no-audit)
 # The browser is a large download, and only comes once.
 (cd conformance/browser && npm ci --no-fund --no-audit && npx --no-install playwright install --only-shell chromium)
 echo "Ready. Run ./check"

@@ -36,6 +36,10 @@ provide { ..., akimbo.Jwt(home, akimbo.Keys.parse(jwks)?), akimbo.Guarded(API) }
 
 Agents then find out by themselves where to sign in. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
+## Describe it
+
+`akimbo.openapi(API)` prints an OpenAPI 3.2 document and `akimbo.effect_client(API)` a typed client, both from the table above. See `conformance/openapi` and `clients/effect`.
+
 ## Web pages
 
 A web page can't use your API until you name the site it comes from, your own included:

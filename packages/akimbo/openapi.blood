@@ -1,0 +1,168 @@
+/// Prints the OpenAPI 3.2 document for a table. It says what HTTP callers can do. Agents ask over MCP instead.
+namespace akimbo
+
+// Writing JSON
+
+priv fn entry(name: str, json: str) -> str { "${std.json.encode(name)}:${json}" }
+priv fn written(entries: Vec<str>) -> str { "{${std.text.join(entries, ",")}}" }
+priv fn list(all: Vec<str>) -> str { "[${std.text.join(all, ",")}]" }
+priv fn quoted(text: str) -> str { std.json.encode(text) }
+priv fn part(kind: str, name: str) -> str { written([entry("$$ref", quoted("#/components/${kind}/${name}"))]) }
+
+/// Blood's own schema, which OpenAPI takes as it is. A URL can leave a value out but can't say `null`, so there we drop that choice.
+priv fn without_null(schema: std.json.Value) -> str {
+    if get(schema, "anyOf") is .Some(either) {
+        for i in 0..either.len() { if either.at_view(i) is .Some(each) && str_at(each, "type") != "null" { return each.encode() } }
+    }
+    let kinds = get(schema, "type") ?? .Null
+    let entries: Vec<str> = Vec.new()
+    for name in keys(schema) {
+        if name == "type" && kinds.is_array() {
+            entries.push(entry(name, quoted((kinds.at_view(0) ?? kinds).as_str() ?? "")))
+        } else if get(schema, name) is .Some(value) { entries.push(entry(name, value.encode())) }
+    }
+    written(entries)
+}
+
+// Problems
+
+priv fn problem_schema(type_: str, title: str, status: u16, more: [str], required: [str]) -> str {
+    let fields: Vec<str> = [
+        entry("type", written([entry("const", quoted(type_))]))
+        entry("title", written([entry("type", quoted("string"))]))
+        entry("status", written([entry("const", "${status}")]))
+    ]
+    for each in more { fields.push(each.clone()) }
+    let needed: Vec<str> = [quoted("type"), quoted("title"), quoted("status")]
+    for each in required { needed.push(quoted(each)) }
+    written([entry("type", quoted("object")), entry("title", quoted(title)), entry("properties", written(fields)), entry("required", list(needed))])
+}
+priv const INVALID_ERRORS: str = "{\"type\":\"array\",\"items\":{\"type\":\"object\",\"properties\":{\"detail\":{\"type\":\"string\"},\"pointer\":{\"type\":\"string\",\"description\":\"Where in the request, such as #/email\"}},\"required\":[\"detail\"]}}"
+/// What can always happen, such as a body that isn't JSON, or a mistake of ours. Nobody promised more about it.
+priv const UNEXPECTED: str = "{\"description\":\"Anything else that went wrong\",\"content\":{\"application/problem+json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"title\",\"status\"]}}}}"
+
+/// Every problem an operation can answer with, and the status that goes with it.
+priv struct Told { status: u16, name: str, title: str }
+priv fn Described.told(op: Described) -> Vec<Told> {
+    let all: Vec<Told> = [Told { status: Status.of(.Invalid).number(), name: "Invalid", title: INVALID }]
+    if op.access is .Only(_) {
+        all.push(Told { status: Status.of(.NotSignedIn).number(), name: "NotSignedIn", title: NOT_SIGNED_IN })
+        all.push(Told { status: Status.of(.Forbidden).number(), name: "NotAllowed", title: NOT_ALLOWED })
+    }
+    for each in op.known { all.push(Told { status: Status.of(each.problem.kind()).number(), name: each.type_.name(), title: each.problem.title().text() }) }
+    all
+}
+/// One response for each status, because that's how OpenAPI files them.
+priv fn problem_responses(told: Vec<Told>) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    let done: Vec<u16> = Vec.new()
+    for first in told {
+        if done.contains(first.status) { continue }
+        done.push(first.status)
+        let same = told.filter({ each => each.status == first.status })
+        let schemas = same.map({ each => part("schemas", each.name) })
+        let schema = if schemas.len() == 1 { schemas[0].clone() } else { written([entry("oneOf", list(schemas))]) }
+        let about = std.text.join(same.map({ each => each.title.clone() }), ", or: ")
+        out.push(entry("${first.status}", response(about, http.PROBLEM_MEDIA_TYPE, schema)))
+    }
+    out
+}
+priv fn response(about: str, media: str, schema: str) -> str {
+    written([entry("description", quoted(about)), entry("content", written([entry(media, written([entry("schema", schema)]))]))])
+}
+
+// One operation at one address
+
+/// What text in a path may be. Blood's router refuses the rest, because a proxy might read it as another path.
+priv const PATH_TEXT: str = "^[^\\u0000-\\u001f\\u007f/\\\\]*[^\\u0000-\\u001f\\u007f/\\\\. ]$"
+
+priv fn Binding.parameters(b: Binding) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for each in b.slots {
+        let place = match each.from() { .Path => "path", .Query => "query", .Body => continue }
+        let schema = prop(b.op.input, each.field()) ?? .Null
+        let shown = if each.from() is .Path && Shape.of(schema) is .Text { written([entry("type", quoted("string")), entry("pattern", quoted(PATH_TEXT))]) } else { without_null(schema) }
+        let needed = each.from() is .Path || is_required(b.op.input, each.field())
+        out.push(written([entry("name", quoted(each.field())), entry("in", quoted(place)), entry("required", if needed { "true" } else { "false" }), entry("schema", shown)]))
+    }
+    out
+}
+
+priv fn Binding.body(b: Binding) -> Option<str> {
+    if Shape.of(b.op.input) is .OneOf(_) { return .Some(body_of(true, b.op.input.encode())) }
+    let fields: Vec<str> = Vec.new()
+    let needed: Vec<str> = Vec.new()
+    for each in b.slots {
+        if !(each.from() is .Body) { continue }
+        fields.push(entry(each.field(), (prop(b.op.input, each.field()) ?? .Null).encode()))
+        if is_required(b.op.input, each.field()) { needed.push(quoted(each.field())) }
+    }
+    if fields.is_empty() { return .None }
+    // A QUERY must always send something, even when every field may be left out.
+    .Some(body_of(!needed.is_empty() || b.method is .Query, written([entry("type", quoted("object")), entry("properties", written(fields)), entry("required", list(needed))])))
+}
+priv fn body_of(needed: bool, schema: str) -> str {
+    written([entry("required", if needed { "true" } else { "false" }), entry("content", written([entry(JSON, written([entry("schema", schema)]))]))])
+}
+
+priv fn Binding.document(b: Binding, id: str) -> str {
+    let lines = std.text.split(b.op.about, "\n")
+    let entries: Vec<str> = [entry("operationId", quoted(id)), entry("summary", quoted(lines[0]))]
+    if lines.len() > 1 { entries.push(entry("description", quoted(b.op.about))) }
+    // Nothing in the list means anyone may ask, and we say so rather than leave it out.
+    entries.push(entry("security", if b.op.access is .Only(_) { "[{\"token\":[]}]" } else { "[]" }))
+    let parameters = b.parameters()
+    if !parameters.is_empty() { entries.push(entry("parameters", list(parameters))) }
+    if b.body() is .Some(body) { entries.push(entry("requestBody", body)) }
+    let responses: Vec<str> = [entry("${b.success.number()}", response("The answer", JSON, b.op.output.encode()))]
+    for each in problem_responses(b.op.told()) { responses.push(each.clone()) }
+    responses.push(entry("default", part("responses", "Unexpected")))
+    entries.push(entry("responses", written(responses)))
+    written(entries)
+}
+
+// The whole document
+
+priv struct Address { path: str, methods: Vec<str> }
+
+pub fn openapi(t: Table) -> str {
+    let addresses: Vec<Address> = Vec.new()
+    let schemas: Vec<str> = [entry("Invalid", problem_schema("/problems/invalid", INVALID, 400, [entry("errors", INVALID_ERRORS)], ["errors"]))]
+    let seen: Vec<str> = ["Invalid"]
+    let closed = t.contract().operations().any({ op => op.access is .Only(_) })
+    if closed {
+        schemas.push(entry("NotSignedIn", problem_schema("/problems/not-signed-in", NOT_SIGNED_IN, 401, [], [])))
+        schemas.push(entry("NotAllowed", problem_schema("/problems/not-allowed", NOT_ALLOWED, 403, [], [])))
+    }
+    let named: Vec<OperationName> = Vec.new()
+    for b in t.bindings() {
+        for each in b.op.known {
+            let name = each.type_.name()
+            if seen.contains(name) { continue }
+            seen.push(name.clone())
+            let own = b.op.fields_of(each)
+            let fields = keys(get(own, "properties") ?? .Null)
+            let entries = fields.map({ field => entry(field, (prop(own, field) ?? .Null).encode()) })
+            let needed = fields.filter({ field => is_required(own, field) })
+            schemas.push(entry(name, problem_schema(each.type_.text(), each.problem.title().text(), Status.of(each.problem.kind()).number(), entries, needed)))
+        }
+        // Every id must be its own, so an operation's second address gets a number.
+        let before = named.filter({ each => each == b.op.name }).len()
+        named.push(b.op.name.clone())
+        let id = if before == 0 { b.op.name.text() } else { "${b.op.name.text()}_${before + 1}" }
+        let at = addresses.len()
+        for i in 0..addresses.len() { if addresses[i].path == b.path.text() { at = i } }
+        if at == addresses.len() { addresses.push(Address { path: b.path.text(), methods: [] }) }
+        let operation = entry(verb(b.method), b.document(id))
+        addresses[at].methods.push(operation)
+    }
+    let app = t.contract().app()
+    let components: Vec<str> = [entry("schemas", written(schemas)), entry("responses", written([entry("Unexpected", UNEXPECTED)]))]
+    if closed { components.push(entry("securitySchemes", "{\"token\":{\"type\":\"http\",\"scheme\":\"bearer\"}}")) }
+    written([
+        entry("openapi", quoted("3.2.0"))
+        entry("info", written([entry("title", quoted(app.name)), entry("version", quoted(app.version))]))
+        entry("paths", written(addresses.map({ each => entry(each.path, written(each.methods)) })))
+        entry("components", written(components))
+    ])
+}

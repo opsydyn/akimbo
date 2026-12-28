@@ -72,6 +72,16 @@ pub fn Contract.of<Route: Routes>(app: App, move tools: Vec<Tool>) -> Contract {
     c.tools = tools
     c
 }
+/// Every newtype that callers send or receive, each once. Two with one name mean two different things.
+pub fn Contract.newtypes(c: Contract) -> Vec<Shape> {
+    let out: Vec<Shape> = Vec.new()
+    for op in c.operations {
+        Shape.of(op.input).newtypes(mut out)
+        op.answer.newtypes(mut out)
+        for each in op.known { Shape.Fields(shape_fields(op.fields_of(each))).newtypes(mut out) }
+    }
+    out
+}
 /// Every scope that some operation needs, each once.
 pub fn Contract.scopes(c: Contract) -> Vec<str> {
     let out: Vec<str> = Vec.new()

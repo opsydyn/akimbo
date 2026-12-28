@@ -19,6 +19,15 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 
 The first list is for people over HTTP, the second for agents over MCP. An operation can be in either, or both.
 
+## Ids and other values of their own kind
+
+```rust
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct AccountId { raw: u64 }
+```
+
+In JSON it's still a plain number. In Blood you can't pass another kind of id by mistake, and in the Effect client neither: there it's a brand, so write `AccountId.make(1)`.
+
 ## Who may ask
 
 Say it in the union, and the workflow gets a checked `Customer`:

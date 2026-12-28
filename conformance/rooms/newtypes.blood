@@ -1,0 +1,135 @@
+/// Newtypes in the places a type can turn up.
+namespace rooms.newtypes
+
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct Id { priv raw: u64 }
+@derive(akimbo.Newtype, Eq, Show)
+struct Code { raw: str }
+type Hundred = u8 where 1 <= self && self <= 100
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct Percent { raw: Hundred }
+@derive(Copy, akimbo.Value, Eq, Show)
+enum Hue { Red, Blue }
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct Paint { raw: Hue }
+/// One around another. To callers it's only a Badge.
+@derive(akimbo.Newtype, Eq, Show)
+struct Badge { raw: Code }
+@derive(akimbo.Newtype, Eq, Show)
+struct Tags { all: Vec<Code> }
+
+@derive(akimbo.Value, Eq, Show)
+struct Many { id: Id, share: Percent, code: Option<Code>, some: Option<Percent>, paint: Option<Paint>, badge: Badge, tags: Tags, by: Map<str, Code> }
+priv const MANY: str = "{\"id\":7,\"share\":5,\"code\":null,\"some\":100,\"paint\":\"Blue\",\"badge\":\"b\",\"tags\":[\"x\",\"y\"],\"by\":{\"k\":\"v\"}}"
+
+test "a newtype's JSON is what it holds" {
+    let many = std.json.decode<Many>(MANY)?
+    assert std.json.encode(many) == MANY && many.id.raw == 7 && many.badge.raw.raw == "b"
+    // What may be left out still may, and nothing else.
+    assert std.json.decode<Many>("{\"id\":7,\"share\":5,\"badge\":\"b\",\"tags\":[],\"by\":{}}")?.code is .None
+    assert (try std.json.decode<Many>("{\"share\":5,\"badge\":\"b\",\"tags\":[],\"by\":{}}")) is .Err(bad) && bad.format().contains("`id`")
+    assert (try std.json.decode<Many>("{\"id\":7,\"badge\":\"b\",\"tags\":[],\"by\":{}}")) is .Err(bad) && bad.format().contains("`share`")
+}
+
+test "a range is checked wherever it's read" {
+    for bad in ["0", "101", "256", "-1", "\"5\"", "null", "", "5 5"] { assert (try std.json.decode<Percent>(bad)).is_err() }
+    for good in ["1", "100", " 7 "] { assert (try std.json.decode<Percent>(good)).is_ok() }
+    let told = try std.json.decode<Many>(MANY.replace("\"some\":100", "\"some\":101"))
+    assert told is .Err(bad) && bad.format().contains("`some`") && bad.format().contains("100") && bad.format().contains("byte 37")
+}
+
+/// Look at everything.
+@derive(akimbo.Query)
+struct Look { id: Id, share: Option<Percent>, paint: Option<Paint> }
+impl akimbo.Answers<Many, akimbo.Never> for Look {}
+@derive(akimbo.Routes)
+enum Route { Look(Look) }
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "newtypes", version: "1" }, [Look.operation().get("/look/{id}")], [Look.operation().tool()])
+
+layer Looks: akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } {
+        let .Look(q) = Route.parse(call)?
+        let many = std.json.decode<Many>(MANY) catch { _ => return akimbo.Reply.broken("MANY is wrong") }
+        akimbo.always(q, Many { id: q.id, some: q.share, paint: q.paint, ..many })
+    }
+}
+priv fn look(path: str) -> str needs { std.sys.Stdio } {
+    provide { Looks, akimbo.Server(API) } { std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) }
+}
+
+test "a URL can hold them" {
+    provide { std.sys.Stdio.Null } {
+        assert look("/look/3?share=9&paint=Red").starts_with("{\"id\":3,\"share\":5,\"code\":null,\"some\":9,\"paint\":\"Red\"")
+        assert look("/look/3?share=101").contains("/problems/invalid") && look("/look/x").contains("/problems/invalid")
+    }
+}
+
+test "the client has a brand for each, and those inside others come first" {
+    let client = akimbo.effect_client(API)
+    for line in [
+        "export const Id = Schema.Number.pipe(Schema.brand(\"Id\"))\nexport type Id = typeof Id.Type\n"
+        "export const Paint = Schema.Literals([\"Red\", \"Blue\"]).pipe(Schema.brand(\"Paint\"))"
+        "export const Code = Schema.String.pipe(Schema.brand(\"Code\"))"
+        "export const Badge = Schema.String.pipe(Schema.brand(\"Badge\"))"
+        "export const Tags = Schema.Array(Code).pipe(Schema.brand(\"Tags\"))"
+        "params: { id: Id }"
+        "query: { share: Schema.optional(Percent), paint: Schema.optional(Paint) }"
+        "code: Schema.optional(Schema.NullOr(Code))"
+    ] { assert client.contains(line) }
+    assert client.find("const Code =")? < client.find("const Tags =")?
+}
+
+test "people and agents read its name" {
+    assert akimbo.openapi(API).contains("{\"title\":\"Id\",\"type\":\"integer\"")
+    assert akimbo.openapi(API).contains("{\"title\":\"Badge\",\"description\":\"One around another. To callers it's only a Badge.\",\"type\":\"string\"")
+}
+
+// Two things by one name
+
+@derive(akimbo.Routes)
+enum Clash { Look(Look), Other(other.Other), Lost(Lost) }
+/// Fails by the name of a newtype.
+@derive(akimbo.Query)
+struct Lost { id: other.Fine }
+@derive(akimbo.Problems)
+enum LostFailed { Fine }
+impl akimbo.Failure for LostFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .Fine => .NotFound("Not fine") } } }
+impl akimbo.Answers<other.Fine, LostFailed> for Lost {}
+
+test "a newtype's name means one thing" {
+    let found = akimbo.mistakes(akimbo.draft<Clash>(akimbo.App { name: "clash", version: "1" }, [
+        Look.operation().get("/look/{id}"),
+        other.Other.operation().get("/other/{id}"),
+        Lost.operation().get("/lost/{id}"),
+    ]))
+    assert found == [.NewtypeNameTaken { name: "Id" }, .NewtypeNameTaken { name: "Fine" }]
+    assert akimbo.mistakes(akimbo.draft<Route>(akimbo.App { name: "one", version: "1" }, [Look.operation().get("/look/{id}")])) == []
+}
+
+/// Named like something the client uses itself.
+@derive(akimbo.Newtype, Eq, Show)
+struct Schema { raw: str }
+@derive(akimbo.Value, Eq, Show)
+struct Slip { by: Schema }
+@derive(akimbo.Newtype, Eq, Show)
+struct Receipt { raw: Slip }
+/// Find a receipt by its code.
+@derive(akimbo.Query)
+struct FindReceipt { code: Code }
+@derive(akimbo.Problems)
+enum FindReceiptFailed { NoSuchReceipt { code: Code } }
+impl akimbo.Failure for FindReceiptFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .NoSuchReceipt => .NotFound("No such receipt") } } }
+impl akimbo.Answers<Receipt, FindReceiptFailed> for FindReceipt {}
+@derive(akimbo.Routes)
+enum Receipts { FindReceipt(FindReceipt) }
+const RECEIPTS: akimbo.Table = akimbo.table<Receipts>(akimbo.App { name: "receipts", version: "1" }, [FindReceipt.operation().get("/receipts/{code}")], [FindReceipt.operation().tool()])
+
+test "a newtype around text is still text in a path" {
+    assert akimbo.openapi(RECEIPTS).contains("\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"string\",\"pattern\":")
+}
+test "a newtype around an object is still an object to agents" { assert RECEIPTS.contract().operations()[0].answer.is_object() }
+test "the client's own names stay its own, and what travels has no brand" {
+    let client = akimbo.effect_client(RECEIPTS)
+    assert client.contains("export const Schema_ = Schema.String.pipe(Schema.brand(\"Schema\"))") && client.contains("Schema.Struct({ by: Schema_ })")
+    assert client.contains("(\"NoSuchReceipt\", { code: Code })") && client.contains("status: Schema.Literal(404), code: Schema.String })")
+}

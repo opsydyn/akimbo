@@ -1,0 +1,11 @@
+/// A second part of the same app, with an `Id` of its own that isn't a number.
+namespace rooms.newtypes.other
+
+@derive(akimbo.Newtype, Eq, Show)
+pub struct Id { raw: str }
+@derive(akimbo.Newtype, Eq, Show)
+pub struct Fine { raw: str }
+/// Read another thing.
+@derive(akimbo.Query)
+pub struct Other { pub id: Id }
+impl akimbo.Answers<Id, akimbo.Never> for Other {}

@@ -49,6 +49,8 @@ pub enum Shape {
     OneOf(Vec<Shape>)
     /// The value, or `null`. Blood writes a missing optional value as `null`.
     OrNull(Vec<Shape>)
+    /// A newtype: its name, and what it holds.
+    Newtype { name: str, holds: Vec<Shape> }
     /// Blood says nothing we can use.
     Anything
 }
@@ -56,6 +58,17 @@ pub enum Shape {
 pub struct ShapeField { pub name: str, pub required: bool, pub shape: Shape }
 
 pub fn Shape.of(schema: std.json.Value) -> Shape {
+    let shape = unnamed(schema)
+    // Only `akimbo.Newtype` writes a title.
+    let .Some(title) = get(schema, "title") else { return shape }
+    let name = title.as_str() ?? ""
+    match move shape {
+        // Blood adds the "or null" to the newtype's own schema, but it belongs outside.
+        .OrNull(value) => .OrNull([.Newtype { name, holds: value }])
+        plain => .Newtype { name, holds: [plain] }
+    }
+}
+priv fn unnamed(schema: std.json.Value) -> Shape {
     if get(schema, "anyOf") is .Some(either) {
         // Blood writes an optional enum as "this, or null".
         for each in items(either) { if str_at(each, "type") != "null" { return .OrNull([Shape.of(each)]) } }
@@ -95,5 +108,16 @@ priv fn items(list: std.json.Value) -> Vec<std.json.Value> {
 
 /// Without the "or null", for places that can only leave a value out, such as a URL.
 pub fn Shape.present(s: Shape) -> Shape { match s { .OrNull(inner) => inner[0].clone(), _ => s.clone() } }
+/// What it is as JSON, where names don't matter.
+pub fn Shape.plainly(s: Shape) -> Shape { match s { .Newtype { holds, .. } => holds[0].plainly(), _ => s.clone() } }
+/// Every newtype in it, those inside others first.
+pub fn Shape.newtypes(s: Shape, mut out: Vec<Shape>) {
+    match s {
+        .Newtype { holds, .. } => { holds[0].newtypes(mut out); if !out.contains(s) { out.push(s.clone()) } }
+        .List(all) | .Named(all) | .OneOf(all) | .OrNull(all) => for each in all { each.newtypes(mut out) }
+        .Fields(all) => for each in all { each.shape.newtypes(mut out) }
+        .Text | .Whole | .Fraction | .Truth | .Choice(_) | .Anything => ()
+    }
+}
 /// Always a JSON object, never `null`.
-pub fn Shape.is_object(s: Shape) -> bool { match s { .Fields(_) | .Named(_) => true, _ => false } }
+pub fn Shape.is_object(s: Shape) -> bool { match s.plainly() { .Fields(_) | .Named(_) => true, _ => false } }

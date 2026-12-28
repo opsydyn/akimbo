@@ -20,6 +20,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Command | An operation that changes something | `Command` `ChangesSomething` |
 | Route | The union of every operation in one app | `Routes` |
 | Value | A type that callers can send or receive | `Value` |
+| Newtype | A value of its own kind around a plain one, such as an id | `Newtype` |
 | Shape | What a value looks like as JSON, for whatever has to describe it | `Shape` `ShapeField` |
 | Call | What a caller sent, before anyone has checked it | `Call` |
 | Media type | What a request says its body is. We read JSON and nothing else | `MediaType` |

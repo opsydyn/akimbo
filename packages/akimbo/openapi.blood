@@ -81,7 +81,7 @@ priv fn Binding.parameters(b: Binding) -> Vec<str> {
     for each in b.slots {
         let place = match each.from() { .Path => "path", .Query => "query", .Body => continue }
         let schema = prop(b.op.input, each.field()) ?? .Null
-        let shown = if each.from() is .Path && Shape.of(schema) is .Text { written([entry("type", quoted("string")), entry("pattern", quoted(PATH_TEXT))]) } else { without_null(schema) }
+        let shown = if each.from() is .Path && Shape.of(schema).plainly() is .Text { written([entry("type", quoted("string")), entry("pattern", quoted(PATH_TEXT))]) } else { without_null(schema) }
         let needed = each.from() is .Path || is_required(b.op.input, each.field())
         out.push(written([entry("name", quoted(each.field())), entry("in", quoted(place)), entry("required", if needed { "true" } else { "false" }), entry("schema", shown)]))
     }

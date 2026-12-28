@@ -21,6 +21,7 @@
             "in": "path",
             "required": true,
             "schema": {
+              "title": "OrderId",
               "type": "integer",
               "minimum": 0
             }
@@ -35,6 +36,7 @@
                   "type": "object",
                   "properties": {
                     "id": {
+                      "title": "OrderId",
                       "type": "integer",
                       "minimum": 0
                     },
@@ -96,6 +98,7 @@
             "in": "path",
             "required": true,
             "schema": {
+              "title": "OrderId",
               "type": "integer",
               "minimum": 0
             }
@@ -110,6 +113,7 @@
                   "type": "object",
                   "properties": {
                     "id": {
+                      "title": "OrderId",
                       "type": "integer",
                       "minimum": 0
                     },
@@ -289,6 +293,7 @@
             "const": 404
           },
           "id": {
+            "title": "OrderId",
             "type": "integer",
             "minimum": 0
           }
@@ -314,6 +319,7 @@
             "const": 403
           },
           "id": {
+            "title": "OrderId",
             "type": "integer",
             "minimum": 0
           }
@@ -339,6 +345,7 @@
             "const": 409
           },
           "id": {
+            "title": "OrderId",
             "type": "integer",
             "minimum": 0
           }

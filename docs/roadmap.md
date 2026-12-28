@@ -39,7 +39,7 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 - [x] Each operation returns its own type (prototype)
 - [x] Failures checked per operation by the compiler (prototype)
 - [x] Short syntax: types said once, names from types, failure kinds as a `match` (prototype)
-- [ ] Newtypes for ids and other domain values
+- [x] Newtypes for ids and other values, in one word (prototype: `akimbo.Newtype`)
 - [x] RFC 9457 problem details as the only error format (prototype)
 - [x] QUERY, PUT, PATCH and DELETE, with fields from the path, query string and body (prototype)
 - [x] QUERY's header rules (prototype)
@@ -60,7 +60,7 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 - [x] OpenAPI 3.2 export, checked against a live server (prototype: `akimbo.openapi(API)`)
 - [x] Serve the document to anyone, if the app asks for it with `API.documented()` (prototype)
 - [x] Effect client: problem details as tagged errors (prototype)
-- [ ] Effect client: newtypes as branded types
+- [x] Effect client: newtypes as branded types (prototype)
 - [ ] Plain `fetch` TypeScript client
 
 ### 4. Easy to trust
@@ -153,18 +153,24 @@ Not in it yet: the licence, and how to get a token.
 
 ## Design: newtypes
 
-Tested in v0.0.23:
-
-- A struct with one field and `@std.Json(transparent)` is a true newtype. It encodes as the bare value, and passing an `OrderId` where a `UserId` is expected is a compile error.
-- `type Port = u16 where self > 0` is **not** a newtype. It checks the range at runtime but mixes freely with other `u16` types.
-
-So: structs for identity, `where` for ranges, and both together when needed.
+Built in the prototype:
 
 ```rust
-@derive(Copy, akimbo.Value, Eq, Show)
-@std.Json(transparent)
+@derive(Copy, akimbo.Newtype, Eq, Show)
 struct UserId { raw: u64 }
+
+type Hundred = u8 where self <= 100
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct Percent { raw: Hundred }
 ```
+
+- **The JSON is that of what it holds,** so a `UserId` is a bare number on the wire.
+- **Its name goes with it.** Blood's own schemas drop it, so `Newtype` writes it as `title`. OpenAPI and the tools that agents read show it too.
+- **In the Effect client it's a brand,** in arguments, answers and typed errors. The JSON side of an error keeps the plain type, because that's what arrives.
+- **A range is checked when a value is read.** `type Hundred = u8 where ...` alone isn't a newtype: it mixes freely with any other `u8`.
+- **A name means one thing.** Two newtypes that hold different things under one name, or one named like a problem, stop the build.
+
+Limits: two newtypes with the same name and the same contents share a brand. A newtype directly around another only shows the outer name. A range isn't in the schema, so callers learn of it from the 400.
 
 Akimbo uses them itself for `OperationName`, `Path`, `ProblemType`, `Title`, `Status` and `Pointer`.
 

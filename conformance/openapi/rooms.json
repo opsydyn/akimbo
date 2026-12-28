@@ -21,6 +21,7 @@
             "in": "path",
             "required": true,
             "schema": {
+              "title": "BookingId",
               "type": "integer",
               "minimum": 0
             }
@@ -69,6 +70,7 @@
                   "type": "object",
                   "properties": {
                     "id": {
+                      "title": "BookingId",
                       "type": "integer",
                       "minimum": 0
                     },
@@ -137,6 +139,7 @@
             "in": "path",
             "required": true,
             "schema": {
+              "title": "BookingId",
               "type": "integer",
               "minimum": 0
             }
@@ -159,6 +162,7 @@
                   "type": "object",
                   "properties": {
                     "id": {
+                      "title": "BookingId",
                       "type": "integer",
                       "minimum": 0
                     },
@@ -759,6 +763,7 @@
                 "schema": {
                   "type": "array",
                   "items": {
+                    "title": "BookingId",
                     "type": "integer",
                     "minimum": 0
                   }
@@ -878,6 +883,7 @@
             "const": 404
           },
           "id": {
+            "title": "BookingId",
             "type": "integer",
             "minimum": 0
           }

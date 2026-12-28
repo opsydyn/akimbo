@@ -2,6 +2,9 @@
 import { Schema, SchemaTransformation } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 
+export const BookingId = Schema.Number.pipe(Schema.brand("BookingId"))
+export type BookingId = typeof BookingId.Type
+
 export class Invalid extends Schema.TaggedError<Invalid>()("Invalid", { errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) })) }) {}
 const InvalidProblem = Schema.Struct({ type: Schema.Literal("/problems/invalid"), title: Schema.String, status: Schema.Literal(400), errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) })) }).pipe(
   Schema.decodeTo(Invalid, SchemaTransformation.transform({
@@ -32,7 +35,7 @@ const NotAllowedProblem = Schema.Struct({ type: Schema.Literal("/problems/not-al
   Schema.annotate({ httpApiStatus: 403 })
 )
 
-export class NoSuchBooking extends Schema.TaggedError<NoSuchBooking>()("NoSuchBooking", { id: Schema.Number }) {}
+export class NoSuchBooking extends Schema.TaggedError<NoSuchBooking>()("NoSuchBooking", { id: BookingId }) {}
 const NoSuchBookingProblem = Schema.Struct({ type: Schema.Literal("/problems/no-such-booking"), title: Schema.String, status: Schema.Literal(404), id: Schema.Number }).pipe(
   Schema.decodeTo(NoSuchBooking, SchemaTransformation.transform({
     decode: ({ type: _type, title: _title, status: _status, ...fields }) => ({ _tag: "NoSuchBooking" as const, ...fields }),
@@ -47,16 +50,16 @@ export const Api = HttpApi.make("Api").add(
   HttpApiGroup.make("api").add(
     /** Move a booking to another time. */
     HttpApiEndpoint.put("move_booking", "/bookings/:id/slot", {
-      params: { id: Schema.Number },
+      params: { id: BookingId },
       payload: Schema.Struct({ slot: Schema.Struct({ from: Schema.Number, to: Schema.Number }) }),
-      success: Schema.Struct({ id: Schema.Number, slot: Schema.Struct({ from: Schema.Number, to: Schema.Number }) }).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      success: Schema.Struct({ id: BookingId, slot: Schema.Struct({ from: Schema.Number, to: Schema.Number }) }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem, NoSuchBookingProblem]
     }),
     /** Cancel a booking. */
     HttpApiEndpoint.delete("cancel_booking", "/bookings/:id", {
-      params: { id: Schema.Number },
+      params: { id: BookingId },
       query: { reason: Schema.optional(Schema.String) },
-      success: Schema.Struct({ id: Schema.Number, reason: Schema.optional(Schema.NullOr(Schema.String)) }).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      success: Schema.Struct({ id: BookingId, reason: Schema.optional(Schema.NullOr(Schema.String)) }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem, NoSuchBookingProblem]
     }),
     /** Find a room that fits. */
@@ -88,7 +91,7 @@ export const Api = HttpApi.make("Api").add(
     /** Look for bookings by one thing or another. */
     HttpApiEndpoint.query("search_bookings", "/bookings/search", {
       payload: Schema.Union([Schema.Struct({ ByRoom: Schema.Struct({ room: Schema.String }) }), Schema.Struct({ ByPerson: Schema.Struct({ person: Schema.String }) })]),
-      success: Schema.Array(Schema.Number).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      success: Schema.Array(BookingId).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem]
     })
   )

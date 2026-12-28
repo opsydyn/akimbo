@@ -105,12 +105,12 @@ priv fn slot(op: Described, name: str, source: Source) -> Slot {
     let takes: Takes = match prop(op.input, name) {
         // `mistakes` reports a path field the operation doesn't have.
         .None => .Text
-        .Some(schema) => match Shape.of(schema).present() {
+        .Some(schema) => match Shape.of(schema).present().plainly() {
             .Whole => .Whole
             .Fraction => .Fraction
             .Truth => .Truth
             .Text | .Choice(_) => .Text
-            .List(_) | .Named(_) | .Fields(_) | .OneOf(_) | .OrNull(_) | .Anything => .Nested
+            .List(_) | .Named(_) | .Fields(_) | .OneOf(_) | .Newtype { .. } | .OrNull(_) | .Anything => .Nested
         }
     }
     Slot { name: name.clone(), opening: "${std.json.encode(name)}:", takes, source }
@@ -226,6 +226,8 @@ pub enum Mistake {
     FailureRenamed { operation: OperationName, case: str }
     /// A problem's type must mean one thing. Give both the same title, kind and fields, or give one another name.
     FailureMeansTwoThings { first: OperationName, second: OperationName, case: str }
+    /// Another newtype holds something else under this name, or a problem has it. Clients know both by name alone.
+    NewtypeNameTaken { name: str }
 }
 
 /// Empty means the table is sound.
@@ -243,6 +245,12 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
                 .None => { meanings.insert(case.clone(), (op.name.clone(), means)); () }
             }
         }
+    }
+    let newtypes = t.contract.newtypes()
+    for i in 0..newtypes.len() {
+        let .Newtype { name, .. } = newtypes[i] else { continue }
+        let again = newtypes[0..i].any({ each => each is .Newtype { name: other, .. } && other == name })
+        if again || is_ours(name) || meanings.contains(name) { out.push(.NewtypeNameTaken { name: name.clone() }) }
     }
     let tools = t.contract.tools()
     for i in 0..tools.len() {

@@ -1,33 +1,49 @@
 /// Prints the Effect client for a table.
 namespace akimbo
 
-priv fn ts_type(shape: Shape) -> str {
+/// `Wire` is what travels: plain JSON. `Code` is what a caller holds, where a newtype is a brand.
+@derive(Copy, Eq)
+priv enum Side { Wire, Code }
+
+priv fn ts_type(shape: Shape, side: Side) -> str {
     match shape {
         .Text => "Schema.String"
         .Whole | .Fraction => "Schema.Number"
         .Truth => "Schema.Boolean"
         .Choice(words) => "Schema.Literals([${std.text.join(words.map({ each => std.json.encode(each) }), ", ")}])"
-        .List(each) => "Schema.Array(${ts_type(each[0])})"
-        .Named(each) => "Schema.Record(Schema.String, ${ts_type(each[0])})"
-        .Fields(all) => "Schema.Struct({ ${ts_fields(all)} })"
-        .OneOf(all) => "Schema.Union([${std.text.join(all.map({ each => ts_type(each) }), ", ")}])"
-        .OrNull(value) => "Schema.NullOr(${ts_type(value[0])})"
+        .List(each) => "Schema.Array(${ts_type(each[0], side)})"
+        .Named(each) => "Schema.Record(Schema.String, ${ts_type(each[0], side)})"
+        .Fields(all) => "Schema.Struct({ ${ts_fields(all, side)} })"
+        .OneOf(all) => "Schema.Union([${std.text.join(all.map({ each => ts_type(each, side) }), ", ")}])"
+        .OrNull(value) => "Schema.NullOr(${ts_type(value[0], side)})"
+        .Newtype { name, holds } => if side == .Wire { ts_type(holds[0], side) } else { ts_name(name) }
         .Anything => "Schema.Unknown"
     }
 }
-priv fn ts_fields(all: [ShapeField]) -> str {
+/// A newtype's name in the client, kept apart from the ones the client uses itself.
+priv fn ts_name(name: str) -> str {
+    let taken: Vec<str> = ["Api", "Schema", "SchemaTransformation", "HttpApi", "HttpApiEndpoint", "HttpApiGroup", "HttpApiSchema"]
+    if taken.contains(name) { "${name}_" } else { name.clone() }
+}
+/// The brand, which TypeScript checks, and a type of the same name to write in signatures.
+priv fn ts_newtype(name: str, holds: Shape) -> str {
+    let called = ts_name(name)
+    "export const ${called} = ${ts_type(holds, .Code)}.pipe(Schema.brand(${std.json.encode(name)}))\nexport type ${called} = typeof ${called}.Type\n"
+}
+priv fn ts_fields(all: [ShapeField], side: Side) -> str {
     let out = ""
     for each in all {
         if out != "" { out.push(", ") }
-        let kind = ts_type(each.shape)
+        let kind = ts_type(each.shape, side)
         out.push(if each.required { "${each.name}: ${kind}" } else { "${each.name}: Schema.optional(${kind})" })
     }
     out
 }
 
 /// A problem on the wire, a tagged error in the caller's code.
-priv fn ts_problem(name: str, type_: str, title: str, status: u16, fields: str) -> str {
-    let more = if fields == "" { "" } else { ", ${fields}" }
+priv fn ts_problem(name: str, type_: str, title: str, status: u16, has: [ShapeField]) -> str {
+    let (fields, wire) = (ts_fields(has, .Code), ts_fields(has, .Wire))
+    let more = if wire == "" { "" } else { ", ${wire}" }
     let label = std.json.encode(title)
     "export class ${name} extends Schema.TaggedError<${name}>()(\"${name}\", { ${fields} }) {}
 const ${name}Problem = Schema.Struct({ type: Schema.Literal(\"${type_}\"), title: Schema.String, status: Schema.Literal(${status})${more} }).pipe(
@@ -52,16 +68,19 @@ priv fn Binding.takes_from(b: Binding, source: Source) -> str {
         if !b.slots.any({ slot => slot.field() == each.name && slot.from() == source }) { continue }
         out.push(if source is .Body { each.clone() } else { ShapeField { shape: each.shape.present(), ..each.clone() } })
     }
-    ts_fields(out)
+    ts_fields(out, .Code)
 }
 
 pub fn effect_client(t: Table) -> str {
-    let shapes = ts_problem("Invalid", "/problems/invalid", INVALID, 400, "errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) }))")
+    let shapes = ts_problem("Invalid", "/problems/invalid", INVALID, 400, [ShapeField { name: "errors", required: true, shape: .List([.Fields([ShapeField { name: "detail", required: true, shape: .Text }, ShapeField { name: "pointer", required: false, shape: .Text }])]) }])
+    let brands = ""
+    for each in t.contract().newtypes() { if each is .Newtype { name, holds } { brands.push(ts_newtype(name, holds[0])) } }
+    if brands != "" { brands.push("\n") }
     let seen: Vec<str> = ["Invalid"]
     let ends = ""
     if t.contract().operations().any({ op => op.access is .Only { .. } }) {
-        shapes.push(ts_problem("NotSignedIn", "/problems/not-signed-in", NOT_SIGNED_IN, 401, ""))
-        shapes.push(ts_problem("NotAllowed", "/problems/not-allowed", NOT_ALLOWED, 403, ""))
+        shapes.push(ts_problem("NotSignedIn", "/problems/not-signed-in", NOT_SIGNED_IN, 401, []))
+        shapes.push(ts_problem("NotAllowed", "/problems/not-allowed", NOT_ALLOWED, 403, []))
     }
     let done: Vec<OperationName> = Vec.new()
     for b in t.bindings() {
@@ -74,7 +93,7 @@ pub fn effect_client(t: Table) -> str {
             errors.push(", ${name}Problem")
             if seen.contains(name) { continue }
             seen.push(name.clone())
-            let fields = ts_fields(shape_fields(b.op.fields_of(each)))
+            let fields = shape_fields(b.op.fields_of(each))
             shapes.push(ts_problem(name, each.type_.text(), each.problem.title().text(), Status.of(each.problem.kind()).number(), fields))
         }
         let slots = ""
@@ -83,11 +102,11 @@ pub fn effect_client(t: Table) -> str {
         if from_query != "" { slots.push("      query: { ${from_query} },\n") }
         if from_body != "" { slots.push("      payload: Schema.Struct({ ${from_body} }),\n") }
         let whole = Shape.of(b.op.input)
-        if whole is .OneOf(_) { slots.push("      payload: ${ts_type(whole)},\n") }
+        if whole is .OneOf(_) { slots.push("      payload: ${ts_type(whole, .Code)},\n") }
         let path = b.path.text().replace("{", ":").replace("}", "")
         let status = b.success.number()
         if ends.len() > 0 { ends.push(",\n") }
-        ends.push("    /** ${b.op.about} */\n    HttpApiEndpoint.${verb(b.method)}(\"${b.op.name.text()}\", \"${path}\", {\n${slots}      success: ${ts_type(b.op.answer)}.pipe(Schema.annotate({ httpApiStatus: ${status} })),\n      error: [${errors}]\n    })")
+        ends.push("    /** ${b.op.about} */\n    HttpApiEndpoint.${verb(b.method)}(\"${b.op.name.text()}\", \"${path}\", {\n${slots}      success: ${ts_type(b.op.answer, .Code)}.pipe(Schema.annotate({ httpApiStatus: ${status} })),\n      error: [${errors}]\n    })")
     }
-    "// Generated by Akimbo. Do not edit.\nimport { Schema, SchemaTransformation } from \"effect\"\nimport { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from \"effect/http-api\"\n\n${shapes}\nexport const Api = HttpApi.make(\"Api\").add(\n  HttpApiGroup.make(\"api\").add(\n${ends}\n  )\n)\n"
+    "// Generated by Akimbo. Do not edit.\nimport { Schema, SchemaTransformation } from \"effect\"\nimport { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from \"effect/http-api\"\n\n${brands}${shapes}\nexport const Api = HttpApi.make(\"Api\").add(\n  HttpApiGroup.make(\"api\").add(\n${ends}\n  )\n)\n"
 }

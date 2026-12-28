@@ -5,7 +5,7 @@ namespace accounts
 enum Route { FindAccount(FindAccount), RegisterAccount(RegisterAccount) }
 
 fn find_account(q: FindAccount) -> AccountView needs { domain.LoadAccount } fails { FindProblem } {
-    view(domain.find(domain.AccountId { number: q.id }) catch { bad => fail find_problem(bad) })
+    view(domain.find(domain.AccountId { number: q.id.number }) catch { bad => fail find_problem(bad) })
 }
 
 fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, storage.SignUp } fails { akimbo.Invalid } {

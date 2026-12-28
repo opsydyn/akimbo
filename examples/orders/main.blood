@@ -2,8 +2,7 @@ namespace orders
 
 // The words of the domain
 
-@derive(Copy, akimbo.Value, Eq, Show)
-@std.Json(transparent)
+@derive(Copy, akimbo.Newtype, Eq, Show)
 struct OrderId { raw: u64 }
 
 @derive(Copy, akimbo.Value, Eq, Show)

@@ -7,7 +7,7 @@
 ## bad args 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Str at byte 7\"}]}"}],"isError":true},"id":1}
 ## no args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Missing at byte 0\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected AccountId, found Token.Missing at byte 0\"}]}"}],"isError":true},"id":1}
 ## extra args 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## private tool 
@@ -15,7 +15,7 @@
 ## unknown tool 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"unknown tool: nope"},"id":1}
 ## list 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"tools":[{"name":"find_account","description":"Look up one account by id.","inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":0}},"required":["id"],"description":"Look up one account by id."},"outputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":0},"name":{"type":"string"},"email":{"type":"string"}},"required":["id","name","email"]},"annotations":{"readOnlyHint":true}}]},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"tools":[{"name":"find_account","description":"Look up one account by id.","inputSchema":{"type":"object","properties":{"id":{"title":"AccountId","description":"An account's id.","type":"integer","minimum":0}},"required":["id"],"description":"Look up one account by id."},"outputSchema":{"type":"object","properties":{"id":{"title":"AccountId","description":"An account's id.","type":"integer","minimum":0},"name":{"type":"string"},"email":{"type":"string"}},"required":["id","name","email"]},"annotations":{"readOnlyHint":true}}]},"id":1}
 ## discover 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"supportedVersions":["2026-07-28","2025-11-25","2025-06-18"],"capabilities":{"tools":{}}},"id":1}
 ## ping 

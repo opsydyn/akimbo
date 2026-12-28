@@ -2,6 +2,9 @@
 import { Schema, SchemaTransformation } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 
+export const AccountId = Schema.Number.pipe(Schema.brand("AccountId"))
+export type AccountId = typeof AccountId.Type
+
 export class Invalid extends Schema.TaggedError<Invalid>()("Invalid", { errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) })) }) {}
 const InvalidProblem = Schema.Struct({ type: Schema.Literal("/problems/invalid"), title: Schema.String, status: Schema.Literal(400), errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) })) }).pipe(
   Schema.decodeTo(Invalid, SchemaTransformation.transform({
@@ -12,7 +15,7 @@ const InvalidProblem = Schema.Struct({ type: Schema.Literal("/problems/invalid")
   Schema.annotate({ httpApiStatus: 400 })
 )
 
-export class NoSuchAccount extends Schema.TaggedError<NoSuchAccount>()("NoSuchAccount", { id: Schema.Number }) {}
+export class NoSuchAccount extends Schema.TaggedError<NoSuchAccount>()("NoSuchAccount", { id: AccountId }) {}
 const NoSuchAccountProblem = Schema.Struct({ type: Schema.Literal("/problems/no-such-account"), title: Schema.String, status: Schema.Literal(404), id: Schema.Number }).pipe(
   Schema.decodeTo(NoSuchAccount, SchemaTransformation.transform({
     decode: ({ type: _type, title: _title, status: _status, ...fields }) => ({ _tag: "NoSuchAccount" as const, ...fields }),
@@ -37,14 +40,14 @@ export const Api = HttpApi.make("Api").add(
   HttpApiGroup.make("api").add(
     /** Look up one account by id. */
     HttpApiEndpoint.get("find_account", "/accounts/:id", {
-      params: { id: Schema.Number },
-      success: Schema.Struct({ id: Schema.Number, name: Schema.String, email: Schema.String }).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      params: { id: AccountId },
+      success: Schema.Struct({ id: AccountId, name: Schema.String, email: Schema.String }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem, NoSuchAccountProblem]
     }),
     /** Register an account. */
     HttpApiEndpoint.post("register_account", "/accounts", {
       payload: Schema.Struct({ name: Schema.String, email: Schema.String }),
-      success: Schema.Struct({ id: Schema.Number }).pipe(Schema.annotate({ httpApiStatus: 201 })),
+      success: Schema.Struct({ id: AccountId }).pipe(Schema.annotate({ httpApiStatus: 201 })),
       error: [InvalidProblem, EmailTakenProblem]
     })
   )

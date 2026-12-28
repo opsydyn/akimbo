@@ -2,8 +2,7 @@ namespace small
 
 // 1. The words of the domain
 
-@derive(Copy, akimbo.Value, Eq, Show)
-@std.Json(transparent)
+@derive(Copy, akimbo.Newtype, Eq, Show)
 struct AccountId { raw: u64 }
 
 @derive(akimbo.Value, Eq, Show)

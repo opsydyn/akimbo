@@ -6,6 +6,9 @@ namespace akimbo
 /// A value: something with JSON and a schema.
 @deriver(expand_derives: [std.Json, std.JsonSchema])
 pub trait Value {}
+/// A value of its own kind around a plain one, such as an id. Its JSON is that of what it holds, and its name goes with the schema.
+@deriver(akimbo.derive_newtype, outputs: ["default", "impl std.Json for {T}", "impl std.JsonSchema for {T}"], uses: [std.Json, std.JsonSchema, akimbo.x_titled, akimbo.x_outside])
+pub trait Newtype {}
 /// A question. Changes nothing.
 @deriver(expand_derives: [std.Json, std.JsonSchema, akimbo.Named, akimbo.Fields, akimbo.ChangesNothing])
 pub trait Query {}
@@ -17,6 +20,60 @@ pub trait Command {}
 pub trait Problems {}
 
 // What those words stand for
+
+@budget(max_steps: 1000000)
+pub fn derive_newtype(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let info = std.meta.def_info(s, s.target)
+        let one = "a newtype is a struct with exactly one field"
+        let .Struct { fields, .. } = info.shape else { fail std.meta.Refused { field: "", reason: one } }
+        if fields.len() != 1 { fail std.meta.Refused { field: "", reason: one } }
+        let json = std.meta.declared_use(s, "std.Json")?
+        let schema = std.meta.declared_use(s, "std.JsonSchema")?
+        let titled = std.meta.declared_use(s, "akimbo.x_titled")?
+        let outside = std.meta.declared_use(s, "akimbo.x_outside")?
+        let b = std.meta.builder(s)
+        let target = s.target
+        let itself = std.meta.named_ty(mut b, target)
+        // A field with a range reads as the type below it, and is then checked.
+        let holds = match fields[0].refined { .Some(range) => range.base, .None => fields[0].ty }
+        let (first, at, depth) = (std.meta.param(mut b, 0u32), std.meta.param(mut b, 1u32), std.meta.param(mut b, 2u32))
+        let inner = std.meta.field_expr(mut b, first, fields[0].name)
+        let from_json = checked(mut b, s, fields[0], outside, quote { $json.from_json::<$holds>($first, mut $at)? })?
+        let from_json_at = checked(mut b, s, fields[0], outside, quote { $json.from_json_at::<$holds>($first, mut $at, $depth)? })?
+        let absent: std.meta.Expr = match fields[0].refined {
+            .Some(range) => { let what = std.meta.refined_what(range); quote { fail $outside(b"", 0, $what) } }
+            .None => { let inits: Vec<std.meta.FieldInit> = [std.meta.FieldInit { name: fields[0].name.clone(), value: quote { $json.absent::<$holds>()? } }]; quote { $target { ..$inits } } }
+        }
+        let (name, about) = (info.name, info.doc)
+        std.meta.items(b, [
+            std.meta.Item.Impl { trait_def: s.trait_def, self_type: itself, fns: [] },
+            std.meta.Item.Impl { trait_def: json, self_type: itself, fns: [
+                impl_fn("to_json", quote { $json.to_json::<$holds>($inner, mut $at, mut $depth) }),
+                impl_fn("from_json", from_json),
+                impl_fn("from_json_at", from_json_at),
+                impl_fn("absent", absent),
+            ] },
+            std.meta.Item.Impl { trait_def: schema, self_type: itself, fns: [impl_fn("json_schema", quote { $titled($schema.json_schema::<$holds>(), $name, $about) })] },
+        ])
+    } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
+priv fn impl_fn(name: str, body: std.meta.Expr) -> std.meta.ImplFn { std.meta.ImplFn { name: name.clone(), overflow: std.meta.OverflowMode.Default, body } }
+/// Reads the one field, holds it to its range if it has one, and wraps it.
+priv fn checked(mut b: std.meta.Builder, s: std.meta.Schema, field: std.meta.Field, outside: std.meta.Def, read: std.meta.Expr) -> std.meta.Expr fails { std.meta.Refused } {
+    let target = s.target
+    let kept = std.meta.local(mut b, "kept")
+    let inits: Vec<std.meta.FieldInit> = [std.meta.FieldInit { name: field.name.clone(), value: kept }]
+    let built = quote { $target { ..$inits } }
+    let .Some(range) = field.refined else { return std.meta.let_expr(mut b, "kept", field.ty, read, built) }
+    let .Named { def, .. } = std.meta.ty_node(s, field.ty) else { fail std.meta.Refused { field: field.name.clone(), reason: "a range needs a name of its own, such as `type Percent = u8 where self <= 100`" } }
+    let (bytes, at, from) = (std.meta.param(mut b, 0u32), std.meta.param(mut b, 1u32), std.meta.local(mut b, "from"))
+    let what = std.meta.refined_what(range)
+    let guarded = std.meta.refine_guard(mut b, "raw", def, range, read, quote { fail $outside($bytes, $from, $what) })
+    let u64_ty = std.meta.u64_ty(mut b)
+    let whole = std.meta.let_expr(mut b, "kept", field.ty, guarded, built)
+    std.meta.let_expr(mut b, "from", u64_ty, at, whole)
+}
 
 /// Marks a type, and says the same as a value.
 @deriver(akimbo.derive_changes_nothing, outputs: ["default", "impl akimbo.Purposeful for {T}"], uses: [akimbo.Purposeful, akimbo.x_query])
@@ -199,6 +256,21 @@ pub fn x_command() -> Purpose { .Command }
 pub fn x_name(raw: str) -> OperationName { OperationName { raw: raw.clone() } }
 pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#/${name}" } } }
 pub fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }
+/// The schema of what a newtype holds, under the newtype's name and with its own comment.
+pub fn x_titled(schema: std.json.Value, name: str, about: str) -> std.json.Value {
+    let out = std.json.object()
+    out.push("title", .Str { value: name.clone() })
+    if about != "" { out.push("description", .Str { value: about.clone() }) }
+    for key in keys(schema) { if key != "title" && (key != "description" || about == "") { out.push(key, get(schema, key) ?? .Null) } }
+    out.finish()
+}
+/// A value that can be read, but not in the range it has to be.
+pub fn x_outside(bytes: [u8], from: u64, what: str) -> std.json.Bad {
+    let at = std.json.skip_ws(bytes, from)
+    let end = at
+    let found = if at < bytes.len() { std.json.lex(bytes, mut end) } else { std.json.Token.Missing }
+    std.json.Bad { at, field: .None, expected: what.clone(), found }
+}
 pub fn x_argument<Q: std.Json>(call: Call) -> Q fails { Refused } {
     std.json.decode_bytes<Q>(call.arguments) catch { bad => fail Refused.Unreadable(unreadable(bad.format())) }
 }

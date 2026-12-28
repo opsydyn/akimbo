@@ -5,12 +5,14 @@ const ME: akimbo.App = akimbo.App { name: "rooms", version: "0.1.0" }
 
 @derive(akimbo.Value, Eq, Show)
 struct Slot { from: u32, to: u32 }
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct BookingId { raw: u64 }
 @derive(akimbo.Value, Eq, Show)
-struct Booking { id: u64, slot: Slot }
+struct Booking { id: BookingId, slot: Slot }
 @derive(akimbo.Value, Eq, Show)
 struct Found { room: str, people: u32, tall: f64 }
 @derive(akimbo.Value, Eq, Show)
-struct Cancelled { id: u64, reason: Option<str> }
+struct Cancelled { id: BookingId, reason: Option<str> }
 
 @derive(akimbo.Value, Eq, Show)
 enum Colour { Red, Blue }
@@ -28,10 +30,10 @@ struct DescribeRoom { room: str, colour: Option<Colour> }
 
 /// Move a booking to another time.
 @derive(akimbo.Command)
-struct MoveBooking { id: u64, slot: Slot }
+struct MoveBooking { id: BookingId, slot: Slot }
 /// Cancel a booking.
 @derive(akimbo.Command)
-struct CancelBooking { id: u64, reason: Option<str> }
+struct CancelBooking { id: BookingId, reason: Option<str> }
 /// Find a room that fits.
 @derive(akimbo.Query)
 struct FindRoom { room: str, people: u32 = 1, tall: f64 = 2.0 }
@@ -50,7 +52,7 @@ struct SuggestRoom { people: u32 }
 enum SearchBookings { ByRoom { room: str }, ByPerson { person: str } }
 
 @derive(akimbo.Problems)
-enum BookingFailed { NoSuchBooking { id: u64 } }
+enum BookingFailed { NoSuchBooking { id: BookingId } }
 impl akimbo.Failure for BookingFailed.Case {
     fn problem(case: Self) -> akimbo.Problem { match case { .NoSuchBooking => .NotFound("No such booking") } }
 }
@@ -59,7 +61,7 @@ impl akimbo.Answers<Booking, BookingFailed> for MoveBooking {}
 impl akimbo.Answers<Cancelled, BookingFailed> for CancelBooking {}
 impl akimbo.Answers<Found, BookingFailed> for FindRoom {}
 impl akimbo.Answers<Vec<str>, akimbo.Never> for ListRooms {}
-impl akimbo.Answers<Vec<u64>, akimbo.Never> for SearchBookings {}
+impl akimbo.Answers<Vec<BookingId>, akimbo.Never> for SearchBookings {}
 impl akimbo.Answers<Details, akimbo.Never> for DescribeRoom {}
 impl akimbo.Answers<Found, akimbo.Never> for SuggestRoom {}
 impl akimbo.Answers<Closed, akimbo.Never> for CloseRoom {}
@@ -93,13 +95,13 @@ fn details(q: DescribeRoom) -> Details {
     Details { name: q.room.clone(), note: .Some("quiet"), colour: q.colour.clone(), price: .PerHour { cents: 500 }, sale: .Some(.Free), seats, sizes: [.Some(2.5), .None], open: true }
 }
 fn all_rooms() -> Vec<str> { ["blue", "red"] }
-fn search(q: SearchBookings) -> Vec<u64> { match q { .ByRoom { .. } => [1], .ByPerson { .. } => [2, 3] } }
+fn search(q: SearchBookings) -> Vec<BookingId> { match q { .ByRoom { .. } => [BookingId { raw: 1 }], .ByPerson { .. } => [BookingId { raw: 2 }, BookingId { raw: 3 }] } }
 
 /// Every answer repeats what it was given, so a test can see what arrived.
 fn run(route: Route) -> akimbo.Reply {
     match route {
         .MoveBooking(c) => akimbo.answer(c, .Ok(Booking { id: c.id, slot: c.slot.clone() }))
-        .CancelBooking(c) => akimbo.answer(c, if c.id == 404 { .Err(BookingFailed.NoSuchBooking { id: c.id }) } else { .Ok(Cancelled { id: c.id, reason: c.reason.clone() }) })
+        .CancelBooking(c) => akimbo.answer(c, if c.id.raw == 404 { .Err(BookingFailed.NoSuchBooking { id: c.id }) } else { .Ok(Cancelled { id: c.id, reason: c.reason.clone() }) })
         .FindRoom(q) => akimbo.answer(q, .Ok(Found { room: q.room.clone(), people: q.people, tall: q.tall }))
         .ListRooms(q) => akimbo.always(q, all_rooms())
         .CloseRoom(c) => akimbo.always(c, Closed { room: c.asks.room.clone(), by: c.who.name.clone(), why: c.asks.why.clone() })

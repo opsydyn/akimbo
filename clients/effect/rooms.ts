@@ -1,9 +1,9 @@
 // The awkward cases: optional values, unions, maps and lists, and fields from every part of a request.
 import assert from "node:assert/strict"
-import { Effect } from "effect"
+import { Effect, Schema } from "effect"
 import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
 import { HttpApiClient } from "effect/http-api"
-import { Api } from "./rooms-api.ts"
+import { Api, BookingId } from "./rooms-api.ts"
 
 const check = Effect.gen(function* () {
   const { api } = yield* HttpApiClient.make(Api, { baseUrl: "http://127.0.0.1:8096" })
@@ -17,9 +17,19 @@ const check = Effect.gen(function* () {
   const found = { room: "blue", people: 4, tall: 2 }
   assert.deepEqual(yield* api.find_room({ params: { room: "blue" }, query: { people: 4 } }), found)
   assert.deepEqual(yield* api.search_bookings({ payload: { ByPerson: { person: "Ada" } } }), [2, 3])
-  assert.deepEqual(yield* api.move_booking({ params: { id: 7 }, payload: { slot: { from: 9, to: 10 } } }), { id: 7, slot: { from: 9, to: 10 } })
-  assert.deepEqual(yield* api.cancel_booking({ params: { id: 7 }, query: { reason: "ill" } }), { id: 7, reason: "ill" })
-  assert.deepEqual(yield* api.cancel_booking({ params: { id: 7 }, query: {} }), { id: 7, reason: null })
+  // A newtype in Blood is a brand here. On the wire it's still a bare number.
+  const seven = BookingId.make(7)
+  assert.deepEqual(yield* api.move_booking({ params: { id: seven }, payload: { slot: { from: 9, to: 10 } } }), { id: 7, slot: { from: 9, to: 10 } })
+  assert.deepEqual(yield* api.cancel_booking({ params: { id: seven }, query: { reason: "ill" } }), { id: 7, reason: "ill" })
+  assert.deepEqual(yield* api.cancel_booking({ params: { id: seven }, query: {} }), { id: 7, reason: null })
+
+  const gone = yield* api.cancel_booking({ params: { id: BookingId.make(404) }, query: {} }).pipe(Effect.catchTag("NoSuchBooking", (e) => Effect.succeed({ id: e.id })))
+  const lost: BookingId = gone.id
+  assert.equal(lost, 404)
+  // @ts-expect-error a bare number isn't a booking's id
+  api.cancel_booking({ params: { id: 7 }, query: {} })
+  // @ts-expect-error nor is another kind of id
+  api.cancel_booking({ params: { id: Schema.Number.pipe(Schema.brand("RoomId")).make(7) }, query: {} })
 
   // Who's asking. The client sends the token, and each refusal is a typed error.
   const closing = { params: { room: "blue" }, payload: { why: "a leak" } }

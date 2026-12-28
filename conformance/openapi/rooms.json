@@ -4,6 +4,11 @@
     "title": "rooms",
     "version": "0.1.0"
   },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
   "paths": {
     "/bookings/{id}/slot": {
       "put": {

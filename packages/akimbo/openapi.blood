@@ -162,6 +162,8 @@ pub fn openapi(t: Table) -> str {
     written([
         entry("openapi", quoted("3.2.0"))
         entry("info", written([entry("title", quoted(app.name)), entry("version", quoted(app.version))]))
+        // Wherever the document was read from. That's what leaving it out means too, but not every tool knows.
+        entry("servers", "[{\"url\":\"/\"}]")
         entry("paths", written(addresses.map({ each => entry(each.path, written(each.methods)) })))
         entry("components", written(components))
     ])

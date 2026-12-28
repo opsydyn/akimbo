@@ -58,7 +58,7 @@ Known gaps: a sign-in service's keys are only read when the app starts. Problem 
 ### 3. Describe it
 
 - [x] OpenAPI 3.2 export, checked against a live server (prototype: `akimbo.openapi(API)`)
-- [ ] Serve the document, and decide who may read it
+- [x] Serve the document to anyone, if the app asks for it with `API.documented()` (prototype)
 - [x] Effect client: problem details as tagged errors (prototype)
 - [ ] Effect client: newtypes as branded types
 - [ ] Plain `fetch` TypeScript client
@@ -79,7 +79,7 @@ Known gaps: a sign-in service's keys are only read when the app starts. Problem 
 
 ### 6. API explorer
 
-- [ ] Stopgap: serve Scalar itself from our OpenAPI document
+- [x] Stopgap: Scalar at `/docs`, from our OpenAPI document (prototype)
 - [ ] Our own explorer, built with Blood UI
 
 ## Design: errors (RFC 9457)
@@ -143,7 +143,13 @@ Still to do: a base address for problem types, because the RFC recommends absolu
 - **An operation's second address gets a numbered id,** such as `find_room_2`, because every id must differ.
 - **Checked for truth, not only for form.** `./check` makes requests from the document alone and compares each answer with what was promised.
 
-Not in it yet: where the server is, the licence, and how to get a token.
+Not in it yet: the licence, and how to get a token.
+
+**Showing it.** `API.documented()` puts the document at `/openapi.json` and Scalar at `/docs`. It's off unless the app asks, because it tells anyone who can reach the server about every operation, closed ones included.
+
+- Scalar's script comes from a public CDN, one exact version with its fingerprint, so a changed file won't run. The page needs the internet.
+- People paste tokens into that page, so the browser lets it talk to our server and nobody else. Scalar's chat, which would send the document away, is off.
+- Commands from the page work on `localhost`. On a real address, name it in `open_to` like any other site.
 
 ## Design: newtypes
 
@@ -214,4 +220,4 @@ Risk: `ui.web` draws into a canvas-style surface rather than normal page element
 
 - What if two operations use the same failure name with different fields? Generated clients would clash.
 - Where do problem type URIs live, and should each one be a real docs page in the explorer?
-- Does Scalar render QUERY operations from OpenAPI 3.2?
+- ~~Does Scalar render QUERY operations from OpenAPI 3.2?~~ Yes, and it can send them. Tested with 1.89.0

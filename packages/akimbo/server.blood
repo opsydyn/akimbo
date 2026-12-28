@@ -22,18 +22,30 @@ priv fn lay_out(table: Table, mut b: http.RouterBuilder) fails { http.RouteConfl
         id = id + 1
     }
     b.add(.Post, MCP_PATH, MCP_ID)?
+    for i in 0..table.pages().len() { b.add(.Get, table.pages()[i].path, FIRST_PAGE_ID + i.to_u32())? }
 }
 priv fn respond_to(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     let origin = req.header("origin")
     // Most calls come from no page at all, and then there's nothing to add.
     if origin is .None && table.sites().is_empty() { return hand_over(table, req) }
-    let response = match table.sites().visitor(origin) {
+    let visitor = if is_our_own_page(table, origin, req) { Visitor.NoPage } else { table.sites().visitor(origin) }
+    let response = match visitor {
         .NoPage => hand_over(table, req)
         .Stranger => turned_away(table, req) ?? hand_over(table, req)
         .Welcome(site) => welcomed(if is_preflight(req) { permission(req) } else { hand_over(table, req) }, site)
     }
     // A shared cache must not give one site's answer to another.
     if table.sites().is_empty() { response } else { response.with_added_header("Vary", "Origin") }
+}
+
+/// The page we show ourselves, when it's opened on the machine we run on, so trying things out works straight away.
+/// Only there: `localhost` always means this machine, but anyone can point a name of their own at us and call it the same site. Anywhere else, name the site in `open_to`.
+priv fn is_our_own_page(table: Table, origin: Option<str>, req: http.Request) -> bool {
+    if table.pages().is_empty() { return false }
+    let .Some(page) = origin else { return false }
+    let .Some(host) = req.header("host") else { return false }
+    let here = host == "localhost" || host == "127.0.0.1" || host.starts_with("localhost:") || host.starts_with("127.0.0.1:")
+    here && page == "http://${host}"
 }
 
 /// A page we don't know can't make us do anything. It may still ask, but its browser won't show it the answer.
@@ -60,9 +72,13 @@ priv fn hand_over(table: Table, req: http.Request) -> http.Response needs { Api,
     if http.unmatched_response(req) is .Some(_) { return unmatched(req) }
     let id = req.route_id()
     if id == MCP_ID { return mcp_response(table.contract(), req) }
+    if id >= FIRST_PAGE_ID { return show(table.pages()[(id - FIRST_PAGE_ID).to_u64()]) }
     if id == PEOPLE_PAGE_ID { return page(table.contract().app(), "") }
     if id == AGENTS_PAGE_ID { return page(table.contract().app(), MCP_PATH) }
     serve(table.bindings()[id.to_u64()], req)
+}
+priv fn show(page: Page) -> http.Response {
+    http.Response.text(200, page.text.clone()).with_content_type(page.media).with_header("Content-Security-Policy", page.policy).with_header("X-Content-Type-Options", "nosniff").with_header("Referrer-Policy", "no-referrer").with_header("Cache-Control", "no-cache")
 }
 /// Where to sign in, for whoever comes to one of our doors without knowing.
 priv fn page(app: App, door: str) -> http.Response needs { SignIn } {

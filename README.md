@@ -38,7 +38,13 @@ Agents then find out by themselves where to sign in. For anything else, such as 
 
 ## Describe it
 
-`akimbo.openapi(API)` prints an OpenAPI 3.2 document and `akimbo.effect_client(API)` a typed client, both from the table above. See `conformance/openapi` and `clients/effect`.
+```rust
+akimbo.Server(API.documented())
+```
+
+This puts an OpenAPI document at `/openapi.json`, and a page to read and try the API at `/docs`. Anyone who can reach your server can see them, so it's off until you ask.
+
+`akimbo.openapi(API)` prints an OpenAPI 3.2 document and `akimbo.effect_client(API)` a typed client, both from the table above, without serving anything. See `conformance/openapi` and `clients/effect`.
 
 ## Web pages
 

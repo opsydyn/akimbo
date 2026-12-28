@@ -410,6 +410,44 @@ test "without open_to, no page may use the API" {
     }
 }
 
+test "an API is only documented if its app says so" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        assert http.call(.Get, "/docs", "", "").status == 404 && http.call(.Get, "/openapi.json", "", "").status == 404
+    }
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API.documented()) } {
+        let document = http.call(.Get, "/openapi.json", "", "")
+        assert document.status == 200 && (document.header("content-type") ?? "") == "application/json"
+        assert std.text.from_utf8_lossy(document.body.as_bytes()) == akimbo.openapi(API)
+        let page = http.call(.Get, "/docs", "", "")
+        assert page.status == 200 && (page.header("content-type") ?? "").starts_with("text/html")
+        // Tokens get typed into this page, so it may only talk to us.
+        assert (page.header("content-security-policy") ?? "").contains("connect-src 'self';")
+        assert http.call(.Get, "/rooms", "", "").status == 200
+    }
+}
+
+test "documenting and opening up go together, in either order" {
+    let sites = akimbo.Sites.of([OURS])?
+    for table in [API.open_to(sites).documented(), API.documented().open_to(sites)] {
+        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } {
+            assert visit(OURS, .Delete, "/bookings/1", "") == "200 ${OURS} - - Origin" && visit(OURS, .Get, "/docs", "").starts_with("200 ")
+        }
+    }
+}
+
+test "our own page may try things out, but only on this machine" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API.documented()) } {
+        assert visit("http://localhost:8096", .Delete, "/bookings/1", "Host: localhost:8096\r\n").starts_with("200 ")
+        assert visit("http://127.0.0.1:8096", .Delete, "/bookings/1", "Host: 127.0.0.1:8096\r\n").starts_with("200 ")
+        // Another program on this machine, a name someone pointed at us, and names that only look right.
+        for (origin, host) in [("http://localhost:3000", "localhost:8096"), ("http://evil.com", "evil.com"), ("http://localhost.evil.com", "localhost.evil.com"), ("https://localhost:8096", "localhost:8096"), ("http://localhost:8096", "127.0.0.1:8096")] {
+            assert visit(origin, .Delete, "/bookings/1", "Host: ${host}\r\n").starts_with("403 ")
+        }
+    }
+    // With no page of our own, there's nobody to let in.
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } { assert visit("http://localhost:8096", .Delete, "/bookings/1", "Host: localhost:8096\r\n").starts_with("403 ") }
+}
+
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 /// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`.
 pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys } {
@@ -421,7 +459,7 @@ pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimb
     }
     // The page that `conformance/browser` may use us from.
     let sites = akimbo.Sites.of(["http://localhost:8101"])?
-    provide { std.sys.Host, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
+    provide { std.sys.Host, Rooms, Badges, akimbo.Guarded(API.open_to(sites).documented()) } {
         if std.sys.Env.var("PRINT_OPENAPI") is .Some(_) { return std.sys.Stdio.write_out(akimbo.openapi(API))? }
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }

@@ -178,6 +178,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **What an answer looks like is a union, `Shape`,** worked out at build time. The client and the checks `match` on it, not on JSON Schema text.
 - **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it.
 - **Web pages are shut out unless you name their site.** `API.open_to(sites)` gives the same table, open to those. A command from any other page gets a 403 before the app sees it, so nothing happens behind anyone's back. A read still runs, because it changes nothing, but the browser keeps the answer from the page. There's no "any site".
+- **Our own page is let in on `localhost` only.** A name anyone could point at us, such as `evil.com`, would look like "the same site" too. That trick can't be played with `localhost`.
 - **What a known site may do isn't configured.** The router knows which methods an address takes, and a trusted page may send any header. Being known isn't being signed in.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
@@ -261,7 +262,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
-11. A page in a real browser can use the API from a site it knows, and from no other
+11. A page in a real browser can use the API from a site it knows, and from no other. `/docs` works and contacts nobody else
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

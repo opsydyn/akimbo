@@ -70,3 +70,14 @@ test "names and comments are written out safely" {
     assert at(["paths", "/notes/{id}", "get", "summary"])?.as_str() == .Some("Read a note.")
     assert at(["paths", "/notes/{id}", "get", "description"])?.encode().contains("Notes are short.")
 }
+
+const TAKEN: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "notes", version: "2" }, [
+    Read.operation().get("/docs"),
+    Write.operation().put("/notes/{id}"),
+])
+layer Nothing: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("nothing here") } }
+
+test "an operation at /docs keeps it, and the server won't start with two" {
+    provide { std.sys.Stdio.Null, Nothing, akimbo.Server(TAKEN) } { assert (try http.compile_app()).is_ok() }
+    provide { std.sys.Stdio.Null, Nothing, akimbo.Server(TAKEN.documented()) } { assert (try http.compile_app()).is_err() }
+}

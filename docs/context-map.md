@@ -29,7 +29,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 | Tokens | `jwt.blood` | Contract | `jwt` `tls` |
 | HTTP | `serve.blood` | Bindings | `http` |
 | Agent | `agent.blood` `plain_call.blood` | Contract | `http` `mcp` `jsonrpc` |
-| Publishing | `effect.blood` `openapi.blood` | HTTP | `http` |
+| Publishing | `effect.blood` `openapi.blood` `reference.blood` | HTTP | `http` |
 | Server | `server.blood` | HTTP, Agent | `http` `mcp` `jsonrpc` |
 
 "May use" carries on down: HTTP may use Bindings, so it may use Contract too.

@@ -4,6 +4,11 @@
     "title": "orders",
     "version": "1.0.0"
   },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
   "paths": {
     "/orders/{id}": {
       "get": {

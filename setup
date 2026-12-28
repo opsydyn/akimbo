@@ -24,4 +24,12 @@ blood pkg fetch
 (cd conformance/openapi && npm ci --no-fund --no-audit)
 # The browser is a large download, and only comes once.
 (cd conformance/browser && npm ci --no-fund --no-audit && npx --no-install playwright install --only-shell chromium)
+# The script behind /docs, as npm has it. Its fingerprint in reference.blood has to match.
+SCALAR=$(sed -n 's/.*api-reference@\([0-9.]*\)\/.*/\1/p' packages/akimbo/reference.blood)
+if [ ! -s "build/scalar-$SCALAR.js" ]; then
+  mkdir -p build/scalar
+  npm pack --silent --pack-destination build/scalar "@scalar/api-reference@$SCALAR" >/dev/null
+  tar -xzOf "build/scalar/scalar-api-reference-$SCALAR.tgz" package/dist/browser/standalone.js > "build/scalar-$SCALAR.js"
+  rm -r build/scalar
+fi
 echo "Ready. Run ./check"

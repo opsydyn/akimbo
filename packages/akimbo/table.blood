@@ -153,10 +153,19 @@ impl<Q: Answers<Out, Bad> + Named + ChangesSomething + Purposeful + std.JsonSche
     fn delete(move op: Self, path: str) -> Binding { bind(x_describe(op), .Delete, path) }
 }
 
-/// The contract, where HTTP finds each part of it, and which web pages may use it. Having one means it was checked.
-pub struct Table { priv contract: Contract, priv bindings: Vec<Binding>, priv sites: Sites }
+/// Something fixed that the server shows to anyone, such as a description of the API.
+@derive(Eq, Show)
+pub struct Page { pub path: str, pub media: str, pub text: str, pub policy: str }
+/// Page ids start here, after everything else the router knows.
+pub const FIRST_PAGE_ID: u32 = 10_100
+
+/// The contract, where HTTP finds each part of it, which web pages may use it, and what else it shows. Having one means it was checked.
+pub struct Table { priv contract: Contract, priv bindings: Vec<Binding>, priv sites: Sites, priv pages: Vec<Page> }
 /// The same table, open to web pages from these sites. Without this, a page can't use it at all. They still have to sign in where anyone else would.
-pub fn Table.open_to(t: Table, sites: Sites) -> Table { Table { contract: t.contract.clone(), bindings: t.bindings.clone(), sites: sites.clone() } }
+pub fn Table.open_to(t: Table, sites: Sites) -> Table { Table { contract: t.contract.clone(), bindings: t.bindings.clone(), sites: sites.clone(), pages: t.pages.clone() } }
+/// The same table, showing these too. If an operation already lives at one of their paths, the server won't start.
+pub fn Table.showing(t: Table, pages: Vec<Page>) -> Table { Table { contract: t.contract.clone(), bindings: t.bindings.clone(), sites: t.sites.clone(), pages: pages.clone() } }
+pub fn Table.pages(t: Table) -> [Page] from { t } { t.pages }
 pub fn Table.sites(t: Table) -> view Sites from { t } { t.sites }
 pub fn Table.contract(t: Table) -> view Contract from { t } { t.contract }
 pub fn Table.bindings(t: Table) -> [Binding] from { t } { t.bindings }
@@ -177,7 +186,7 @@ pub fn table<Route: Routes>(app: App, move bindings: Vec<Binding>, move tools: V
     let made = draft<Route>(app, move bindings, move tools)
     assert mistakes(made) == []
     let Draft { contract, bindings: checked } = move made
-    Table { contract, bindings: checked, sites: Sites.none() }
+    Table { contract, bindings: checked, sites: Sites.none(), pages: [] }
 }
 
 /// Who can ask for what, one operation a line. Record it, and a review sees every change.

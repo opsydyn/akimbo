@@ -50,7 +50,7 @@ priv fn header_mismatch(req: http.Request, body: std.json.Value) -> Option<str> 
     .None
 }
 
-pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
+pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     if req.header("origin") is .Some(_) { return rpc_error(403, -32600, "browser origins are not allowed") }
     match MediaType.of(req.header("content-type")) {
         .Json => ()
@@ -62,7 +62,8 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
             let op = contract.tools()[at].operation()
             let body = req.body_bytes()
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
-            return match run_tool(op, plain.name, given) {
+            let asker = admitted(op, req) catch { Stopped { response } => return response }
+            return match run_tool(op, move asker, plain.name, given) {
                 .Ok(json) => answered(contract.app(), within(plain.id, body), json, op.answers_object())
                 .Err(problem) => refused(contract.app(), within(plain.id, body), problem)
             }
@@ -71,11 +72,28 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
     session_response(contract, req)
 }
 
+/// MCP wants a 401 here, not a tool that failed: it's how a client knows to sign its user in.
+priv struct Stopped { response: http.Response }
+priv fn admitted(op: Described, req: http.Request) -> Asker needs { SignIn, std.sys.Stdio } fails { Stopped } {
+    if op.access is .Anyone { return .Silent }
+    let asker = op.asker(req.bearer()) catch { SignInDown { why } => {
+        std.sys.Stdio.eprintln(op.complaint(why))
+        fail Stopped { response: rpc_error(500, -32603, "Internal Server Error") }
+    } }
+    if op.is_shut_to(asker) { fail Stopped { response: rpc_error(401, -32000, NOT_SIGNED_IN).with_header("WWW-Authenticate", asker.challenge()) } }
+    asker
+}
+
 priv const BROKEN: str = "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\"}"
 
 /// The operation's JSON, or the problem to tell the agent about.
-priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api, std.sys.Stdio } {
-    let reply = Api.call(Call { name, arguments }) catch { bad => return .Err(bad.explain().closed()) }
+priv fn run_tool(op: Described, move asker: Asker, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api, std.sys.Stdio } {
+    let reply = Api.call(Call { name, arguments, asker }) catch {
+        Invalid { errors } => return .Err(Invalid { errors }.explain().closed())
+        Refused.NotSignedIn => return .Err(Refused.NotSignedIn.explain().closed())
+        Refused.NotAllowed => return .Err(Refused.NotAllowed.explain().closed())
+        Refused.Unreadable(bad) => return .Err(bad.explain().closed())
+    }
     let why = match (move reply).outcome() {
         .Ok(json) => return .Ok(json)
         .Failed(json) => match op.explain(json) {
@@ -108,7 +126,7 @@ priv fn say_hello(mut session: mcp.Session, version: str) {
 }
 
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
-priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
+priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     let body = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return rpc_error(400, -32700, "invalid JSON") }
     let older = is_older(req, body)
     if !older {
@@ -122,7 +140,7 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
             match move event {
                 .CallTool(call) => {
                     let result = match contract.tool(call.name) {
-                        .Some(at) => match run_tool(contract.tools()[at].operation(), call.name, call.arguments_raw) {
+                        .Some(at) => match run_tool(contract.tools()[at].operation(), move (admitted(contract.tools()[at].operation(), req) catch { Stopped { response } => return response }), call.name, call.arguments_raw) {
                             .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.tools()[at].operation().answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
                             .Err(problem) => mcp.Tool.Result.error(problem)
                         }

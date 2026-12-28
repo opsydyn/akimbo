@@ -37,7 +37,7 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. Agents 
 
 - `examples/small`: the smallest app, in one file
 - `examples/accounts`: the full pattern, with the domain, storage and the app as three packages
-- `examples/orders`: an MCP example that changes something
+- `examples/orders`: an order only its own customer can cancel, over HTTP or MCP
 - `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`

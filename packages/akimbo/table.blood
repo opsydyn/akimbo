@@ -59,7 +59,7 @@ pub fn Binding.created(move b: Binding) -> Binding { b.success = Status { code: 
 @derive(Copy, Eq, Show)
 pub struct Status { priv code: u16 }
 pub fn Status.of(kind: Kind) -> Status {
-    match kind { .Invalid => Status { code: 400 }, .NotFound => Status { code: 404 }, .Conflict => Status { code: 409 } }
+    match kind { .Invalid => Status { code: 400 }, .NotFound => Status { code: 404 }, .Conflict => Status { code: 409 }, .Forbidden => Status { code: 403 }, .NotSignedIn => Status { code: 401 } }
 }
 pub fn Status.number(s: Status) -> u16 { s.code }
 
@@ -157,7 +157,9 @@ pub fn draft<Route: Routes>(app: App, move bindings: Vec<Binding>, move tools: V
     let queried: Vec<Path> = Vec.new()
     for b in bindings { if b.method is .Query { queried.push(b.path.clone()) } }
     for b in mut bindings { b.takes_query = queried.any({ each => each.same_address(b.path) }) }
-    Draft { contract: Contract.of<Route>(app, move tools), bindings }
+    let contract = Contract.of<Route>(app, move tools)
+    for b in mut bindings { b.op.access = contract.access(b.op.name) }
+    Draft { contract, bindings }
 }
 /// The first list is for people over HTTP, and the second for agents. An operation may be in either, or both.
 /// Meant for a `const`, where a mistake stops the build. To see which one, print `mistakes(draft(..))`.
@@ -166,6 +168,19 @@ pub fn table<Route: Routes>(app: App, move bindings: Vec<Binding>, move tools: V
     assert mistakes(made) == []
     let Draft { contract, bindings: checked } = move made
     Table { contract, bindings: checked }
+}
+
+/// Who can ask for what, one operation a line. Record it, and a review sees every change.
+pub fn access_list(t: Table) -> str {
+    let out = ""
+    for op in t.contract.operations() {
+        let ways: Vec<str> = Vec.new()
+        for b in t.bindings { if b.op.name == op.name { ways.push("${b.method.name()} ${b.path.text()}") } }
+        if t.contract.tools().any({ each => each.operation().name == op.name }) { ways.push("agents") }
+        let who = match op.access { .Anyone => "anyone", .Only(who) => who.clone() }
+        out.push("${op.name.text()}: ${who}, by ${std.text.join(ways, ", ")}\n")
+    }
+    out
 }
 
 // What the compiler can't see
@@ -186,6 +201,8 @@ pub enum Mistake {
     NothingToQuery { operation: OperationName }
     /// RFC 9457 already gives this name a meaning.
     ReservedProblemField { operation: OperationName, field: str }
+    /// Akimbo already tells callers about a problem by this name.
+    FailureNameTaken { operation: OperationName, case: str }
     /// `@std.Json(rename_all)` or `(tag)` on the failure hides this case from us, so callers would only see a 500.
     FailureRenamed { operation: OperationName, case: str }
     /// A problem's type must mean one thing. Give both the same title, kind and fields, or give one another name.
@@ -199,6 +216,7 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
     for op in t.contract.operations() {
         for each in op.known {
             let case = each.type_.name()
+            if is_ours(case) { out.push(.FailureNameTaken { operation: op.name.clone(), case: case.clone() }) }
             if !op.writes(each) { out.push(.FailureRenamed { operation: op.name.clone(), case: case.clone() }) }
             let means = "${each.problem.kind()} ${each.problem.title().text()} ${op.fields_of(each).encode()}"
             match meanings.get_view(case) {

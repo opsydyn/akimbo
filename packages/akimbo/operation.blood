@@ -33,6 +33,7 @@ pub struct Described {
     pub answer: Shape
     pub problems: std.json.Value
     pub known: Vec<KnownProblem>
+    pub access: Access = .Anyone
 }
 
 /// Query or command, as a value. The derives write it.
@@ -65,7 +66,17 @@ pub struct App { pub name: str, pub version: str }
 /// Everything an API promises, whoever is asking, and what it offers to agents. Addresses are not part of it.
 /// The operations come from their union, so they're complete before HTTP or MCP has a say.
 pub struct Contract { priv app: App, priv operations: Vec<Described>, priv tools: Vec<Tool> }
-pub fn Contract.of<Route: Routes>(app: App, move tools: Vec<Tool>) -> Contract { Contract { app: app.clone(), operations: Route.operations(), tools } }
+pub fn Contract.of<Route: Routes>(app: App, move tools: Vec<Tool>) -> Contract {
+    let c = Contract { app: app.clone(), operations: Route.operations(), tools: [] }
+    for each in mut tools { each.op.access = c.access(each.op.name) }
+    c.tools = tools
+    c
+}
+/// Who may ask for it, as the union says.
+pub fn Contract.access(c: Contract, name: OperationName) -> Access {
+    for op in c.operations { if op.name == name { return op.access.clone() } }
+    .Anyone
+}
 pub fn Contract.app(c: Contract) -> view App from { c } { c.app }
 pub fn Contract.operations(c: Contract) -> [Described] from { c } { c.operations }
 pub fn Contract.tools(c: Contract) -> [Tool] from { c } { c.tools }
@@ -74,7 +85,7 @@ pub fn Contract.has(c: Contract, name: OperationName) -> bool { c.operations.any
 // Asking and answering
 
 /// What a caller sent, before anyone has checked it. It borrows the request, so nothing is copied.
-pub struct Call { pub name: view str, pub arguments: [u8] }
+pub struct Call { pub name: view str, pub arguments: [u8], pub asker: Asker = .Silent }
 
 /// What a request says its body is. We believe it, and never guess from the body: guessing is how one kind of text gets passed off as another.
 @derive(Copy, Eq, Show)
@@ -123,7 +134,7 @@ pub fn Described.complaint(op: Described, why: str) -> str { "${op.name.raw} is 
 
 /// The only thing an app implements.
 pub service Api {
-    fn call(call: Call) -> Reply fails { Invalid }
+    fn call(call: Call) -> Reply fails { Refused, Invalid }
 }
 
 /// The compiler checks that this is the answer, and the failure, the operation declared.

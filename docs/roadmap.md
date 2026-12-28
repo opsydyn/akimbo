@@ -29,7 +29,7 @@ Working in the prototype:
 
 Runs on Blood v0.0.25, as a normal project outside Blood's source tree.
 
-Known gaps: no auth, and no CORS. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
+Known gaps: no CORS, and agents can't yet discover where to sign in. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
 
 ## Milestones
 
@@ -45,7 +45,9 @@ Known gaps: no auth, and no CORS. Problem types aren't absolute URIs yet, and me
 
 ### 2. Safe to expose
 
-- [ ] `Authorized` capability, shared by HTTP and MCP: an operation that needs it can't run until the access check has passed (pattern tested in v0.0.23)
+- [x] Access, shared by HTTP and MCP: `By<Customer, CancelOrder>` can't exist until the caller is known (prototype)
+- [ ] What MCP asks of a server that needs sign-in: protected resource metadata (RFC 9728), and `insufficient_scope` with the scopes to ask for
+- [ ] JWTs checked with Blood's `jwt` package, as a ready-made `SignIn`
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
 - [ ] CORS, including preflight for QUERY
 - [x] `Content-Type` checks on every body, for people and agents (prototype)
@@ -60,7 +62,7 @@ Known gaps: no auth, and no CORS. Problem types aren't absolute URIs yet, and me
 ### 4. Easy to trust
 
 - [ ] Record and replay: turn a request into a test that needs no database (pattern tested in v0.0.23)
-- [ ] Probe: try an operation as different actors without starting a server
+- [ ] Probe: try an operation as different callers without starting a server
 - [ ] Contract comparison: show which changes would break existing clients, and run it in CI
 
 ### 5. Fast
@@ -124,7 +126,7 @@ let (name, email) = akimbo.both(
 - `say_email` is a `match` from the domain's reason to the caller's words, so a new reason won't compile until it has some.
 - For three or more fields, nest it: `both(both(a, b), c)`.
 
-Still to do: a base address for problem types, because the RFC recommends absolute URIs. JSON of the wrong type, such as a number for a name, still stops at the first mistake and has no pointer, because Blood's decoder stops there. Refuse an app failure called `Invalid`, which would clash with ours.
+Still to do: a base address for problem types, because the RFC recommends absolute URIs. JSON of the wrong type, such as a number for a name, still stops at the first mistake and has no pointer, because Blood's decoder stops there.
 
 ## Design: newtypes
 

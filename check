@@ -31,6 +31,12 @@ PRINT_CLIENT=1 build/rooms > build/rooms-api.ts
 same clients/effect/rooms-api.ts build/rooms-api.ts
 (cd clients/effect && npx --no-install tsc -p .)
 
+step "Access: who can ask for what"
+for app in accounts orders rooms; do
+  PRINT_ACCESS=1 "build/$app" > "build/$app.access"
+  same "conformance/access/$app.txt" "build/$app.access"
+done
+
 if (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; then echo "Port 8096 is in use." >&2; exit 1; fi
 # A fresh file holding only Ada, so the recorded answers stay the same.
 cp conformance/accounts.jsonl build/accounts.jsonl

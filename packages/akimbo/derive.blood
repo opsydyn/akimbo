@@ -134,11 +134,11 @@ pub fn derive_cases(s: std.meta.Schema) -> std.meta.DerivePlan {
     } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
 }
 
-/// The union of everything an app can be asked.
-@deriver(akimbo.derive_routes, uses: [akimbo.Answers, akimbo.x_describe, akimbo.x_argument, akimbo.x_unknown])
+/// The union of everything an app can be asked, and by whom: `CancelOrder(akimbo.By<Customer, CancelOrder>)`.
+@deriver(akimbo.derive_routes, uses: [akimbo.Answers, akimbo.x_describe, akimbo.x_argument, akimbo.x_unknown, akimbo.x_by, akimbo.x_only])
 pub trait Routes {
     fn operations() -> Vec<Described>
-    fn parse(call: Call) -> Self fails { Invalid }
+    fn parse(call: Call) -> Self fails { Refused }
 }
 
 @budget(max_steps: 4000000)
@@ -148,6 +148,8 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
         let answers = std.meta.declared_use(s, "akimbo.Answers")?
         let argument = std.meta.declared_use(s, "akimbo.x_argument")?
         let unknown = std.meta.declared_use(s, "akimbo.x_unknown")?
+        let by = std.meta.declared_use(s, "akimbo.x_by")?
+        let only = std.meta.declared_use(s, "akimbo.x_only")?
         let b = std.meta.builder(s)
         let target = s.target
         let target_ty = std.meta.named_ty(mut b, target)
@@ -160,20 +162,34 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
                 fail std.meta.Refused { field: case.clone(), reason: "each case holds one operation, like `FindAccount(FindAccount)`" }
             }
             let payload = v.fields[0].ty
-            let held = match std.meta.ty_node(s, payload) { .Named { def, .. } => std.meta.def_info(s, def).name, _ => "" }
+            // `By<Customer, CancelOrder>` holds the operation second.
+            let parts: Vec<std.meta.Ty> = match std.meta.ty_node(s, payload) { .Named { args, .. } => args.clone(), _ => [] }
+            let guarded = parts.len() == 2 && name_of(s, payload) == "By"
+            let held = if guarded { name_of(s, parts[1]) } else { name_of(s, payload) }
             if held != case {
                 fail std.meta.Refused { field: case.clone(), reason: "this case is called `${case}` but holds `${held}`: give them the same name" }
             }
             let text = std.text.camel_case(case, '_')
             let pat = std.meta.str_pat(mut b, text)
-            arms.push(std.meta.arm(mut b, pat, quote { $target.$case($argument::<$payload>($call)?) }))
-            operations.push(quote { $describe($answers.operation::<$payload>()) })
+            if guarded {
+                let (who, asks) = (parts[0], parts[1])
+                let called = name_of(s, who)
+                arms.push(std.meta.arm(mut b, pat, quote { $target.$case($by::<$who, $asks>($call)?) }))
+                operations.push(quote { $only($describe($answers.operation::<$payload>()), $called) })
+            } else {
+                arms.push(std.meta.arm(mut b, pat, quote { $target.$case($argument::<$payload>($call)?) }))
+                operations.push(quote { $describe($answers.operation::<$payload>()) })
+            }
         }
         std.meta.emit(b, [
             std.meta.ImplFn { name: "operations", overflow: std.meta.OverflowMode.Default, body: quote { [..$operations] } },
             std.meta.ImplFn { name: "parse", overflow: std.meta.OverflowMode.Default, body: quote { match $call.name { ..$arms, _ => $unknown::<$target_ty>($call)? } } },
         ])
     } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
+
+priv fn name_of(s: std.meta.Schema, ty: std.meta.Ty) -> str {
+    match std.meta.ty_node(s, ty) { .Named { def, .. } => std.meta.def_info(s, def).name, _ => "" }
 }
 
 // Called only by the code above. A derive can't reach a `priv` name, hence the `x_`.
@@ -183,7 +199,7 @@ pub fn x_command() -> Purpose { .Command }
 pub fn x_name(raw: str) -> OperationName { OperationName { raw: raw.clone() } }
 pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#/${name}" } } }
 pub fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }
-pub fn x_argument<Q: std.Json>(call: Call) -> Q fails { Invalid } {
-    std.json.decode_bytes<Q>(call.arguments) catch { bad => fail unreadable(bad.format()) }
+pub fn x_argument<Q: std.Json>(call: Call) -> Q fails { Refused } {
+    std.json.decode_bytes<Q>(call.arguments) catch { bad => fail Refused.Unreadable(unreadable(bad.format())) }
 }
-pub fn x_unknown<Route>(call: Call) -> Route fails { Invalid } { fail unreadable("there is no operation called ${call.name}") }
+pub fn x_unknown<Route>(call: Call) -> Route fails { Refused } { fail Refused.Unreadable(unreadable("there is no operation called ${call.name}")) }

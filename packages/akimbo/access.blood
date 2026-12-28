@@ -1,0 +1,71 @@
+/// Who is asking, and what they may ask for.
+namespace akimbo
+
+// Finding out who it is
+
+/// What a caller showed us, such as a session id or a JWT. It's a secret, so it can't be printed.
+pub struct Token { priv raw: str }
+pub fn Token.lent(t: Token) -> view str from { t } { t.raw }
+
+/// What a good token says about its holder. What that lets them do is for a `Caller` to decide.
+@derive(Eq, Show)
+pub struct Claims { pub subject: str, pub scopes: Vec<str> }
+
+/// We couldn't find out. `why` goes to our own log, and the caller hears that it's our fault, not theirs.
+pub struct SignInDown { pub why: str }
+
+/// The app's way of checking a token. `None` means it's no good: made up, expired, or meant for someone else.
+pub service SignIn { fn claims(token: Token) -> Option<Claims> fails { SignInDown } }
+/// Knows nobody.
+pub layer Nobody: SignIn { fn claims(token: Token) -> Option<Claims> { .None } }
+
+// Saying who may ask
+
+/// A type of caller the app knows, such as `Customer`. `None` means these claims don't make one.
+pub trait Caller { fn from_claims(claims: Claims) -> Option<Self> }
+
+/// "This operation, asked by one of these." Only Akimbo can make one, after checking.
+pub struct By<Who, Q> { pub who: Who, pub asks: Q, priv checked: Checked }
+priv struct Checked {}
+
+/// Who may ask for an operation. It comes from the union, so it can't be said differently elsewhere.
+@derive(Eq, Show)
+pub enum Access { Anyone, Only(str) }
+
+/// Who asked, as far as anyone needed to look.
+@derive(Eq, Show)
+pub enum Asker { Silent, BadToken, Known(Claims) }
+
+/// Why a call went no further than the door.
+@derive(Eq, Show)
+pub enum Refused { NotSignedIn, NotAllowed, Unreadable(Invalid) }
+
+/// Looks a token up only when the operation has to know who's asking.
+pub fn Described.asker(op: Described, shown: Option<str>) -> Asker needs { SignIn } fails { SignInDown } {
+    if op.access is .Anyone { return .Silent }
+    let .Some(raw) = shown else { return .Silent }
+    match SignIn.claims(Token { raw: raw.clone() })? { .Some(claims) => .Known(claims), .None => .BadToken }
+}
+/// Whether to stop here. Asked first, so a stranger learns nothing about the rest of the request.
+pub fn Described.is_shut_to(op: Described, asker: Asker) -> bool { op.access is .Only(_) && !(asker is .Known(_)) }
+
+/// The `WWW-Authenticate` header, in the words of RFC 6750.
+pub fn Asker.challenge(a: Asker) -> str {
+    match a { .Silent | .Known(_) => "Bearer", .BadToken => "Bearer error=\"invalid_token\"" }
+}
+
+// To everyone but its caller, an operation in `By` is the same operation
+
+impl<Who, Q: Named> Named for By<Who, Q> { fn operation_name() -> OperationName { Named.operation_name<Q>() } }
+impl<Who, Q: Purposeful> Purposeful for By<Who, Q> { fn purpose() -> Purpose { Purposeful.purpose<Q>() } }
+impl<Who, Q: std.JsonSchema> std.JsonSchema for By<Who, Q> { fn json_schema() -> std.json.Value { std.JsonSchema.json_schema<Q>() } }
+impl<Who, Q: Answers<Out, Bad>, Out, Bad> Answers<Out, Bad> for By<Who, Q> {}
+
+// Called only by the derive for the union
+
+pub fn x_by<Who: Caller, Q: std.Json>(call: Call) -> By<Who, Q> fails { Refused } {
+    let .Known(claims) = call.asker else { fail Refused.NotSignedIn }
+    let .Some(who) = Caller.from_claims<Who>(claims) else { fail Refused.NotAllowed }
+    By<Who, Q> { who, asks: x_argument<Q>(call)?, checked: Checked {} }
+}
+pub fn x_only(move op: Described, who: str) -> Described { op.access = .Only(who.clone()); op }

@@ -1,0 +1,20 @@
+/// Who may cancel an order, over HTTP as a client would ask.
+namespace orders
+
+priv fn cancel_as(token: str, id: u64) -> str needs { std.sys.Stdio } {
+    let head = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
+    provide { TwoOrders, TwoSessions, Orders, akimbo.Guarded(API) } {
+        let r = http.call(.Post, "/orders/${id}/cancel", head, "")
+        "${r.status} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
+    }
+}
+
+test "only its own customer can cancel an order" {
+    provide { std.sys.Stdio.Null } {
+        assert cancel_as("ada", 1).starts_with("200 ")
+        assert cancel_as("ada", 2).starts_with("409 ")
+        assert cancel_as("bob", 1).starts_with("403 ") && cancel_as("bob", 1).contains("/problems/not-yours")
+        assert cancel_as("", 1).starts_with("401 ")
+        assert cancel_as("eve", 1).starts_with("401 ")
+    }
+}

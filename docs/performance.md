@@ -117,6 +117,10 @@ An MCP call also makes one allocation fewer.
 
 On 28 December 2026, bodies had to say they are JSON, and plain MCP calls began to name the app. In memory, old and new in turns, five rounds, medians: `GET` 326 to 340 ns, not found 346 to 361 ns, MCP call 969 to 1,035 ns. Allocations didn't change. A `GET` has no body to check, so its cost is probably how the code is now laid out. It's about 0.4% of a whole request.
 
+## The price of knowing who may ask
+
+On 28 December 2026, every call began to carry who asked for it. For operations open to anyone, in memory, old and new in turns, four rounds on a noisy machine, fastest times: `GET` 341 to 348 ns, not found 363 to 368 ns, MCP call 1,037 to 1,092 ns. Allocations didn't change. A token is only looked up when an operation needs a known caller, and that costs whatever the app's `SignIn` costs.
+
 ## Next, by what it buys
 
 1. **All cores.** `http.serve` runs on one. Blood has the parts (`listen_reuseport_on`, `serve_on` with our own listener, `serve_sharded_until`), but the last takes a `Handler`, not an `App`. Untested.

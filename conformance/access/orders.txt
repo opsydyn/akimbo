@@ -1,0 +1,2 @@
+find_order: anyone, by GET /orders/{id}, agents
+cancel_order: Customer, by POST /orders/{id}/cancel, agents

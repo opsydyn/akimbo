@@ -12,6 +12,26 @@ const InvalidProblem = Schema.Struct({ type: Schema.Literal("/problems/invalid")
   Schema.annotate({ httpApiStatus: 400 })
 )
 
+export class NotSignedIn extends Schema.TaggedError<NotSignedIn>()("NotSignedIn", {  }) {}
+const NotSignedInProblem = Schema.Struct({ type: Schema.Literal("/problems/not-signed-in"), title: Schema.String, status: Schema.Literal(401) }).pipe(
+  Schema.decodeTo(NotSignedIn, SchemaTransformation.transform({
+    decode: ({ type: _type, title: _title, status: _status, ...fields }) => ({ _tag: "NotSignedIn" as const, ...fields }),
+    encode: ({ _tag, ...fields }) => ({ type: "/problems/not-signed-in" as const, title: "Sign in first", status: 401 as const, ...fields })
+  })),
+  HttpApiSchema.asJson({ contentType: "application/problem+json" }),
+  Schema.annotate({ httpApiStatus: 401 })
+)
+
+export class NotAllowed extends Schema.TaggedError<NotAllowed>()("NotAllowed", {  }) {}
+const NotAllowedProblem = Schema.Struct({ type: Schema.Literal("/problems/not-allowed"), title: Schema.String, status: Schema.Literal(403) }).pipe(
+  Schema.decodeTo(NotAllowed, SchemaTransformation.transform({
+    decode: ({ type: _type, title: _title, status: _status, ...fields }) => ({ _tag: "NotAllowed" as const, ...fields }),
+    encode: ({ _tag, ...fields }) => ({ type: "/problems/not-allowed" as const, title: "You may not do this", status: 403 as const, ...fields })
+  })),
+  HttpApiSchema.asJson({ contentType: "application/problem+json" }),
+  Schema.annotate({ httpApiStatus: 403 })
+)
+
 export class NoSuchBooking extends Schema.TaggedError<NoSuchBooking>()("NoSuchBooking", { id: Schema.Number }) {}
 const NoSuchBookingProblem = Schema.Struct({ type: Schema.Literal("/problems/no-such-booking"), title: Schema.String, status: Schema.Literal(404), id: Schema.Number }).pipe(
   Schema.decodeTo(NoSuchBooking, SchemaTransformation.transform({
@@ -52,6 +72,13 @@ export const Api = HttpApi.make("Api").add(
       query: { colour: Schema.optional(Schema.Literals(["Red", "Blue"])) },
       success: Schema.Struct({ name: Schema.String, note: Schema.optional(Schema.NullOr(Schema.String)), colour: Schema.optional(Schema.NullOr(Schema.Literals(["Red", "Blue"]))), price: Schema.Union([Schema.Literals(["Free"]), Schema.Struct({ PerHour: Schema.Struct({ cents: Schema.Number }) })]), sale: Schema.optional(Schema.NullOr(Schema.Union([Schema.Literals(["Free"]), Schema.Struct({ PerHour: Schema.Struct({ cents: Schema.Number }) })]))), seats: Schema.Record(Schema.String, Schema.Number), sizes: Schema.Array(Schema.NullOr(Schema.Number)), open: Schema.Boolean }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem]
+    }),
+    /** Close a room for repairs. Staff only. */
+    HttpApiEndpoint.post("close_room", "/rooms/:room/close", {
+      params: { room: Schema.String },
+      payload: Schema.Struct({ why: Schema.String }),
+      success: Schema.Struct({ room: Schema.String, by: Schema.String, why: Schema.String }).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      error: [InvalidProblem, NotSignedInProblem, NotAllowedProblem]
     }),
     /** List every room. */
     HttpApiEndpoint.get("list_rooms", "/rooms", {

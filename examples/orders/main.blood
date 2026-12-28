@@ -12,13 +12,19 @@ enum Status { Packing, Shipped, Cancelled }
 @derive(Copy, akimbo.Value, Eq, Show)
 struct Order { id: OrderId, status: Status }
 
-// What an agent can ask for
+/// Whoever placed an order.
+@derive(Copy, Eq, Show)
+struct Customer { id: u64 }
+
+struct Placed { order: Order, by: Customer }
+
+// What people and agents can ask for
 
 /// Look up an order and its status.
 @derive(akimbo.Query)
 struct FindOrder { id: OrderId }
 
-/// Cancel an order that hasn't shipped yet.
+/// Cancel an order of yours that hasn't shipped yet.
 @derive(akimbo.Command)
 struct CancelOrder { id: OrderId }
 
@@ -26,29 +32,28 @@ struct CancelOrder { id: OrderId }
 enum FindOrderFailed { NoSuchOrder { id: OrderId } }
 
 @derive(akimbo.Problems)
-enum CancelOrderFailed { NoSuchOrder { id: OrderId }, AlreadyShipped { id: OrderId } }
+enum CancelOrderFailed { NoSuchOrder { id: OrderId }, NotYours { id: OrderId }, AlreadyShipped { id: OrderId } }
 
 impl akimbo.Answers<Order, FindOrderFailed> for FindOrder {}
 impl akimbo.Answers<Order, CancelOrderFailed> for CancelOrder {}
 
 // The workflows
 
-service LoadOrder { fn by_id(id: OrderId) -> Option<Order> }
+service LoadOrder { fn by_id(id: OrderId) -> Option<Placed> }
 
 fn find(q: FindOrder) -> Order needs { LoadOrder } fails { FindOrderFailed } {
     match LoadOrder.by_id(q.id) {
-        .Some(order) => order
+        .Some(placed) => placed.order
         .None => fail FindOrderFailed.NoSuchOrder { id: q.id }
     }
 }
 
-fn cancel(c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFailed } {
-    match LoadOrder.by_id(c.id) {
-        .None => fail CancelOrderFailed.NoSuchOrder { id: c.id }
-        .Some(order) => match order.status {
-            .Shipped => fail CancelOrderFailed.AlreadyShipped { id: c.id }
-            .Packing | .Cancelled => Order { status: .Cancelled, ..order }
-        }
+fn cancel(who: Customer, c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFailed } {
+    let .Some(placed) = LoadOrder.by_id(c.id) else { fail CancelOrderFailed.NoSuchOrder { id: c.id } }
+    if placed.by != who { fail CancelOrderFailed.NotYours { id: c.id } }
+    match placed.order.status {
+        .Shipped => fail CancelOrderFailed.AlreadyShipped { id: c.id }
+        .Packing | .Cancelled => Order { status: .Cancelled, ..placed.order }
     }
 }
 
@@ -63,18 +68,30 @@ impl akimbo.Failure for CancelOrderFailed.Case {
     fn problem(case: Self) -> akimbo.Problem {
         match case {
             .NoSuchOrder => .NotFound("No such order")
+            .NotYours => .Forbidden("That order isn't yours")
             .AlreadyShipped => .Conflict("The order has already shipped")
         }
     }
 }
 
+impl akimbo.Caller for Customer {
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> {
+        let id: Option<u64> = try std.num.parse_u64(claims.subject)
+        .Some(Customer { id: id? })
+    }
+}
+
+/// Anyone may look an order up. Only a customer may cancel one.
 @derive(akimbo.Routes)
-enum Route { FindOrder(FindOrder), CancelOrder(CancelOrder) }
+enum Route {
+    FindOrder(FindOrder)
+    CancelOrder(akimbo.By<Customer, CancelOrder>)
+}
 
 fn run(route: Route) -> akimbo.Reply needs { LoadOrder } {
     match route {
         .FindOrder(q) => akimbo.answer(q, try find(q))
-        .CancelOrder(c) => akimbo.answer(c, try cancel(c))
+        .CancelOrder(c) => akimbo.answer(c, try cancel(c.who, c.asks))
     }
 }
 
@@ -84,23 +101,35 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "orders", versi
 ], [FindOrder.operation().tool(), CancelOrder.operation().tool()])
 
 layer Orders: akimbo.Api needs { LoadOrder } {
-    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) }
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } { run(Route.parse(call)?) }
 }
 
-// Stand-in for a real database
+// Stand-ins for a real database, and for real sessions
 
 layer TwoOrders: LoadOrder {
-    fn by_id(id: OrderId) -> Option<Order> {
+    fn by_id(id: OrderId) -> Option<Placed> {
         match id.raw {
-            1 => .Some(Order { id, status: .Packing })
-            2 => .Some(Order { id, status: .Shipped })
+            1 => .Some(Placed { order: Order { id, status: .Packing }, by: Customer { id: 7 } })
+            2 => .Some(Placed { order: Order { id, status: .Shipped }, by: Customer { id: 7 } })
+            _ => .None
+        }
+    }
+}
+
+/// A real one looks the token up, or checks its signature, its end date and whom it was made for.
+layer TwoSessions: akimbo.SignIn {
+    fn claims(token: akimbo.Token) -> Option<akimbo.Claims> {
+        match token.lent() {
+            "ada" => .Some(akimbo.Claims { subject: "7", scopes: [] })
+            "bob" => .Some(akimbo.Claims { subject: "8", scopes: [] })
             _ => .None
         }
     }
 }
 
 pub fn main() fails { std.sys.IoError, http.RouteConflict } {
-    provide { std.sys.Host, TwoOrders, Orders, akimbo.Server(API) } {
+    provide { std.sys.Host, TwoOrders, TwoSessions, Orders, akimbo.Guarded(API) } {
+        if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         http.serve(8096)?
     }
 }

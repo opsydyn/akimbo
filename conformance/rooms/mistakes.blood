@@ -98,3 +98,18 @@ test "a QUERY has something to send" {
     let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().query("/a/{id}")]))
     assert found.len() == 1 && found[0] is .NothingToQuery { .. }
 }
+
+/// Fails by a name Akimbo uses itself.
+@derive(akimbo.Command)
+struct Enter { id: u64 }
+@derive(akimbo.Problems)
+enum EnterFailed { NotAllowed }
+impl akimbo.Failure for EnterFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .NotAllowed => .Forbidden("No entry") } } }
+impl akimbo.Answers<Done, EnterFailed> for Enter {}
+@derive(akimbo.Routes)
+enum Entering { Enter(Enter) }
+
+test "Akimbo's own problems keep their names" {
+    let found = akimbo.mistakes(akimbo.draft<Entering>(ME, [Enter.operation().post("/enter")]))
+    assert found.len() == 1 && found[0] is .FailureNameTaken { case, .. } && case == "NotAllowed"
+}

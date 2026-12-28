@@ -1,0 +1,8 @@
+move_booking: anyone, by PUT /bookings/{id}/slot
+cancel_booking: anyone, by DELETE /bookings/{id}
+find_room: anyone, by GET /rooms/{room}, QUERY /rooms/{room}
+list_rooms: anyone, by GET /rooms, agents
+search_bookings: anyone, by QUERY /bookings/search, agents
+describe_room: anyone, by GET /rooms/{room}/details
+suggest_room: anyone, by agents
+close_room: Staff, by POST /rooms/{room}/close, agents

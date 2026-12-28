@@ -5,7 +5,7 @@ namespace akimbo
 
 /// What a failure means to a caller, with a short title. HTTP picks the status from the case.
 @derive(Eq, Show)
-pub enum Problem { Invalid(str), NotFound(str), Conflict(str) }
+pub enum Problem { Invalid(str), NotFound(str), Conflict(str), Forbidden(str) }
 
 /// Written as a `match`, so no failure can be left unexplained.
 pub trait Failure { fn problem(case: Self) -> Problem }
@@ -21,14 +21,14 @@ pub fn ProblemType.name(t: ProblemType) -> str { t.case.clone() }
 pub struct Title { priv raw: str }
 pub fn Title.text(t: Title) -> str { t.raw.clone() }
 pub fn Problem.title(p: Problem) -> Title {
-    match p { .Invalid(raw) | .NotFound(raw) | .Conflict(raw) => Title { raw: raw.clone() } }
+    match p { .Invalid(raw) | .NotFound(raw) | .Conflict(raw) | .Forbidden(raw) => Title { raw: raw.clone() } }
 }
 
 /// What HTTP turns into a status.
 @derive(Copy, Eq, Show)
-pub enum Kind { Invalid, NotFound, Conflict }
+pub enum Kind { Invalid, NotFound, Conflict, Forbidden, NotSignedIn }
 pub fn Problem.kind(p: Problem) -> Kind {
-    match p { .Invalid(_) => .Invalid, .NotFound(_) => .NotFound, .Conflict(_) => .Conflict }
+    match p { .Invalid(_) => .Invalid, .NotFound(_) => .NotFound, .Conflict(_) => .Conflict, .Forbidden(_) => .Forbidden }
 }
 
 /// A failure's problem, with everything written that doesn't depend on the request.
@@ -122,6 +122,23 @@ pub fn Invalid.explain(bad: Invalid) -> Explained {
     }
     out.push_byte(']')
     Explained { kind: .Invalid, open: out.into_str_lossy() }
+}
+
+/// The problems Akimbo tells callers about itself. No failure of an app may take one of these names.
+pub const NOT_SIGNED_IN: str = "Sign in first"
+pub const NOT_ALLOWED: str = "You may not do this"
+pub fn is_ours(case: str) -> bool { case == "Invalid" || case == "NotSignedIn" || case == "NotAllowed" }
+
+pub fn Refused.explain(r: Refused) -> Explained {
+    match r {
+        .Unreadable(bad) => bad.explain()
+        .NotSignedIn => ours("NotSignedIn", NOT_SIGNED_IN, .NotSignedIn)
+        .NotAllowed => ours("NotAllowed", NOT_ALLOWED, .Forbidden)
+    }
+}
+priv fn ours(case: str, title: str, kind: Kind) -> Explained {
+    let type_ = ProblemType { case: case.clone() }
+    Explained { kind, open: "{\"type\":${std.json.encode(type_.text())},\"title\":${std.json.encode(title)}" }
 }
 
 /// Puts the failure's own fields after the part written at compile time. `None` is a bug, not a failure.

@@ -75,7 +75,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "small", versio
 ], [FindAccount.operation().tool()])
 
 layer Accounts: akimbo.Api needs { LoadAccount, CheckEmail } {
-    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) }
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } { run(Route.parse(call)?) }
 }
 
 // 6. Stand-ins for a real database

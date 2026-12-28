@@ -48,7 +48,7 @@ Packages follow bounded contexts, not technical layers, and names come from the 
 - [`language.md`](language.md) holds the words: one for each idea, and the ones we've retired.
 - [`context-map.md`](context-map.md) holds the contexts, the layers inside the framework's single package, and who may use whom.
 
-`./check` reads both and fails if the code disagrees, so they're the place to make a change, not just to write one down. Add Access and Explorer when work on them starts.
+`./check` reads both and fails if the code disagrees, so they're the place to make a change, not just to write one down. Add Explorer when work on it starts.
 
 ## Layout
 
@@ -66,7 +66,7 @@ akimbo/
     akimbo/              the framework
   examples/
     small/               the smallest app, in one file
-    orders/              an MCP example that changes something
+    orders/              who may ask: only its own customer can cancel an order
     accounts/            the full pattern, as three packages
       domain/            checked values, rules, one file per workflow
       storage/           capabilities backed by a file
@@ -76,6 +76,7 @@ akimbo/
   conformance/
     http/                recorded HTTP requests and answers
     mcp/                 recorded MCP requests, and the official client
+    access/              who can ask for what, one line an operation
     rooms/               an app of awkward cases, called by the Effect client
 ```
 
@@ -103,16 +104,18 @@ Added when needed: `packages/access`, `clients/fetch`, `explorer`.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
 - **Capabilities, not repositories:** each workflow asks for the few things it uses, as small services. There is no general `Users` service with find, add, update and delete.
 - **Decisions are pure:** `register(everyone, form)` takes what has happened so far and gives an event or a refusal. Storage runs it and saves the event as one step, under its lock.
-- **Access can't be skipped or faked.** Tested in v0.0.23. `access.check` is the only way to get an `Actor`, and only an `Actor` unlocks `Authorized`:
+- **Access can't be skipped or faked.** A workflow that needs a `Customer` says so in its signature, and the only way to get one is a `By`, which only Akimbo can make:
 
 ```rust
-fn close_account(id: AccountId) -> Closed needs { access.Authorized } { ... }
+fn cancel(who: Customer, c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFailed } { ... }
 
-let who = access.check(token)?
-provide { access.Granted(who) } { close_account(id) }
+@derive(akimbo.Routes)
+enum Route { FindOrder(FindOrder), CancelOrder(akimbo.By<Customer, CancelOrder>) }
+
+.CancelOrder(c) => akimbo.answer(c, try cancel(c.who, c.asks))
 ```
 
-  Calling `close_account` without the check, forging an `Actor` and writing a fake layer are all compile errors. The last one only holds if the service's function is `priv`. The idea of an `Authorized` capability comes from [Rain](https://github.com/abradburne/rain).
+  Tested in v0.0.25: calling `cancel` without a customer, making a `By` or a `Token` by hand, and naming a type that isn't a `Caller` are all compile errors.
 - **Workflows can be recorded and replayed.** Tested in v0.0.23: one layer wraps the real capability and writes down each answer, another replays them with no database, and the workflow doesn't change.
 
 Where Blood differs from F#: `needs` replaces passing dependencies as function parameters, method chaining or `let` steps replace `|>`, and ownership means some explicit `.clone()` calls.
@@ -171,7 +174,11 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **An app says who it is.** `akimbo.App { name, version }` comes first in the table, and agents are told both.
 - **A `Reply` is sealed.** Only `answer`, `always` and `broken` can make one, so a workflow can't send JSON its contract doesn't promise.
 - **What an answer looks like is a union, `Shape`,** worked out at build time. The client and the checks `match` on it, not on JSON Schema text.
-- **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it. That narrows cross-site requests but doesn't end them: a command sent with no body at all still gets through. CORS and Access must handle those.
+- **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it. That narrows cross-site requests but doesn't end them: a command sent with no body at all still gets through if anyone may use it. An operation in `By` is safe.
+- **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
+- **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
+- **Whether it's *your* order is a domain rule,** so it's an ordinary failure such as `NotYours`, with the kind `Forbidden`.
+- **Tokens travel in the `Authorization` header only.** Browsers don't add it by themselves, so another website can't act as a signed-in caller. No cookies.
 - **Success is 200** unless the binding says `.created()`.
 - **Names come from types.** `FindAccount` becomes `find_account`, held in an `OperationName` whose field is private. Nobody writes the string.
 - **What a failure means is a `match`, not a list of strings.** `akimbo.Problems` writes `FindProblem.Case`, the cases without their data. The app gives each one a kind and a title at the edge, and leaving one out is a compile error:
@@ -188,7 +195,7 @@ impl akimbo.Failure for FindProblem.Case {
 
 What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, a failure whose JSON was renamed, and one failure name with two meanings.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, a failure whose JSON was renamed, one failure name with two meanings, and a failure with a name Akimbo uses itself.
 
 Still to build:
 
@@ -196,6 +203,8 @@ Still to build:
 
 Known limits:
 
+- **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
+- An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
 - Only one server can use the `accounts` file. Running one per core needs storage that several can share, and it must still decide and save as one step.
 - **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
@@ -233,7 +242,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 1. `blood check` and `blood test`, including the allocation budgets
 2. The code keeps to `language.md` and `context-map.md`
 3. Every app builds
-4. The committed Effect clients match fresh ones, and type-check
+4. The committed Effect clients match fresh ones, and type-check. So do the lists of who can ask for what
 5. The recorded HTTP and MCP requests get the same answers
 6. The Effect client and the official MCP client work against a live server
 7. An account survives `kill -9`, and a second server can't open the same file
@@ -256,7 +265,7 @@ Later: a weekly run against the latest Blood, allowed to fail.
 - Query or command is said on the operation's type. The HTTP method, including QUERY, belongs to the binding.
 - HTTP and Agent are separate contexts. Tools have a list of their own in the table, decided on 28 December 2026, so Agent never sees a binding.
 - Contract holds a problem's type, kind and title. HTTP turns the kind into a status, and MCP leaves the status out.
-- Access works by proof: a check returns an `Actor`, and only that unlocks `Authorized`.
+- Access works by proof, and the proof is a value: `By<Customer, CancelOrder>`. It replaced the planned `Authorized` capability on 28 December 2026, because the workflow then knows who is asking, not only that someone may.
 
 The review may still challenge everything here except the first.
 

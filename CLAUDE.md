@@ -25,6 +25,8 @@ blood lint
 - **Small apps stay small.** If `examples/small/main.blood` gets longer, say why.
 - **MCP is as important as HTTP.** Nothing is offered to agents unless the table's second list has it: `FindAccount.operation().tool()`.
 - **Every HTTP error we send is an RFC 9457 problem.** Never put internals in one.
+- **Say who may ask.** `By<Customer, CancelOrder>` in the union, and a `Customer` in the workflow's signature. An operation without `By` is open to everyone.
+- **Never print or log a token.**
 - **Never guess what a body is.** Read it only when `MediaType.of` says JSON.
 - **Opening bracket on the same line.** As in Rust and TypeScript.
 - **One word for each idea.** Use the words in `docs/language.md`.
@@ -34,6 +36,7 @@ blood lint
 - **A new public type in the framework:** give it a term in `docs/language.md`. If none fits, ask before inventing one.
 - **A new file:** put it in a layer in `docs/context-map.md`.
 - **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
+- **A line in `conformance/access/`:** it changes who can ask for what. Never accept it without asking first.
 - **An answer in `conformance/`:** a diff there is a change callers will see. Explain it in the commit.
 - **An allocation budget:** raise it only with a reason. To find the cause: `blood profile accounts.main --alloc --lines`.
 - **A grant in `workspace.blood`, or `caps` in a `package.blood`:** it widens what a dependency may touch. Ask first.

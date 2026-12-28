@@ -1,0 +1,2 @@
+find_account: anyone, by GET /accounts/{id}, agents
+register_account: anyone, by POST /accounts

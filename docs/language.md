@@ -27,7 +27,10 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Workflow | The function that carries out a command: checked stages in, events out | The app's own |
 | Event | Something that happened, in the past tense, such as AccountRegistered | The app's own |
 | Capability | One thing a workflow needs from outside, such as checking whether an email is taken | The app's own |
-| Actor | Proof that a caller passed the access check, and who they are | Not built yet |
+| Caller | Whoever sent a call. An app gives each kind it knows a type of its own, such as Customer | `Caller` `By` `Asker` |
+| Access | Who may ask for an operation: anyone, or only one kind of caller | `Access` `Refused` |
+| Token | What a caller shows to prove who they are. A secret | `Token` |
+| Claims | What a good token says about its holder | `Claims` `SignIn` `SignInDown` `Nobody` |
 | Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them | Not built yet |
 | Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` `Never` |
 | Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` |
@@ -39,7 +42,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Table | A contract and every binding to it, checked when it's built | `Table` `Draft` |
 | Mistake | Something wrong with a table that the compiler can't see | `Mistake` |
 | Tool | An operation deliberately offered to agents. It needs no address | `Tool` |
-| Server | The table, served to people and agents | `Server` |
+| Server | The table, served to people and agents. `Guarded` when it has to know who is asking | `Server` `Guarded` |
 | Publication | Something generated from a contract: OpenAPI, a client, docs | Not a type yet |
 
 ## Retired
@@ -47,6 +50,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Don't say | Say | Why |
 |---|---|---|
 | endpoint | operation or binding | It mixed what you can ask for with how it's reached |
+| actor | caller | We had two words for whoever is asking |
 | route table | table | The table holds bindings. Routes are the union of operations |
 
 ## Other people's words

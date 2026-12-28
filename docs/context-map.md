@@ -10,7 +10,7 @@ The contexts, what each one owns, and who may depend on whom. `./check` reads th
 | HTTP | Supporting | Bindings and checking them, statuses, problem details, content types |
 | Agent | Supporting | Tools, MCP requests and results |
 | Publishing | Supporting | OpenAPI, Effect client, `fetch` client |
-| Access | Supporting, later | Who is calling and what they may do |
+| Access | Supporting | Who is calling and what they may do |
 | Explorer | Supporting, later | Browsing and trying operations, from the OpenAPI document only |
 
 - **Contract is upstream of everything** and never learns about HTTP or MCP.
@@ -24,7 +24,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 
 | Layer | Files | May use | Blood packages |
 |---|---|---|---|
-| Contract | `schema.blood` `problem.blood` `operation.blood` `derive.blood` | nothing | none |
+| Contract | `schema.blood` `problem.blood` `operation.blood` `access.blood` `derive.blood` | nothing | none |
 | Bindings | `table.blood` | Contract | `http` |
 | HTTP | `serve.blood` | Bindings | `http` |
 | Agent | `agent.blood` `plain_call.blood` | Contract | `http` `mcp` `jsonrpc` |
@@ -38,5 +38,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 **The `accounts` example is proved the same way:** its domain is checked alone, and its storage with only the domain. `./check` also refuses JSON and `std.sys` in the domain, because both are part of Blood's standard library.
 
 **A `deps` list isn't enough.** Inside one workspace, Blood v0.0.25 lets a package use any other without listing it.
+
+**Access has no layer of its own yet.** The union names who may ask, so its words are part of the contract. HTTP and Agent each turn a refusal into their own answer.
 
 **Bindings is a layer, not a context.** It's the part of HTTP that Publishing needs to write a client.

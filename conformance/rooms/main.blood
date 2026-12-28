@@ -16,6 +16,8 @@ struct Cancelled { id: u64, reason: Option<str> }
 enum Colour { Red, Blue }
 @derive(akimbo.Value, Eq, Show)
 enum Price { Free, PerHour { cents: u64 } }
+@derive(akimbo.Value, Eq, Show)
+struct Closed { room: str, by: str, why: str }
 /// Every kind of value a client has to understand.
 @derive(akimbo.Value)
 struct Details { name: str, note: Option<str>, colour: Option<Colour>, price: Price, sale: Option<Price>, seats: Map<str, u32>, sizes: Vec<Option<f64>>, open: bool }
@@ -37,6 +39,9 @@ struct FindRoom { room: str, people: u32 = 1, tall: f64 = 2.0 }
 /// List every room.
 @derive(akimbo.Query)
 struct ListRooms {}
+/// Close a room for repairs. Staff only.
+@derive(akimbo.Command)
+struct CloseRoom { room: str, why: str }
 /// Suggest a room for a meeting. Only agents are offered this, so it has no address.
 @derive(akimbo.Query)
 struct SuggestRoom { people: u32 }
@@ -57,9 +62,26 @@ impl akimbo.Answers<Vec<str>, akimbo.Never> for ListRooms {}
 impl akimbo.Answers<Vec<u64>, akimbo.Never> for SearchBookings {}
 impl akimbo.Answers<Details, akimbo.Never> for DescribeRoom {}
 impl akimbo.Answers<Found, akimbo.Never> for SuggestRoom {}
+impl akimbo.Answers<Closed, akimbo.Never> for CloseRoom {}
+
+/// Someone whose token has the "staff" scope.
+struct Staff { name: str }
+impl akimbo.Caller for Staff {
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { if claims.scopes.contains("staff") { .Some(Staff { name: claims.subject.clone() }) } else { .None } }
+}
+layer Badges: akimbo.SignIn {
+    fn claims(token: akimbo.Token) -> Option<akimbo.Claims> fails { akimbo.SignInDown } {
+        match token.lent() {
+            "staff" => .Some(akimbo.Claims { subject: "Ada", scopes: ["staff"] })
+            "guest" => .Some(akimbo.Claims { subject: "Bob", scopes: [] })
+            "unlucky" => fail akimbo.SignInDown { why: "the badge reader is on fire" }
+            _ => .None
+        }
+    }
+}
 
 @derive(akimbo.Routes)
-enum Route { MoveBooking(MoveBooking), CancelBooking(CancelBooking), FindRoom(FindRoom), ListRooms(ListRooms), SearchBookings(SearchBookings), DescribeRoom(DescribeRoom), SuggestRoom(SuggestRoom) }
+enum Route { MoveBooking(MoveBooking), CancelBooking(CancelBooking), FindRoom(FindRoom), ListRooms(ListRooms), SearchBookings(SearchBookings), DescribeRoom(DescribeRoom), SuggestRoom(SuggestRoom), CloseRoom(akimbo.By<Staff, CloseRoom>) }
 
 fn details(q: DescribeRoom) -> Details {
     if q.room == "bare" { return Details { name: "bare", note: .None, colour: .None, price: .Free, sale: .None, seats: Map.new(), sizes: [], open: false } }
@@ -77,6 +99,7 @@ fn run(route: Route) -> akimbo.Reply {
         .CancelBooking(c) => akimbo.answer(c, if c.id == 404 { .Err(BookingFailed.NoSuchBooking { id: c.id }) } else { .Ok(Cancelled { id: c.id, reason: c.reason.clone() }) })
         .FindRoom(q) => akimbo.answer(q, .Ok(Found { room: q.room.clone(), people: q.people, tall: q.tall }))
         .ListRooms(q) => akimbo.always(q, all_rooms())
+        .CloseRoom(c) => akimbo.always(c, Closed { room: c.asks.room.clone(), by: c.who.name.clone(), why: c.asks.why.clone() })
         .SuggestRoom(q) => akimbo.always(q, Found { room: "blue", people: q.people, tall: 2.0 })
         .DescribeRoom(q) => akimbo.always(q, details(q))
         .SearchBookings(q) => akimbo.always(q, search(q))
@@ -89,11 +112,12 @@ const API: akimbo.Table = akimbo.table<Route>(ME, [
     FindRoom.operation().get("/rooms/{room}"),
     FindRoom.operation().query("/rooms/{room}"),
     DescribeRoom.operation().get("/rooms/{room}/details"),
+    CloseRoom.operation().post("/rooms/{room}/close"),
     ListRooms.operation().get("/rooms"),
     SearchBookings.operation().query("/bookings/search"),
-], [ListRooms.operation().tool(), SearchBookings.operation().tool(), SuggestRoom.operation().tool()])
+], [ListRooms.operation().tool(), SearchBookings.operation().tool(), SuggestRoom.operation().tool(), CloseRoom.operation().tool()])
 
-layer Rooms: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) } }
+layer Rooms: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } { run(Route.parse(call)?) } }
 
 priv const JSON: str = "Content-Type: application/json\r\n"
 priv fn ask(method: http.Method, path: str, body: str) -> str needs { std.sys.Stdio } {
@@ -153,11 +177,16 @@ test "the generated client puts each field in the same place" {
 
 /// `more` goes into `_meta`. Anything there sends the call down the longer path.
 priv fn call_tool(name: str, arguments: str, more: str) -> str needs { std.sys.Stdio } {
-    provide { Rooms, akimbo.Server(API) } {
-        let head = "Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: ${name}\r\n${JSON}"
+    let told = call_tool_as("", name, arguments, more)
+    told.replace(" - ", " ")
+}
+priv fn call_tool_as(token: str, name: str, arguments: str, more: str) -> str needs { std.sys.Stdio } {
+    let shown = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
+    provide { Rooms, Badges, akimbo.Guarded(API) } {
+        let head = "${shown}Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: ${name}\r\n${JSON}"
         let meta = "{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}${more}}"
         let r = http.call(.Post, "/mcp", head, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"${name}\",\"arguments\":${arguments},\"_meta\":${meta}}}")
-        "${r.status} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
+        "${r.status} ${r.header("www-authenticate") ?? "-"} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
     }
 }
 
@@ -233,9 +262,81 @@ test "agents must send JSON, and hear the app's own name" {
     }
 }
 
+priv fn close(token: str, head: str, body: str) -> str needs { std.sys.Stdio } {
+    let shown = if token == "" { "" } else { "Authorization: ${token}\r\n" }
+    provide { Rooms, Badges, akimbo.Guarded(API) } {
+        let r = http.call(.Post, "/rooms/blue/close", "${shown}${head}", body)
+        "${r.status} ${r.header("www-authenticate") ?? "-"} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
+    }
+}
+
+test "only staff can close a room" {
+    let why = "{\"why\":\"a leak\"}"
+    provide { std.sys.Stdio.Null } {
+        assert close("Bearer staff", JSON, why).contains("\"by\":\"Ada\"")
+        assert close("Bearer guest", JSON, why).starts_with("403 - ") && close("Bearer guest", JSON, why).contains("/problems/not-allowed")
+        assert close("", JSON, why).starts_with("401 Bearer {") && close("", JSON, why).contains("/problems/not-signed-in")
+        assert close("Bearer made-up", JSON, why).starts_with("401 Bearer error=\"invalid_token\" ")
+        for odd in ["staff", "Basic staff", "Bearer ", "Bearer staff staff", "Bearer staff,Bearer staff"] { assert close(odd, JSON, why).starts_with("401 ") }
+    }
+}
+
+test "a stranger learns nothing else about the request" {
+    provide { std.sys.Stdio.Null } {
+        for body in ["", "{", "{\"why\":3}"] {
+            assert close("", "", body).starts_with("401 ") && close("", "Content-Type: text/plain\r\n", body).starts_with("401 ")
+        }
+        assert close("Bearer guest", JSON, "{\"why\":3}").starts_with("403 ")
+        assert close("Bearer staff", JSON, "{\"why\":3}").starts_with("400 ")
+    }
+}
+
+test "when sign-in is down, it's our fault and stays our secret" {
+    provide { std.sys.Stdio.Null } {
+        let told = close("Bearer unlucky", JSON, "{\"why\":\"a leak\"}")
+        assert told.starts_with("500 - ") && !told.contains("fire")
+    }
+}
+
+test "an app that knows nobody lets nobody in" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        assert http.call(.Post, "/rooms/blue/close", "Authorization: Bearer staff\r\n${JSON}", "{\"why\":\"a leak\"}").status == 401
+        assert http.call(.Get, "/rooms", "", "").status == 200
+    }
+}
+
+test "agents are asked who they are too" {
+    let give = "{\"room\":\"blue\",\"why\":\"a leak\"}"
+    provide { std.sys.Stdio.Null } {
+        for more in ["", ",\"x.io/other\":1"] {
+            assert call_tool_as("staff", "close_room", give, more).contains("\\\"by\\\":\\\"Ada\\\"")
+            assert call_tool_as("guest", "close_room", give, more).contains("/problems/not-allowed")
+            assert call_tool_as("", "close_room", give, more).starts_with("401 Bearer {")
+            assert call_tool_as("made-up", "close_room", give, more).starts_with("401 Bearer error=\"invalid_token\" ")
+            let down = call_tool_as("unlucky", "close_room", give, more)
+            assert down.starts_with("500 ") && !down.contains("fire")
+            // Anyone may use the others, so nobody looks the token up. This one would fail if they did.
+            assert call_tool_as("unlucky", "list_rooms", "{}", more).starts_with("200 ")
+        }
+    }
+}
+
+test "a token is only looked up when someone has to be known" {
+    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API) } {
+        assert http.call(.Get, "/rooms", "Authorization: Bearer unlucky\r\n", "").status == 200
+    }
+}
+
+test "who can ask for what is written down" {
+    let all = akimbo.access_list(API)
+    assert all.contains("close_room: Staff, by POST /rooms/{room}/close, agents\n")
+    assert all.contains("suggest_room: anyone, by agents\n")
+}
+
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 pub fn main() fails { std.sys.IoError, http.RouteConflict } {
-    provide { std.sys.Host, Rooms, akimbo.Server(API) } {
+    provide { std.sys.Host, Rooms, Badges, akimbo.Guarded(API) } {
+        if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }
         http.serve(8096)?
     }

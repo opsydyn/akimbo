@@ -110,6 +110,8 @@ priv fn host_of(address: str) -> str fails { BadHome } {
     if address.starts_with("http://") && here { return host }
     fail BadHome.NotSecure(address.clone())
 }
+/// Whether a secret, or anything we have to believe, may come from this address.
+pub fn is_secure(address: str) -> bool { (try host_of(std.text.split(address, "?")[0])).is_ok() }
 pub fn Home.issuer(h: Home) -> view str from { h } { h.issuer }
 
 pub const WELL_KNOWN: str = "/.well-known/oauth-protected-resource"

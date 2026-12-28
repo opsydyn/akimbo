@@ -449,8 +449,22 @@ test "our own page may try things out, but only on this machine" {
 }
 
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
-/// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`.
+/// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`. With `ROOMS_FOLLOWS` it fetches that service's keys itself.
 pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys } {
+    // How an app follows a real service.
+    provide { http.Client.Host } {
+        if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) && issuer.starts_with("https://") {
+            let home = akimbo.Home.at("http://127.0.0.1:8096", issuer, ["staff"])?
+            provide { Rooms, akimbo.SignedBy(home), akimbo.Guarded(API) } { return akimbo.serve(8096)? }
+        }
+    }
+    // The service in `conformance/mcp/keys.mjs` runs on this machine without https. `http.Client.Host` won't call one like that.
+    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+        if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) {
+            let home = akimbo.Home.at("http://127.0.0.1:8096", issuer, ["staff"])?
+            provide { Rooms, akimbo.SignedBy(home), akimbo.Guarded(API) } { return akimbo.serve(8096)? }
+        }
+    }
     provide { std.sys.Host } {
         if std.sys.Env.var("ROOMS_KEYS") is .Some(keys) {
             let home = akimbo.Home.at("http://127.0.0.1:8096", std.sys.Env.var("ROOMS_ISSUER") ?? "", ["staff"])?

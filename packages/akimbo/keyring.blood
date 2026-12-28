@@ -1,0 +1,164 @@
+/// Fetches a sign-in service's keys in the background, so no request ever waits for it.
+namespace akimbo
+
+/// The keys, shared by the requests that use them and the task that fetches them.
+pub shareable service Keyring {
+    fn is_due(now: i64) -> bool
+    fn got(keys: Keys, now: i64)
+    fn missed(now: i64)
+    fn issuer() -> str
+}
+
+/// Accepts tokens signed by the home's sign-in service, with whatever keys it has at the time. Start the server with `akimbo.serve`, which keeps them fresh.
+pub layer SignedBy(home: Home): SignIn, Keyring needs { std.sys.Clock } {
+    let ring: std.sync.Shared<std.sync.Mutex<Ring>> = std.sync.Shared.new_mutex(Ring.empty())
+    fn claims(token: Token) -> Option<Claims> fails { SignInDown } {
+        let now = seconds()
+        let read: std.Result<Option<Claims>, NoKeys> = ring.with_mutex { mut r => try r.claims(token.lent(), home, now) }
+        match move read {
+            .Ok(claims) => claims.clone()
+            .Err(.NeverAsked) => fail SignInDown { why: "nobody has asked ${home.issuer()} for its keys. Start the server with akimbo.serve, not http.serve" }
+            .Err(.NotYet) => fail SignInDown { why: "we have no keys from ${home.issuer()} yet" }
+            .Err(.TooOld) => fail SignInDown { why: "${home.issuer()} hasn't confirmed its keys for a day" }
+        }
+    }
+    fn home() -> Option<Home> { .Some(home.clone()) }
+    fn is_due(now: i64) -> bool { ring.with_mutex { mut r => r.is_due(now) } }
+    fn got(keys: Keys, now: i64) { ring.with_mutex { mut r => r = std.mem.replace(mut r, Ring.empty()).got(keys.clone(), now) } }
+    fn missed(now: i64) { ring.with_mutex { mut r => r = std.mem.replace(mut r, Ring.empty()).missed(now) } }
+    fn issuer() -> str { home.issuer().to_owned() }
+}
+priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000i64 }
+
+// Asking the service
+
+/// Why we came back without keys.
+@derive(Eq, Show)
+pub enum CantFetch {
+    Unreachable { url: str, why: str }
+    Answered { url: str, status: u16 }
+    NotSettings { url: str }
+    /// Its settings are for another service, so nothing in them may be used.
+    AnotherIssuer { url: str, issuer: str }
+    KeysNotSecure { url: str }
+    Useless { url: str, why: BadKeys }
+}
+
+/// What we read from a service's settings page (RFC 8414, or OpenID Connect Discovery).
+@derive(std.Json)
+priv struct Settings { issuer: str, jwks_uri: str }
+
+/// The two places a service may keep its settings.
+priv fn settings_pages(issuer: str) -> [str; 2] {
+    let bare = if issuer.ends_with("/") { issuer[0..issuer.len() - 1].clone() } else { issuer.clone() }
+    let host_at = (bare.find("://") ?? 0) + 3
+    let path_at = match try bare[host_at..bare.len()].find("/") { .Ok(at) => host_at + at, .Err(_) => bare.len() }
+    [
+        "${bare[0..path_at]}/.well-known/oauth-authorization-server${bare[path_at..bare.len()]}"
+        "${bare}/.well-known/openid-configuration"
+    ]
+}
+
+/// The service's current keys, starting from nothing but its name.
+pub fn fetch_keys(issuer: str) -> Keys needs { http.Client } fails { CantFetch } {
+    let pages = settings_pages(issuer)
+    let settings = settings_at(pages[0], issuer) catch { _ => settings_at(pages[1], issuer)? }
+    if !is_secure(settings.jwks_uri) { fail CantFetch.KeysNotSecure { url: settings.jwks_uri } }
+    let jwks = text_at_url(settings.jwks_uri)?
+    Keys.parse(jwks) catch { why => fail CantFetch.Useless { url: settings.jwks_uri, why } }
+}
+priv fn settings_at(url: str, issuer: str) -> Settings needs { http.Client } fails { CantFetch } {
+    // Read first: a `catch` around both would call a service that's down one with bad settings.
+    let page = text_at_url(url)?
+    let settings = std.json.decode<Settings>(page) catch { _ => fail CantFetch.NotSettings { url: url.clone() } }
+    if settings.issuer != issuer { fail CantFetch.AnotherIssuer { url: url.clone(), issuer: settings.issuer } }
+    settings
+}
+priv fn text_at_url(url: str) -> str needs { http.Client } fails { CantFetch } {
+    let ask = http.ClientRequest.get(url).with_timeout(http.ClientTimeout { total_ms: 5_000 }).with_max_response_bytes(1_000_000)
+    let answer = http.Client.execute(ask) catch { bad => fail CantFetch.Unreachable { url: url.clone(), why: "${bad}" } }
+    if answer.status != 200 { fail CantFetch.Answered { url: url.clone(), status: answer.status } }
+    answer.text() catch { bad => fail CantFetch.Unreachable { url: url.clone(), why: "${bad}" } }
+}
+
+/// One look at whether we need newer keys, and one try at getting them.
+pub fn freshen() needs { Keyring, http.Client, std.sys.Clock, std.sys.Stdio } {
+    if !Keyring.is_due(seconds()) { return }
+    // Missed until we hear otherwise, so whoever comes meanwhile is told the truth.
+    Keyring.missed(seconds())
+    match try fetch_keys(Keyring.issuer()) {
+        .Ok(keys) => Keyring.got(keys, seconds())
+        .Err(why) => {
+            // Part of this comes from outside. Encoded, it can't pretend to be more than one line.
+            std.sys.Stdio.eprintln("akimbo: couldn't refresh the sign-in keys: ${std.json.encode("${why}")}")
+        }
+    }
+}
+
+/// Serves like `http.serve`, and keeps the keys of `SignedBy` fresh meanwhile. Only the task in the background waits for the service.
+pub fn serve(port: u16, options: http.ServeOptions = http.ServeOptions {}) needs { http.App, Keyring, http.Client, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, http.RouteConflict } {
+    scope {
+        let watching = fork {
+            loop {
+                freshen()
+                std.tasks.sleep(std.time.millis(250)) catch { std.tasks.Cancelled { .. } => break }
+            }
+        }
+        http.serve_with(port, options, { _ => http.TickAction.Continue }) catch {
+            std.sys.IoError { path, kind } => { watching.cancel(); fail std.sys.IoError { path, kind } }
+            clash => { watching.cancel(); fail clash }
+        }
+        watching.cancel()
+    }
+}
+
+test "a service's settings are where the standards say" {
+    assert settings_pages("https://login.example.com") == ["https://login.example.com/.well-known/oauth-authorization-server", "https://login.example.com/.well-known/openid-configuration"]
+    assert settings_pages("https://login.example.com/")[1] == "https://login.example.com/.well-known/openid-configuration"
+    assert settings_pages("https://login.example.com/a/b") == ["https://login.example.com/.well-known/oauth-authorization-server/a/b", "https://login.example.com/a/b/.well-known/openid-configuration"]
+}
+
+priv const SERVICE: str = "https://login.example.com"
+priv const SETTINGS: str = "{\"issuer\":\"https://login.example.com\",\"jwks_uri\":\"https://keys.example.com/all\",\"more\":[1]}"
+priv const KEYS_PAGE: str = "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"one\",\"x\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\"}]}"
+/// What we make of a service that answers like this. An empty text means there's no such page.
+priv fn asking(first: str, second: str, keys: str) -> std.Result<Keys, CantFetch> {
+    provide { http.Client.Stub(.empty()) } {
+        if first != "" { http.ClientStubCtrl.on_get("/.well-known/oauth-authorization-server", 200, first) }
+        if second != "" { http.ClientStubCtrl.on_get("/.well-known/openid-configuration", 200, second) }
+        if keys != "" { http.ClientStubCtrl.on_get("/all", 200, keys) }
+        try fetch_keys(SERVICE)
+    }
+}
+
+test "either settings page leads to the keys" {
+    // Some services put a question in the address of their keys.
+    assert asking(SETTINGS.replace("/all", "/all?for=staff"), "", KEYS_PAGE).is_ok()
+    assert asking(SETTINGS, "", KEYS_PAGE).is_ok() && asking("", SETTINGS, KEYS_PAGE).is_ok() && asking("<html>", SETTINGS, KEYS_PAGE).is_ok()
+}
+
+test "settings for another service are never used" {
+    let other = SETTINGS.replace("login.", "evil.")
+    assert asking(other, other, KEYS_PAGE) is .Err(.AnotherIssuer { issuer, .. }) && issuer == "https://evil.example.com"
+    // Not even when only the last slash differs, because tokens are compared letter by letter too.
+    assert asking("", SETTINGS.replace("login.example.com", "login.example.com/"), KEYS_PAGE) is .Err(.AnotherIssuer { .. })
+}
+
+test "keys have to come over a connection nobody can change" {
+    for url in ["http://keys.example.com/all", "ftp://keys.example.com/all", "http://localhost.evil.com/all", "http://localhost:1@evil.com/all", "/all", ""] {
+        assert asking(SETTINGS.replace("https://keys.example.com/all", url), "", KEYS_PAGE) is .Err(.KeysNotSecure { .. })
+    }
+}
+
+test "what else can go wrong has a name" {
+    assert asking("", "", "") is .Err(.Unreachable { .. })
+    assert asking("", "[]", "") is .Err(.NotSettings { .. })
+    assert asking(SETTINGS, "", "") is .Err(.Unreachable { url, .. }) && url == "https://keys.example.com/all"
+    let moved: std.Result<Keys, CantFetch> = provide { http.Client.Stub(.empty()) } {
+        http.ClientStubCtrl.on_get("/.well-known/oauth-authorization-server", 404, "")
+        http.ClientStubCtrl.on_get("/.well-known/openid-configuration", 302, "")
+        try fetch_keys(SERVICE)
+    }
+    assert moved is .Err(.Answered { status, .. }) && status == 302
+    assert asking(SETTINGS, "", "{\"keys\":[]}") is .Err(.Useless { why, .. }) && why == .NoneWeCanUse
+}

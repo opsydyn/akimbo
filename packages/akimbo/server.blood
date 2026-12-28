@@ -75,7 +75,7 @@ priv fn hand_over(table: Table, req: http.Request) -> http.Response needs { Api,
     if id >= FIRST_PAGE_ID { return show(table.pages()[(id - FIRST_PAGE_ID).to_u64()]) }
     if id == PEOPLE_PAGE_ID { return page(table.contract().app(), "") }
     if id == AGENTS_PAGE_ID { return page(table.contract().app(), MCP_PATH) }
-    serve(table.bindings()[id.to_u64()], req)
+    serve_binding(table.bindings()[id.to_u64()], req)
 }
 priv fn show(page: Page) -> http.Response {
     http.Response.text(200, page.text.clone()).with_content_type(page.media).with_header("Content-Security-Policy", page.policy).with_header("X-Content-Type-Options", "nosniff").with_header("Referrer-Policy", "no-referrer").with_header("Cache-Control", "no-cache")

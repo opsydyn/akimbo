@@ -85,7 +85,7 @@ def check_layers():
 
     packages = {}
     for name, (files, _, outside) in rows.items():
-        deps = [f'Dep {{ name: "layer.{other.lower()}"{", " + CAPS if "http" in rows[other][2] else ""} }}' for other in sorted(reach(name) - {name})]
+        deps = [f'Dep {{ name: "layer.{other.lower()}"{next((ASKS[each] for each in ASKS if each in rows[other][2]), "")} }}' for other in sorted(reach(name) - {name})]
         deps += [f'Dep {{ name: "{each}", source: .Blood{ASKS.get(each, "")} }}' for each in outside]
         closed = "" if outside else ", caps: []"
         manifest = f'Package {{ name: "layer.{name.lower()}", src: ".", deps: [{", ".join(deps)}]{closed} }}\n'

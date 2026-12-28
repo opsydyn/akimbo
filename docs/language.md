@@ -31,9 +31,10 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Access | Who may ask for an operation: anyone, or only one kind of caller | `Access` `Refused` |
 | Site | Where a web page was loaded from. An API lists the ones whose pages may use it | `Sites` `Visitor` |
 | Token | What a caller shows to prove who they are. A secret | `Token` |
-| Claims | What a good token says about its holder | `Claims` `SignIn` `SignInDown` `Nobody` `Jwt` |
+| Claims | What a good token says about its holder | `Claims` `SignIn` `SignInDown` `Nobody` `Jwt` `SignedBy` |
 | Home | Where an API lives, and which sign-in service makes tokens for it | `Home` `BadHome` |
-| Keys | The public keys a sign-in service signs with | `Keys` `BadKeys` |
+| Keys | The public keys a sign-in service signs with | `Keys` `BadKeys` `NoKeys` `CantFetch` |
+| Keyring | A service's keys over time: which to use now, and when to ask for newer ones | `Ring` `Keyring` |
 | Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them | Not built yet |
 | Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` `Never` |
 | Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` |

@@ -85,4 +85,7 @@ stop
 step "Signing in, by the official MCP client"
 (cd conformance/mcp && node sign_in.mjs)
 
+step "Sign-in keys that change, from a service that hangs (about 45 s)"
+(cd conformance/mcp && node keys.mjs)
+
 printf '\nAll checks passed.\n'

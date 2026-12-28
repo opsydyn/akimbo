@@ -1,0 +1,102 @@
+/// A sign-in service's keys over time: which to use now, and when to ask for newer ones. Pure, so it needs no clock and no network to test.
+namespace akimbo
+
+/// Times are in seconds since 1970.
+@derive(Copy, Eq, Show)
+priv enum Last { Never, Got(i64), Missed(i64) }
+pub struct Ring { priv keys: Option<Keys>, priv read_at: i64, priv last: Last, priv lacking: bool }
+
+/// When all is well.
+priv const HOURLY: i64 = 3600
+/// When a token named a key we don't have. Made-up tokens can cause this too, so it's also a limit.
+priv const LACKING: i64 = 30
+/// When the last try failed, but we still have keys.
+priv const AGAIN: i64 = 300
+/// When we have none at all.
+priv const EMPTY: i64 = 10
+/// How long to go on trusting keys that we can't confirm. After this, a key they withdrew could still be opening our doors.
+priv const LONGEST: i64 = 24 * 3600
+
+pub fn Ring.empty() -> Ring { Ring { keys: .None, read_at: 0, last: .Never, lacking: false } }
+
+/// Whether to ask the service now.
+pub fn Ring.is_due(r: Ring, now: i64) -> bool {
+    let (asked, wait) = match r.last {
+        .Never => return true
+        .Got(at) => (at, HOURLY)
+        .Missed(at) => (at, AGAIN)
+    }
+    let patience = if r.keys is .None { EMPTY } else if r.lacking { LACKING } else { wait }
+    // A clock that was set back would otherwise keep us waiting for as long as it was wrong.
+    now >= asked + patience || now < asked
+}
+pub fn Ring.got(move r: Ring, move keys: Keys, now: i64) -> Ring { Ring { keys: .Some(keys), read_at: now, last: .Got(now), lacking: false } }
+pub fn Ring.missed(move r: Ring, now: i64) -> Ring { r.last = .Missed(now); r }
+
+/// Why there's nothing to check a token with.
+@derive(Copy, Eq, Show)
+pub enum NoKeys { NeverAsked, NotYet, TooOld }
+pub fn Ring.now(r: Ring, now: i64) -> view Keys from { r } fails { NoKeys } {
+    match r.keys {
+        .None => fail (if r.last is .Never { NoKeys.NeverAsked } else { NoKeys.NotYet })
+        .Some(keys) => if now - r.read_at > LONGEST { fail NoKeys.TooOld } else { keys }
+    }
+}
+
+/// Reads one token. A key we lack makes the ring ask sooner, but this caller doesn't wait for it.
+pub fn Ring.claims(mut r: Ring, token: str, home: Home, now: i64) -> Option<Claims> fails { NoKeys } {
+    let keys = r.now(now)?
+    let lacking = keys.lack(token)
+    let read = try claims_in(token, home, keys, now)
+    if lacking { r.lacking = true }
+    match move read { .Ok(claims) => .Some(claims), .Err(_) => .None }
+}
+
+// `two_keys`, `made` and the rest are the maker's side, in jwt.blood
+
+priv fn ring_of(keys: Keys, at: i64) -> Ring { Ring.empty().got(keys.clone(), at) }
+
+test "we ask at once, then every hour" {
+    assert Ring.empty().is_due(NOW)
+    let ring = ring_of(two_keys()?, NOW)
+    assert !ring.is_due(NOW) && !ring.is_due(NOW + 3599) && ring.is_due(NOW + 3600)
+    // Someone corrected the clock. Without this we'd wait until it caught up.
+    assert ring.is_due(NOW - 1)
+}
+
+test "a key we lack makes us ask sooner, but not whenever a caller likes" {
+    let home = Home.at("https://api.example.com", "https://login.example.com/")?
+    let ring = ring_of(two_keys()?, NOW)
+    // A good token, an old one and a forged one all name a key we have.
+    for token in [made(1, "one", "{${GOOD}}")?, made(1, "one", "{\"exp\":1}")?, made(3, "one", "{${GOOD}}")?, "nonsense", ""] { let _ = ring.claims(token, home, NOW)? }
+    assert !ring.is_due(NOW + 60)
+    assert ring.claims(made(3, "three", "{${GOOD}}")?, home, NOW)? is .None
+    assert !ring.is_due(NOW + 29) && ring.is_due(NOW + 30)
+    // Asking settles it, whether or not the key was real.
+    let after = (move ring).got(two_keys()?, NOW + 30)
+    assert !after.is_due(NOW + 90)
+}
+
+test "a new key works as soon as it's here" {
+    let home = Home.at("https://api.example.com", "https://login.example.com/")?
+    let token = made(3, "three", "{${GOOD}}")?
+    let ring = ring_of(two_keys()?, NOW)
+    assert ring.claims(token, home, NOW)? is .None
+    let newer = (move ring).got(Keys.parse("{\"keys\":[${published(3, "three")}]}")?, NOW + 30)
+    assert newer.claims(token, home, NOW + 31)? is .Some(who) && who.subject == "7"
+    // And a key they withdrew stops working.
+    assert newer.claims(made(1, "one", "{${GOOD}}")?, home, NOW + 31)? is .None
+}
+
+test "when the service is down we go on with what we have, for a day" {
+    let ring = ring_of(two_keys()?, NOW).missed(NOW + 3600)
+    assert !ring.is_due(NOW + 3600 + 299) && ring.is_due(NOW + 3600 + 300)
+    assert (try ring.now(NOW + 24 * 3600)).is_ok()
+    assert (try ring.now(NOW + 24 * 3600 + 1)) is .Err(.TooOld)
+}
+
+test "with no keys at all we say why, and keep trying" {
+    assert (try Ring.empty().now(NOW)) is .Err(.NeverAsked)
+    let ring = Ring.empty().missed(NOW)
+    assert (try ring.now(NOW)) is .Err(.NotYet) && !ring.is_due(NOW + 9) && ring.is_due(NOW + 10)
+}

@@ -40,7 +40,7 @@ priv fn json_response(status: u16, move json: str) -> http.Response {
 }
 
 /// Runs what the binding is for, with each field taken from the one place the binding says it lives.
-pub fn serve(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+pub fn serve_binding(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     if b.takes_query() { return admit(b, req).with_header("Accept-Query", JSON) }
     admit(b, req)
 }

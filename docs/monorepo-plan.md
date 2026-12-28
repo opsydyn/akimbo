@@ -75,7 +75,7 @@ akimbo/
     effect/              generated client, type-checked and run
   conformance/
     http/                recorded HTTP requests and answers
-    mcp/                 recorded MCP requests, and the official client
+    mcp/                 recorded MCP requests, the official client, and changing sign-in keys
     openapi/             the OpenAPI documents, and a check that they are true
     access/              who can ask for what, one line an operation
     rooms/               an app of awkward cases, called by the Effect client
@@ -183,6 +183,9 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
+- **Nobody waits for the sign-in service.** `akimbo.serve` fetches its keys in the background, starting from only its name, and `akimbo.SignedBy` checks tokens with whatever is there. When to ask is a pure function, `Ring.is_due`: every hour, or 30 seconds after the last time if a token names a key we lack. Made-up keys can't make us ask more often than that.
+- **When the service is down, we go on for a day.** After that its old keys count for nothing, because a key it withdrew could still open our doors. With no keys at all, open operations work and closed ones answer 500. We try again every 10 seconds.
+- **Its settings must name the same service.** Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
 - **Whether it's *your* order is a domain rule,** so it's an ordinary failure such as `NotYours`, with the kind `Forbidden`.
 - **Tokens travel in the `Authorization` header only.** Browsers don't add it by themselves, so another website can't act as a signed-in caller. No cookies.
@@ -212,7 +215,10 @@ Known limits:
 
 - **Text in a path can't hold a slash,** not even an encoded one, and Blood answers that 400 itself, in plain text. Take such a value from the query string or the body.
 - **Token checking rests on cryptography nobody has audited.** Blood says so of its `jwt`, `tls` and `std.crypto`. Until that changes, let a gateway you trust check tokens for anything that matters.
-- `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart.
+- `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart, or use `akimbo.SignedBy`.
+- **A key the service withdraws works for up to an hour more,** or a day if we can't reach the service.
+- **Fetching keys rests on Blood's own HTTPS client,** which hasn't been audited either. It refused a certificate nobody vouched for and took a good one, tried once by hand on 28 December 2026. `./check` uses plain `http` on this machine. It has not been tried against a real sign-in service.
+- `http.Client.Host` won't call a private address, so a sign-in service inside your own network needs an `http.ClientFetch` that may.
 - **Your own web app has to be named too,** even at the same address as the API, because browsers say which page a command comes from. Forget it and its commands get a 403.
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
@@ -236,7 +242,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 | File in `packages/akimbo` | Goes to |
 |---|---|
 | `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood` | `contract` |
-| `jwt.blood` | `jwt`, for apps that want it |
+| `jwt.blood`, `ring.blood`, `keyring.blood` | `jwt`, for apps that want it |
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |

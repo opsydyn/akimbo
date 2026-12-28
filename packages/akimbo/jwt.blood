@@ -122,6 +122,12 @@ pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims fails {
     Claims { subject, scopes: scopes_in(read.payload_json) }
 }
 
+/// Whether a token names a key we haven't got, so newer keys might help. Nothing in the token is trusted here: at worst, we look once too often.
+pub fn Keys.lack(k: Keys, token: str) -> bool {
+    let header = jwt.peek_raw_header_with(token) catch { _ => return false }
+    match header.kid { .Some(want) => !k.all.any({ each => (each.id ?? "") == want }), .None => k.all.any({ each => each.id is .Some(_) }) }
+}
+
 /// RFC 8693 writes `scope` as words in one text. Some services write `scp`, as text or as a list.
 priv fn scopes_in(payload: str) -> Vec<str> {
     let body = std.json.Value.parse_bytes(payload) catch { _ => return [] }

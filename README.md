@@ -31,10 +31,10 @@ With a sign-in service that signs its tokens, that's all but this:
 
 ```rust
 let home = akimbo.Home.at("https://api.example.com", "https://login.example.com", ["orders"])?
-provide { ..., akimbo.Jwt(home, akimbo.Keys.parse(jwks)?), akimbo.Guarded(API) } { http.serve(8096)? }
+provide { http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
 ```
 
-Agents then find out by themselves where to sign in. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
+`akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `http.serve`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
 ## Describe it
 

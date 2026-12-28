@@ -49,7 +49,7 @@ Known gaps: a sign-in service's keys are only read when the app starts. Problem 
 - [x] Access, shared by HTTP and MCP: `By<Customer, CancelOrder>` can't exist until the caller is known (prototype)
 - [x] Agents find out by themselves where to sign in: protected resource metadata (RFC 9728), proven with the official MCP client (prototype)
 - [x] A ready-made `SignIn` for JWTs signed with RS256, ES256 or EdDSA (prototype: `akimbo.Jwt`)
-- [ ] Fetch the service's keys, and fetch them again when they change. Today the app passes them in when it starts
+- [x] Fetch the service's keys, and fetch them again when they change, without anyone waiting (prototype: `akimbo.SignedBy` and `akimbo.serve`)
 - [ ] `insufficient_scope`, so an agent learns which scopes to ask for next
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
 - [x] CORS, including preflight for QUERY, proven in a real browser (prototype: `API.open_to(sites)`)

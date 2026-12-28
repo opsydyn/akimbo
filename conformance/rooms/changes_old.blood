@@ -1,0 +1,50 @@
+/// An API as it was. `changes.blood` holds what became of it.
+namespace rooms.changes.old
+
+@derive(akimbo.Value)
+enum Hue { Red, Blue }
+@derive(akimbo.Value)
+enum Price { Free, PerHour { cents: u32 } }
+@derive(Copy, akimbo.Newtype)
+struct ThingId { raw: u64 }
+/// A thing. Nobody relies on this sentence.
+@derive(akimbo.Value)
+struct Thing { id: ThingId, name: str, note: Option<str>, hue: Hue, price: Price, hues: Vec<Hue>, size: u32, description: str }
+
+/// Find a thing.
+@derive(akimbo.Query)
+struct Find { id: ThingId, hue: Option<Hue>, near: Option<str>, limit: u32, words: str, old: Option<bool> }
+@derive(akimbo.Problems)
+enum FindFailed { Missing { id: u64 }, Hidden, Sold }
+impl akimbo.Failure for rooms.changes.old.FindFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .Missing => .NotFound("No such thing"), .Hidden => .Forbidden("Hidden"), .Sold => .Conflict("Sold") } } }
+impl akimbo.Answers<Thing, FindFailed> for Find {}
+/// Throw a thing away.
+@derive(akimbo.Command)
+struct Drop { id: u64 }
+impl akimbo.Answers<bool, akimbo.Never> for Drop {}
+/// Keep a thing.
+@derive(akimbo.Command)
+struct Keep { id: u64 }
+impl akimbo.Answers<bool, akimbo.Never> for Keep {}
+/// Suggest a thing. Only agents may.
+@derive(akimbo.Query)
+struct Hint { topic: str }
+impl akimbo.Answers<Thing, akimbo.Never> for Hint {}
+
+struct Keeper {}
+impl akimbo.Caller for Keeper { fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Keeper {}) } }
+/// Lock up.
+@derive(akimbo.Command)
+struct Lock { id: u64 }
+impl akimbo.Answers<bool, akimbo.Never> for Lock {}
+
+@derive(akimbo.Routes)
+enum Route { Find(Find), Drop(Drop), Keep(Keep), Hint(Hint), Lock(akimbo.By<Keeper, Lock>) }
+pub fn made(version: str) -> akimbo.Table {
+    akimbo.table<Route>(akimbo.App { name: "things", version: version.clone() }, [
+        Find.operation().get("/things/{id}"),
+        Drop.operation().delete("/things/{id}"),
+        Keep.operation().post("/things/{id}/keep"),
+        Lock.operation().post("/lock"),
+    ], [Find.operation().tool(), Hint.operation().tool()])
+}

@@ -10,6 +10,7 @@ Read `docs/monorepo-plan.md`, `docs/language.md` and `docs/context-map.md` befor
 ./setup            # once: installs the pinned Blood and the test clients
 ./check            # before every commit: over a minute the first time, then much less
 ./check --update   # accept new recorded answers and a new client, then read the diff
+./check --release  # only when asked: from now on, compare with this version
 blood lint
 ```
 
@@ -37,7 +38,8 @@ blood lint
 - **A new file:** put it in a layer in `docs/context-map.md`.
 - **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **A line in `conformance/access/`:** it changes who can ask for what. Never accept it without asking first.
-- **`conformance/openapi/`:** what other people's tools read. A field or status that disappears will break someone.
+- **"BREAKS" from `./check`:** a caller of the last release would stop working. Undo it, or give the app a new major version if that's what was asked for. Never edit `conformance/promises/` by hand to make it pass.
+- **`conformance/openapi/`:** what other people's tools read.
 - **An answer in `conformance/`:** a diff there is a change callers will see. Explain it in the commit.
 - **An allocation budget:** raise it only with a reason. To find the cause: `blood profile accounts.main --alloc --lines`.
 - **A grant in `workspace.blood`, or `caps` in a `package.blood`:** it widens what a dependency may touch. Ask first.

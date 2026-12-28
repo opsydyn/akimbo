@@ -8,7 +8,7 @@ priv enum Side { Wire, Code }
 priv fn ts_type(shape: Shape, side: Side) -> str {
     match shape {
         .Text => "Schema.String"
-        .Whole | .Fraction => "Schema.Number"
+        .Whole { .. } | .Fraction => "Schema.Number"
         .Truth => "Schema.Boolean"
         .Choice(words) => "Schema.Literals([${std.text.join(words.map({ each => std.json.encode(each) }), ", ")}])"
         .List(each) => "Schema.Array(${ts_type(each[0], side)})"

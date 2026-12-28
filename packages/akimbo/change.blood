@@ -1,0 +1,338 @@
+/// Compares an API with what an earlier version promised, and says what would break its callers.
+namespace akimbo
+
+// What we write down. It's read back by later versions, so it keeps to plain JSON.
+
+@derive(std.Json)
+priv struct Promises { app: str, version: str, operations: Vec<Promise> }
+@derive(std.Json)
+priv struct Promise {
+    name: str, input: std.json.Value, output: std.json.Value, failures: Vec<PromisedFailure>
+    addresses: Vec<PromisedAddress>, agents: bool
+    /// The kind of caller. `None` is anyone.
+    who: Option<str>, scopes: Vec<str>
+}
+@derive(std.Json)
+priv struct PromisedFailure { name: str, status: u16, fields: std.json.Value }
+@derive(std.Json)
+priv struct PromisedAddress { at: str, success: u16 }
+
+/// Everything callers rely on, as JSON. Keep the one of your last release, and compare later versions with it.
+pub fn promises(t: Table) -> str { std.json.encode(promised(t)) }
+
+priv fn promised(t: Table) -> Promises {
+    let c = t.contract()
+    let operations: Vec<Promise> = Vec.new()
+    for op in c.operations() {
+        let addresses: Vec<PromisedAddress> = Vec.new()
+        for b in t.bindings() { if b.op.name == op.name { addresses.push(PromisedAddress { at: "${b.method.name()} ${b.path.text()}", success: b.success.number() }) } }
+        let failures = op.known.map({ each => PromisedFailure { name: each.type_.name(), status: Status.of(each.problem.kind()).number(), fields: wordless(op.fields_of(each)) } })
+        let (who, scopes): (Option<str>, Vec<str>) = match op.access { .Anyone => (.None, []), .Only { who, scopes } => (.Some(who.clone()), scopes.map({ each => each.text().to_owned() })) }
+        operations.push(Promise {
+            name: op.name.text(), input: wordless(op.input), output: wordless(op.output), failures, addresses, who, scopes
+            agents: c.tools().any({ each => each.operation().name == op.name })
+        })
+    }
+    Promises { app: c.app().name.clone(), version: c.app().version.clone(), operations }
+}
+
+/// The schema without its comments. Nobody's code depends on them.
+priv fn wordless(schema: std.json.Value) -> std.json.Value {
+    let out = std.json.object()
+    let any = false
+    for key in keys(schema) {
+        any = true
+        let inner = get(schema, key) ?? .Null
+        match key {
+            "description" => ()
+            "properties" => {
+                // These keys are fields, and one may well be called "description".
+                let fields = std.json.object()
+                for name in keys(inner) { fields.push(name, wordless(get(inner, name) ?? .Null)) }
+                out.push(key, fields.finish())
+            }
+            "items" | "additionalProperties" => out.push(key, wordless(inner))
+            "oneOf" | "anyOf" => {
+                let cases = std.buf.new<std.json.Value>()
+                for i in 0..inner.len() { if (try inner.at(i)) is .Ok(each) { cases.push(wordless(each)) } }
+                out.push(key, .List { items: cases })
+            }
+            _ => out.push(key, inner)
+        }
+    }
+    if any { out.finish() } else { schema.clone() }
+}
+
+// What can differ
+
+/// One difference between two versions. `at` says where, such as "the answer's #/email".
+@derive(Eq, Show)
+pub enum Difference {
+    OperationGone
+    OperationAdded
+    AddressGone { address: str }
+    AddressAdded { address: str }
+    SuccessChanged { address: str, was: u16, now: u16 }
+    ToolGone
+    ToolAdded
+    /// Anyone could ask, and now only this kind of caller can.
+    Closed { to: str }
+    Opened
+    CallerChanged { was: str, now: str }
+    ScopeAdded { scope: str }
+    ScopeGone { scope: str }
+    FailureAdded { name: str }
+    FailureGone { name: str }
+    StatusChanged { name: str, was: u16, now: u16 }
+    FieldGone { at: str }
+    FieldAdded { at: str }
+    NeededFieldAdded { at: str }
+    NowNeeded { at: str }
+    NowOptional { at: str }
+    NowNull { at: str }
+    NeverNull { at: str }
+    WordAdded { at: str, word: str }
+    WordGone { at: str, word: str }
+    KindChanged { at: str, was: str, now: str }
+    Narrower { at: str }
+    /// Another newtype around the same JSON.
+    Renamed { at: str, was: str, now: str }
+}
+pub fn Difference.text(d: Difference) -> str {
+    match d {
+        .OperationGone => "is gone"
+        .OperationAdded => "is new"
+        .AddressGone { address } => "isn't at ${address} any more"
+        .AddressAdded { address } => "is now at ${address}"
+        .SuccessChanged { address, was, now } => "${address} answered ${was} and now answers ${now}"
+        .ToolGone => "isn't offered to agents any more"
+        .ToolAdded => "is now offered to agents"
+        .Closed { to } => "was open to anyone and is now only for ${to}"
+        .Opened => "is now open to anyone"
+        .CallerChanged { was, now } => "was for ${was} and is now for ${now}"
+        .ScopeAdded { scope } => "now needs the scope ${scope}"
+        .ScopeGone { scope } => "no longer needs the scope ${scope}"
+        .FailureAdded { name } => "can now fail with ${name}"
+        .FailureGone { name } => "can't fail with ${name} any more"
+        .StatusChanged { name, was, now } => "${name} was a ${was} and is now a ${now}"
+        .FieldGone { at } => "${at} is gone"
+        .FieldAdded { at } => "${at} is new"
+        .NeededFieldAdded { at } => "${at} is new, and needed"
+        .NowNeeded { at } => "${at} is now needed"
+        .NowOptional { at } => "${at} may now be left out"
+        .NowNull { at } => "${at} may now be null"
+        .NeverNull { at } => "${at} may not be null any more"
+        .WordAdded { at, word } => "${at} may now be ${word}"
+        .WordGone { at, word } => "${at} may not be ${word} any more"
+        .KindChanged { at, was, now } => "${at} was ${was} and is now ${now}"
+        .Narrower { at } => "${at} takes a smaller range"
+        .Renamed { at, was, now } => "${at} was called ${was} and is now called ${now}"
+    }
+}
+
+/// A difference in one operation, and whether it breaks a caller written for the old version.
+@derive(Eq, Show)
+pub struct Change { pub operation: str, pub difference: Difference, pub breaks: bool }
+
+/// Everything that differs, and the versions it's between.
+pub struct Changes { pub all: Vec<Change>, priv was: str, priv now: str }
+
+/// The text isn't something `promises` wrote.
+@derive(Eq, Show)
+pub struct NotPromises { pub why: str }
+
+/// Callers would break, and the version doesn't say so.
+@derive(Eq, Show)
+pub struct BreaksCallers { pub version: str }
+
+/// What has changed since `was`, which `promises` wrote for an earlier version.
+pub fn changes(was: str, t: Table) -> Changes fails { NotPromises } {
+    let old = std.json.decode<Promises>(was) catch { bad => fail NotPromises { why: bad.format() } }
+    let new = promised(t)
+    let all: Vec<Change> = Vec.new()
+    for a in old.operations {
+        match find_promise(new.operations, a.name) {
+            .Some(i) => a.compare(new.operations[i], mut all)
+            .None => all.push(Change { operation: a.name.clone(), difference: .OperationGone, breaks: true })
+        }
+    }
+    for b in new.operations { if find_promise(old.operations, b.name) is .None { all.push(Change { operation: b.name.clone(), difference: .OperationAdded, breaks: false }) } }
+    Changes { all, was: old.version.clone(), now: new.version.clone() }
+}
+priv fn find_promise(all: [Promise], name: str) -> Option<u64> {
+    for i in 0..all.len() { if all[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// Whether the version says what the changes do. A break needs a new major version, or before 1.0 a new minor one.
+pub fn Changes.fit(c: Changes) -> bool { !c.all.any({ each => each.breaks }) || is_new_major(c.was, c.now) }
+/// Stops a release that would break callers by surprise.
+pub fn Changes.settle(c: Changes) fails { BreaksCallers } { if !c.fit() { fail BreaksCallers { version: c.now.clone() } } }
+priv fn is_new_major(was: str, now: str) -> bool {
+    let (.Some(a), .Some(b)) = (numbers(was), numbers(now)) else { return false }
+    b.0 > a.0 || (a.0 == 0 && b.1 > a.1)
+}
+priv fn numbers(version: str) -> Option<(u64, u64)> {
+    let parts = std.text.split(version, ".")
+    if parts.len() < 3 { return .None }
+    let major: Option<u64> = try std.num.parse_u64(parts[0])
+    let minor: Option<u64> = try std.num.parse_u64(parts[1])
+    .Some((major?, minor?))
+}
+
+/// One line for each change, those that break callers first, and what to do about them.
+pub fn Changes.text(c: Changes) -> str {
+    let out = ""
+    for breaking in [true, false] {
+        for each in c.all { if each.breaks == breaking { out.push("${each.operation}: ${if breaking { "BREAKS " } else { "" }}${each.difference.text()}\n") } }
+    }
+    if !c.fit() { out.push("\nThat breaks callers of ${c.was}, and ${c.now} doesn't say so. Undo it, or make it a new ${if c.was.starts_with("0.") { "minor" } else { "major" }} version.\n") }
+    out
+}
+
+// Comparing
+
+priv fn Promise.compare(a: Promise, b: Promise, mut all: Vec<Change>) {
+    let found: Vec<(Difference, bool)> = Vec.new()
+    for x in a.addresses {
+        match find_address(b.addresses, x.at) {
+            .None => found.push((.AddressGone { address: x.at.clone() }, true))
+            .Some(now) => if now != x.success { found.push((.SuccessChanged { address: x.at.clone(), was: x.success, now }, true)) }
+        }
+    }
+    for y in b.addresses { if find_address(a.addresses, y.at) is .None { found.push((.AddressAdded { address: y.at.clone() }, false)) } }
+    if a.agents && !b.agents { found.push((.ToolGone, true)) }
+    if !a.agents && b.agents { found.push((.ToolAdded, false)) }
+    match (a.who, b.who) {
+        (.None, .Some(to)) => found.push((.Closed { to: to.clone() }, true))
+        (.Some(_), .None) => found.push((.Opened, false))
+        (.Some(was), .Some(now)) => if was != now { found.push((.CallerChanged { was: was.clone(), now: now.clone() }, true)) }
+        (.None, .None) => ()
+    }
+    if a.who is .Some(_) && b.who is .Some(_) {
+        for each in b.scopes { if !a.scopes.contains(each) { found.push((.ScopeAdded { scope: each.clone() }, true)) } }
+        for each in a.scopes { if !b.scopes.contains(each) { found.push((.ScopeGone { scope: each.clone() }, false)) } }
+    }
+
+    // An agent reads a tool's schema before it calls it, so for a tool with no address nothing below is a surprise.
+    let known_by_heart = !a.addresses.is_empty()
+    let sent = Walk { sent: true, found: [] }
+    sent.values(Shape.of(a.input), Shape.of(b.input), "the input's #")
+    let received = Walk { sent: false, found: [] }
+    received.values(Shape.of(a.output), Shape.of(b.output), "the answer's #")
+    for x in a.failures {
+        let i = find_failure(b.failures, x.name)
+        let .Some(k) = i else { received.note(.FailureGone { name: x.name.clone() }, false); continue }
+        if x.status != b.failures[k].status { received.note(.StatusChanged { name: x.name.clone(), was: x.status, now: b.failures[k].status }, true) }
+        received.values(Shape.Fields(shape_fields(x.fields)), Shape.Fields(shape_fields(b.failures[k].fields)), "${x.name}'s #")
+    }
+    for y in b.failures { if find_failure(a.failures, y.name) is .None { received.note(.FailureAdded { name: y.name.clone() }, true) } }
+    for walk in [sent, received] { for each in walk.found { found.push((each.0.clone(), each.1 && known_by_heart)) } }
+
+    for each in found { all.push(Change { operation: a.name.clone(), difference: each.0.clone(), breaks: each.1 }) }
+}
+priv fn find_address(all: [PromisedAddress], at: str) -> Option<u16> {
+    for each in all { if each.at == at { return .Some(each.success) } }
+    .None
+}
+priv fn find_failure(all: [PromisedFailure], name: str) -> Option<u64> {
+    for i in 0..all.len() { if all[i].name == name { return .Some(i) } }
+    .None
+}
+
+/// Goes through two shapes side by side. Which way the value travels decides what breaks:
+/// we may accept more from callers and give them less choice, but never the other way round.
+priv struct Walk { sent: bool, found: Vec<(Difference, bool)> }
+priv fn Walk.note(mut w: Walk, move difference: Difference, breaks: bool) { w.found.push((difference, breaks)) }
+
+priv fn Walk.values(mut w: Walk, was: Shape, now: Shape, at: str) {
+    if was is .Newtype { name: a, .. } && now is .Newtype { name: b, .. } && a != b { w.note(.Renamed { at: at.clone(), was: a.clone(), now: b.clone() }, false) }
+    let (old, new) = (was.plainly(), now.plainly())
+    match (old, new) {
+        (.OrNull(a), .OrNull(b)) => return w.values(a[0], b[0], at)
+        (.OrNull(a), _) => { if w.sent { w.note(.NeverNull { at: at.clone() }, true) }; return w.values(a[0], new, at) }
+        (_, .OrNull(b)) => { w.note(.NowNull { at: at.clone() }, !w.sent); return w.values(old, b[0], at) }
+        _ => ()
+    }
+    if cases_of(old) is .Some(a) && cases_of(new) is .Some(b) { return w.cases(a, b, at) }
+    let fine = match (old, new) {
+        (.Fields(a), .Fields(b)) => return w.fields(a, b, at)
+        (.List(a), .List(b)) | (.Named(a), .Named(b)) => return w.values(a[0], b[0], "${at}/*")
+        (.Whole { least: a, most: c }, .Whole { least: b, most: d }) => {
+            // A caller who receives a number takes any.
+            if w.sent && (is_above(b, a) || is_below(d, c)) { w.note(.Narrower { at: at.clone() }, true) }
+            return ()
+        }
+        // Whole numbers are numbers, words are text, and `Anything` is what it says.
+        (.Whole { .. }, .Fraction) | (.Choice(_), .Text) | (_, .Anything) => w.sent || old is .Anything
+        (.Fraction, .Whole { .. }) | (.Text, .Choice(_)) | (.Anything, _) => !w.sent
+        _ => old == new
+    }
+    if !fine { w.note(.KindChanged { at: at.clone(), was: old.words(), now: new.words() }, true) }
+}
+priv fn is_above(now: Option<i64>, was: Option<i64>) -> bool { match (now, was) { (.Some(b), .Some(a)) => b > a, (.Some(_), .None) => true, (.None, _) => false } }
+priv fn is_below(now: Option<u64>, was: Option<u64>) -> bool { match (now, was) { (.Some(b), .Some(a)) => b < a, (.Some(_), .None) => true, (.None, _) => false } }
+
+priv fn Walk.fields(mut w: Walk, a: [ShapeField], b: [ShapeField], at: str) {
+    for old in a {
+        let here = "${at}/${old.name}"
+        let i: Option<u64> = .None
+        for j in 0..b.len() { if b[j].name == old.name { i = .Some(j) } }
+        let .Some(k) = i else { w.note(.FieldGone { at: here }, true); continue }
+        let new = b[k]
+        // Blood lets a missing value also be `null`. That's one change, so we say it once.
+        if old.required == new.required { w.values(old.shape, new.shape, here); continue }
+        if new.required { if w.sent { w.note(.NowNeeded { at: here.clone() }, true) } } else { w.note(.NowOptional { at: here.clone() }, !w.sent) }
+        w.values(old.shape.present(), new.shape.present(), here)
+    }
+    for new in b {
+        if a.any({ each => each.name == new.name }) { continue }
+        let here = "${at}/${new.name}"
+        if w.sent && new.required { w.note(.NeededFieldAdded { at: here }, true) } else { w.note(.FieldAdded { at: here }, false) }
+    }
+}
+
+/// The cases of a union by name, each with what it holds. Plain words hold nothing.
+priv struct CaseShape { name: str, holds: Option<Shape> }
+priv fn cases_of(shape: Shape) -> Option<Vec<CaseShape>> {
+    let out: Vec<CaseShape> = Vec.new()
+    match shape {
+        .Choice(words) => for each in words { out.push(CaseShape { name: each.clone(), holds: .None }) }
+        .OneOf(all) => for each in all { out.push(case_of(each)?) }
+        _ => return .None
+    }
+    .Some(out)
+}
+priv fn case_of(shape: Shape) -> Option<CaseShape> {
+    match shape {
+        .Choice(words) => .Some(CaseShape { name: words[0].clone(), holds: .None })
+        .Fields(all) => {
+            // `@std.Json(tag: "kind")` writes the name into a field.
+            for each in all { if each.shape is .Choice(words) && words.len() == 1 { return .Some(CaseShape { name: words[0].clone(), holds: .Some(shape.clone()) }) } }
+            if all.len() == 1 { .Some(CaseShape { name: all[0].name.clone(), holds: .Some(all[0].shape.clone()) }) } else { .None }
+        }
+        _ => .None
+    }
+}
+priv fn Walk.cases(mut w: Walk, a: [CaseShape], b: [CaseShape], at: str) {
+    for old in a {
+        let i: Option<u64> = .None
+        for j in 0..b.len() { if b[j].name == old.name { i = .Some(j) } }
+        let .Some(k) = i else { w.note(.WordGone { at: at.clone(), word: old.name.clone() }, w.sent); continue }
+        match (old.holds, b[k].holds) {
+            (.Some(x), .Some(y)) => w.values(x, y, "${at}/${old.name}")
+            (.None, .None) => ()
+            (.None, .Some(_)) => w.note(.KindChanged { at: "${at}/${old.name}", was: "a word", now: "an object" }, true)
+            (.Some(_), .None) => w.note(.KindChanged { at: "${at}/${old.name}", was: "an object", now: "a word" }, true)
+        }
+    }
+    for new in b { if !a.any({ each => each.name == new.name }) { w.note(.WordAdded { at: at.clone(), word: new.name.clone() }, !w.sent) } }
+}
+
+priv fn Shape.words(s: Shape) -> str {
+    match s {
+        .Text => "text", .Whole { .. } => "a whole number", .Fraction => "a number", .Truth => "true or false"
+        .Choice(_) => "one of a few words", .List(_) => "a list", .Named(_) => "a map", .Fields(_) => "an object", .OneOf(_) => "a union"
+        .OrNull(value) => "${value[0].words()} or null", .Newtype { name, .. } => name.clone(), .Anything => "anything"
+    }
+}

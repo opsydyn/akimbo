@@ -1,0 +1,584 @@
+{
+  "app": "rooms",
+  "version": "0.1.0",
+  "operations": [
+    {
+      "name": "move_booking",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "BookingId",
+            "type": "integer",
+            "minimum": 0
+          },
+          "slot": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slot"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "BookingId",
+            "type": "integer",
+            "minimum": 0
+          },
+          "slot": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "to": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "from",
+              "to"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "slot"
+        ]
+      },
+      "failures": [
+        {
+          "name": "NoSuchBooking",
+          "status": 404,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "BookingId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "addresses": [
+        {
+          "at": "PUT /bookings/{id}/slot",
+          "success": 200
+        }
+      ],
+      "agents": false,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "cancel_booking",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "BookingId",
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "BookingId",
+            "type": "integer",
+            "minimum": 0
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "failures": [
+        {
+          "name": "NoSuchBooking",
+          "status": 404,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "BookingId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "addresses": [
+        {
+          "at": "DELETE /bookings/{id}",
+          "success": 200
+        }
+      ],
+      "agents": false,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "find_room",
+      "input": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string"
+          },
+          "people": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "default": 1
+          },
+          "tall": {
+            "type": "number",
+            "default": 2.0
+          }
+        },
+        "required": [
+          "room"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string"
+          },
+          "people": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "tall": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "room",
+          "people",
+          "tall"
+        ]
+      },
+      "failures": [
+        {
+          "name": "NoSuchBooking",
+          "status": 404,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "BookingId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "addresses": [
+        {
+          "at": "GET /rooms/{room}",
+          "success": 200
+        },
+        {
+          "at": "QUERY /rooms/{room}",
+          "success": 200
+        }
+      ],
+      "agents": false,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "list_rooms",
+      "input": {
+        "type": "object",
+        "properties": {}
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        }
+      },
+      "failures": [],
+      "addresses": [
+        {
+          "at": "GET /rooms",
+          "success": 200
+        }
+      ],
+      "agents": true,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "search_bookings",
+      "input": {
+        "oneOf": [
+          {
+            "type": "object",
+            "properties": {
+              "ByRoom": {
+                "type": "object",
+                "properties": {
+                  "room": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "room"
+                ]
+              }
+            },
+            "required": [
+              "ByRoom"
+            ],
+            "additionalProperties": false
+          },
+          {
+            "type": "object",
+            "properties": {
+              "ByPerson": {
+                "type": "object",
+                "properties": {
+                  "person": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "person"
+                ]
+              }
+            },
+            "required": [
+              "ByPerson"
+            ],
+            "additionalProperties": false
+          }
+        ]
+      },
+      "output": {
+        "type": "array",
+        "items": {
+          "title": "BookingId",
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "failures": [],
+      "addresses": [
+        {
+          "at": "QUERY /bookings/search",
+          "success": 200
+        }
+      ],
+      "agents": true,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "describe_room",
+      "input": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string"
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Red",
+                  "Blue"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "room"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "colour": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "Red",
+                  "Blue"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "price": {
+            "oneOf": [
+              {
+                "const": "Free"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "PerHour": {
+                    "type": "object",
+                    "properties": {
+                      "cents": {
+                        "type": "integer",
+                        "minimum": 0
+                      }
+                    },
+                    "required": [
+                      "cents"
+                    ]
+                  }
+                },
+                "required": [
+                  "PerHour"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          },
+          "sale": {
+            "anyOf": [
+              {
+                "oneOf": [
+                  {
+                    "const": "Free"
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "PerHour": {
+                        "type": "object",
+                        "properties": {
+                          "cents": {
+                            "type": "integer",
+                            "minimum": 0
+                          }
+                        },
+                        "required": [
+                          "cents"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "PerHour"
+                    ],
+                    "additionalProperties": false
+                  }
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "seats": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            }
+          },
+          "sizes": {
+            "type": "array",
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          },
+          "open": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "price",
+          "seats",
+          "sizes",
+          "open"
+        ]
+      },
+      "failures": [],
+      "addresses": [
+        {
+          "at": "GET /rooms/{room}/details",
+          "success": 200
+        }
+      ],
+      "agents": false,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "suggest_room",
+      "input": {
+        "type": "object",
+        "properties": {
+          "people": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          }
+        },
+        "required": [
+          "people"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string"
+          },
+          "people": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "tall": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "room",
+          "people",
+          "tall"
+        ]
+      },
+      "failures": [],
+      "addresses": [],
+      "agents": true,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "close_room",
+      "input": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "why"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "room": {
+            "type": "string"
+          },
+          "by": {
+            "type": "string"
+          },
+          "why": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "room",
+          "by",
+          "why"
+        ]
+      },
+      "failures": [],
+      "addresses": [
+        {
+          "at": "POST /rooms/{room}/close",
+          "success": 200
+        }
+      ],
+      "agents": true,
+      "who": "Staff",
+      "scopes": [
+        "staff"
+      ]
+    }
+  ]
+}

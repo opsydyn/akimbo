@@ -463,7 +463,7 @@ test "our own page may try things out, but only on this machine" {
 
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 /// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`. With `ROOMS_FOLLOWS` it fetches that service's keys itself.
-pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys } {
+pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys } {
     // How an app follows a real service.
     provide { http.Client.Host } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) && issuer.starts_with("https://") {
@@ -488,6 +488,12 @@ pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimb
     let sites = akimbo.Sites.of(["http://localhost:8101"])?
     provide { std.sys.Host, Rooms, Badges, akimbo.Guarded(API.open_to(sites).documented()) } {
         if std.sys.Env.var("PRINT_OPENAPI") is .Some(_) { return std.sys.Stdio.write_out(akimbo.openapi(API))? }
+        if std.sys.Env.var("PRINT_PROMISES") is .Some(_) { return std.sys.Stdio.write_out(akimbo.promises(API))? }
+        if std.sys.Env.var("COMPARE_WITH") is .Some(path) {
+            let found = akimbo.changes(std.sys.Fs.read_text(path)?, API)?
+            std.sys.Stdio.write_out(found.text())?
+            return found.settle()?
+        }
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }
         http.serve(8096)?

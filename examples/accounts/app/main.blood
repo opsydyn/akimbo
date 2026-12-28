@@ -48,6 +48,17 @@ pub fn main() -> u8 {
             std.sys.Stdio.write_out(akimbo.access_list(API)) ?? ()
             return 0
         }
+        if std.sys.Env.var("PRINT_PROMISES") is .Some(_) {
+            std.sys.Stdio.write_out(akimbo.promises(API)) ?? ()
+            return 0
+        }
+        if std.sys.Env.var("COMPARE_WITH") is .Some(old) {
+            // 1 when callers would break, 2 when we can't tell.
+            let was = std.sys.Fs.read_text(old) catch { _ => { std.sys.Stdio.eprintln("can't read ${old}"); return 2 } }
+            let found = akimbo.changes(was, API) catch { bad => { std.sys.Stdio.eprintln("can't compare with ${old}: ${bad.why}"); return 2 } }
+            std.sys.Stdio.write_out(found.text()) ?? ()
+            return if found.fit() { 0 } else { 1 }
+        }
         let path = std.sys.Env.var("ACCOUNTS_FILE") ?? "accounts.jsonl"
         let why = try {
             provide { storage.LogFile(path), Accounts, akimbo.Server(API) } { http.serve(8096)? }

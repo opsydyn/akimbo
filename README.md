@@ -66,6 +66,22 @@ This puts an OpenAPI document at `/openapi.json`, and a page to read and try the
 
 `akimbo.openapi(API)` prints an OpenAPI 3.2 document and `akimbo.effect_client(API)` a typed client, both from the table above, without serving anything. See `conformance/openapi` and `clients/effect`.
 
+## Change it safely
+
+```rust
+akimbo.promises(API)          // what callers rely on, as JSON to keep with a release
+akimbo.changes(was, API)?     // what's different now, and what breaks them
+```
+
+```
+find_account: BREAKS the answer's #/email is gone
+find_account: the answer's #/created_at is new
+
+That breaks callers of 1.0.0, and 1.1.0 doesn't say so. Undo it, or make it a new major version.
+```
+
+So a break is something you decide, by changing `version` in `akimbo.App`. Before 1.0, a new minor version is enough. See the last lines of `examples/orders/main.blood` for how an app offers this to a build.
+
 ## Web pages
 
 A web page can't use your API until you name the site it comes from, your own included:

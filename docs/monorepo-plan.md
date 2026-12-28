@@ -78,6 +78,7 @@ akimbo/
     mcp/                 recorded MCP requests, the official client, and changing sign-in keys
     openapi/             the OpenAPI documents, and a check that they are true
     access/              who can ask for what, one line an operation
+    promises/            what callers of the last release rely on
     rooms/               an app of awkward cases, called by the Effect client
     browser/             a web page that uses rooms, in a real browser
 ```
@@ -251,7 +252,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
-| `effect.blood`, `openapi.blood` | `publishing` |
+| `effect.blood`, `openapi.blood`, `reference.blood`, `change.blood` | `publishing` |
 
 ## Tooling
 
@@ -275,6 +276,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
 11. A page in a real browser can use the API from a site it knows, and from no other. `/docs` works and contacts nobody else
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, and the new key works without a restart
+13. Nothing breaks callers of the last release, unless the version says so. A client generated earlier agrees about what would
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

@@ -37,7 +37,8 @@ pub fn is_required(schema: std.json.Value, name: str) -> bool {
 @derive(Eq, Show)
 pub enum Shape {
     Text
-    Whole
+    /// Between these, when Blood says so. It doesn't say how far a `u64` goes, or a `where`.
+    Whole { least: Option<i64>, most: Option<u64> }
     Fraction
     Truth
     /// One of these words.
@@ -85,7 +86,7 @@ priv fn unnamed(schema: std.json.Value) -> Shape {
 priv fn plain(schema: std.json.Value, kind: str) -> Shape {
     match kind {
         "string" => match get(schema, "enum") { .Some(words) => .Choice(items(words).map({ each => each.as_str() ?? "" })), .None => .Text }
-        "integer" => .Whole
+        "integer" => .Whole { least: least_of(schema), most: most_of(schema) }
         "number" => .Fraction
         "boolean" => .Truth
         "array" => .List([Shape.of(get(schema, "items") ?? .Null)])
@@ -96,6 +97,8 @@ priv fn plain(schema: std.json.Value, kind: str) -> Shape {
         _ => .Anything
     }
 }
+priv fn least_of(schema: std.json.Value) -> Option<i64> { try std.num.parse_i64(get(schema, "minimum")?.encode()) }
+priv fn most_of(schema: std.json.Value) -> Option<u64> { try std.num.parse_u64(get(schema, "maximum")?.encode()) }
 pub fn shape_fields(schema: std.json.Value) -> Vec<ShapeField> {
     let props = get(schema, "properties") ?? .Null
     keys(props).map({ name => ShapeField { name: name.clone(), required: is_required(schema, name), shape: Shape.of(get(props, name) ?? .Null) } })
@@ -116,7 +119,7 @@ pub fn Shape.newtypes(s: Shape, mut out: Vec<Shape>) {
         .Newtype { holds, .. } => { holds[0].newtypes(mut out); if !out.contains(s) { out.push(s.clone()) } }
         .List(all) | .Named(all) | .OneOf(all) | .OrNull(all) => for each in all { each.newtypes(mut out) }
         .Fields(all) => for each in all { each.shape.newtypes(mut out) }
-        .Text | .Whole | .Fraction | .Truth | .Choice(_) | .Anything => ()
+        .Text | .Whole { .. } | .Fraction | .Truth | .Choice(_) | .Anything => ()
     }
 }
 /// Always a JSON object, never `null`.

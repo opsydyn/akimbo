@@ -67,7 +67,7 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 
 - [ ] Record and replay: turn a request into a test that needs no database (pattern tested in v0.0.23)
 - [ ] Probe: try an operation as different callers without starting a server
-- [ ] Contract comparison: show which changes would break existing clients, and run it in CI
+- [x] Contract comparison: show which changes would break existing clients, and run it in CI (prototype: `akimbo.changes`)
 
 ### 5. Fast
 
@@ -200,6 +200,20 @@ A recording layer wraps each capability and keeps its answers. Replaying uses th
 - **Privacy first.** Recordings can hold personal data. Recording is off by default, and values must be scrubbed before anything is saved.
 - **Less boilerplate.** Today the two layers are written by hand for each capability. Find out whether a Blood derive can generate them.
 - **No silent gaps.** Replaying should fail if the workflow asks something the recording doesn't have. The first test quietly answered `false` instead.
+
+## Design: what breaks callers
+
+`akimbo.promises(API)` writes down what callers rely on. `akimbo.changes(was, API)` compares a later version with it, and gives a typed list.
+
+- **The direction decides.** We may accept more from callers and give them less choice, never the other way round. So a new word in an enum is fine to receive and breaks callers when we send it: an Effect client refuses an answer it can't read.
+- **A new kind of failure breaks,** decided on 28 December 2026. The call failed anyway, but an old client can no longer say why.
+- **A break needs a version that says so:** a new major one, or a new minor one before 1.0. It's accepted in code, where a review sees it.
+- **We compare with the last release,** not the last commit, so what was never released can still change freely. `./check --release` writes it down, and only after everything else has passed.
+- **Agents read a tool's schema before they call it,** so for a tool with no address only its disappearance, or a closed door, breaks anything.
+- **Words don't count:** comments and titles aren't written down.
+- **Checked against a real client.** `clients/effect/changes.ts` gives an old client the new answers.
+
+It can't see a range from a `where`, which Blood leaves out of its schemas, or a change of meaning. It reports a renamed newtype but doesn't call it a break: old clients still work, though code changes when a new one is generated. A path parameter that only gets another name counts as a break, because the address is written differently.
 
 ## Design: API explorer
 

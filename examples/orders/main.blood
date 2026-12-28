@@ -127,9 +127,15 @@ layer TwoSessions: akimbo.SignIn {
     fn home() -> Option<akimbo.Home> { .None }
 }
 
-pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict } {
     provide { std.sys.Host, TwoOrders, TwoSessions, Orders, akimbo.Guarded(API.documented()) } {
         if std.sys.Env.var("PRINT_OPENAPI") is .Some(_) { return std.sys.Stdio.write_out(akimbo.openapi(API))? }
+        if std.sys.Env.var("PRINT_PROMISES") is .Some(_) { return std.sys.Stdio.write_out(akimbo.promises(API))? }
+        if std.sys.Env.var("COMPARE_WITH") is .Some(path) {
+            let found = akimbo.changes(std.sys.Fs.read_text(path)?, API)?
+            std.sys.Stdio.write_out(found.text())?
+            return found.settle()?
+        }
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         http.serve(8096)?
     }

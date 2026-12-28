@@ -1,0 +1,128 @@
+{
+  "app": "accounts",
+  "version": "1.0.0",
+  "operations": [
+    {
+      "name": "find_account",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "AccountId",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "AccountId",
+            "type": "integer",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "email"
+        ]
+      },
+      "failures": [
+        {
+          "name": "NoSuchAccount",
+          "status": 404,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "AccountId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "addresses": [
+        {
+          "at": "GET /accounts/{id}",
+          "success": 200
+        }
+      ],
+      "agents": true,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "register_account",
+      "input": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "email"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "AccountId",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "failures": [
+        {
+          "name": "EmailTaken",
+          "status": 409,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "email": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "email"
+            ]
+          }
+        }
+      ],
+      "addresses": [
+        {
+          "at": "POST /accounts",
+          "success": 201
+        }
+      ],
+      "agents": false,
+      "who": null,
+      "scopes": []
+    }
+  ]
+}

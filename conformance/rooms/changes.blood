@@ -1,0 +1,173 @@
+/// What became of the API in `changes_old.blood`: one of everything that can change.
+namespace rooms.changes
+
+@derive(akimbo.Value)
+enum Hue { Blue, Green }
+@derive(akimbo.Value)
+enum Price { Free, PerHour { cents: u32, vat: u8 }, PerDay { cents: u32 } }
+@derive(Copy, akimbo.Newtype)
+struct ItemId { raw: u64 }
+/// A thing, in other words.
+@derive(akimbo.Value)
+struct Thing { id: ItemId, name: Option<str>, hue: Hue, price: Price, hues: Vec<Hue>, size: u64, description: f64 }
+
+/// Find any thing.
+@derive(akimbo.Query)
+struct Find { id: ItemId, hue: Option<Hue>, near: str, limit: u16, words: Option<str>, order: Option<str>, page: u64 }
+@derive(akimbo.Problems)
+enum FindFailed { Missing { id: str }, Sold, Lent }
+impl akimbo.Failure for rooms.changes.FindFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .Missing => .NotFound("Nothing there"), .Sold => .Forbidden("Sold"), .Lent => .Conflict("Lent") } } }
+impl akimbo.Answers<Thing, FindFailed> for Find {}
+/// Keep a thing.
+@derive(akimbo.Command)
+struct Keep { id: u64 }
+impl akimbo.Answers<bool, akimbo.Never> for Keep {}
+/// Suggest a thing. Only agents may.
+@derive(akimbo.Query)
+struct Hint { subject: str }
+impl akimbo.Answers<Thing, akimbo.Never> for Hint {}
+struct Keeper {}
+impl akimbo.Caller for Keeper {
+    fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("keys")] }
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Keeper {}) }
+}
+/// Lock up.
+@derive(akimbo.Command)
+struct Lock { id: u64 }
+impl akimbo.Answers<bool, akimbo.Never> for Lock {}
+/// Count things.
+@derive(akimbo.Query)
+struct Count {}
+impl akimbo.Answers<u64, akimbo.Never> for Count {}
+
+@derive(akimbo.Routes)
+enum Route { Find(Find), Keep(akimbo.By<Keeper, Keep>), Hint(Hint), Lock(akimbo.By<Keeper, Lock>), Count(Count) }
+priv fn made(version: str) -> akimbo.Table {
+    akimbo.table<Route>(akimbo.App { name: "things", version: version.clone() }, [
+        Find.operation().get("/things/{id}"),
+        Keep.operation().post("/keep/{id}"),
+        Lock.operation().post("/lock").created(),
+        Count.operation().get("/count"),
+    ], [Hint.operation().tool(), Count.operation().tool()])
+}
+
+/// The changes alone, without the advice at the end.
+priv fn told(c: akimbo.Changes) -> Vec<str> { std.text.split(std.text.split(c.text(), "\n\n")[0], "\n") }
+
+test "every kind of change is found, and judged by which way it travels" {
+    let found = akimbo.changes(akimbo.promises(old.made("1.4.0")), made("1.5.0"))?
+    assert told(found) == [
+        "find: BREAKS isn't offered to agents any more"
+        "find: BREAKS the input's #/hue may not be Red any more"
+        "find: BREAKS the input's #/near is now needed"
+        "find: BREAKS the input's #/limit takes a smaller range"
+        "find: BREAKS the input's #/old is gone"
+        "find: BREAKS the input's #/page is new, and needed"
+        "find: BREAKS the answer's #/name may now be left out"
+        "find: BREAKS the answer's #/note is gone"
+        "find: BREAKS the answer's #/hue may now be Green"
+        "find: BREAKS the answer's #/price may now be PerDay"
+        "find: BREAKS the answer's #/hues/* may now be Green"
+        "find: BREAKS the answer's #/description was text and is now a number"
+        "find: BREAKS Missing's #/id was a whole number and is now text"
+        "find: BREAKS Sold was a 409 and is now a 403"
+        "find: BREAKS can now fail with Lent"
+        "drop: BREAKS is gone"
+        "keep: BREAKS isn't at POST /things/{id}/keep any more"
+        "keep: BREAKS was open to anyone and is now only for Keeper"
+        "lock: BREAKS POST /lock answered 200 and now answers 201"
+        "lock: BREAKS now needs the scope keys"
+        "find: the input's #/id was called ThingId and is now called ItemId"
+        "find: the input's #/hue may now be Green"
+        "find: the input's #/words may now be left out"
+        "find: the input's #/order is new"
+        "find: the answer's #/id was called ThingId and is now called ItemId"
+        "find: the answer's #/hue may not be Red any more"
+        "find: the answer's #/price/PerHour/vat is new"
+        "find: the answer's #/hues/* may not be Red any more"
+        "find: can't fail with Hidden any more"
+        "keep: is now at POST /keep/{id}"
+        "hint: the input's #/topic is gone"
+        "hint: the input's #/subject is new, and needed"
+        "hint: the answer's #/id was called ThingId and is now called ItemId"
+        "hint: the answer's #/name may now be left out"
+        "hint: the answer's #/note is gone"
+        "hint: the answer's #/hue may not be Red any more"
+        "hint: the answer's #/hue may now be Green"
+        "hint: the answer's #/price/PerHour/vat is new"
+        "hint: the answer's #/price may now be PerDay"
+        "hint: the answer's #/hues/* may not be Red any more"
+        "hint: the answer's #/hues/* may now be Green"
+        "hint: the answer's #/description was text and is now a number"
+        "count: is new"
+    ]
+    // And the other way round, which has the opposite of each.
+    let back = akimbo.changes(akimbo.promises(made("1.4.0")), old.made("1.5.0"))?
+    assert told(back) == [
+        "find: BREAKS the input's #/hue may not be Green any more"
+        "find: BREAKS the input's #/words is now needed"
+        "find: BREAKS the input's #/order is gone"
+        "find: BREAKS the input's #/page is gone"
+        "find: BREAKS the answer's #/hue may now be Red"
+        "find: BREAKS the answer's #/price/PerHour/vat is gone"
+        "find: BREAKS the answer's #/hues/* may now be Red"
+        "find: BREAKS the answer's #/description was a number and is now text"
+        "find: BREAKS Missing's #/id was text and is now a whole number"
+        "find: BREAKS Sold was a 403 and is now a 409"
+        "find: BREAKS can now fail with Hidden"
+        "keep: BREAKS isn't at POST /keep/{id} any more"
+        "lock: BREAKS POST /lock answered 201 and now answers 200"
+        "count: BREAKS is gone"
+        "find: is now offered to agents"
+        "find: the input's #/id was called ItemId and is now called ThingId"
+        "find: the input's #/hue may now be Red"
+        "find: the input's #/near may now be left out"
+        "find: the input's #/old is new"
+        "find: the answer's #/id was called ItemId and is now called ThingId"
+        "find: the answer's #/hue may not be Green any more"
+        "find: the answer's #/price may not be PerDay any more"
+        "find: the answer's #/hues/* may not be Green any more"
+        "find: the answer's #/note is new"
+        "find: can't fail with Lent any more"
+        "keep: is now at POST /things/{id}/keep"
+        "keep: is now open to anyone"
+        "hint: the input's #/subject is gone"
+        "hint: the input's #/topic is new, and needed"
+        "hint: the answer's #/id was called ItemId and is now called ThingId"
+        "hint: the answer's #/hue may not be Green any more"
+        "hint: the answer's #/hue may now be Red"
+        "hint: the answer's #/price/PerHour/vat is gone"
+        "hint: the answer's #/price may not be PerDay any more"
+        "hint: the answer's #/hues/* may not be Green any more"
+        "hint: the answer's #/hues/* may now be Red"
+        "hint: the answer's #/description was a number and is now text"
+        "hint: the answer's #/note is new"
+        "lock: no longer needs the scope keys"
+        "drop: is new"
+    ]
+}
+
+test "nothing changes by itself, and words don't count" {
+    let same = akimbo.changes(akimbo.promises(old.made("1.4.0")), old.made("1.4.1"))?
+    assert same.all == [] && same.fit() && same.text() == ""
+    let written = akimbo.promises(old.made("1.4.0"))
+    assert !written.contains("Nobody relies") && written.contains("\"description\":{\"type\":\"string\"}")
+}
+
+test "the advice names the versions" {
+    assert akimbo.changes(akimbo.promises(old.made("1.4.0")), made("1.5.0"))?.text().ends_with("\n\nThat breaks callers of 1.4.0, and 1.5.0 doesn't say so. Undo it, or make it a new major version.\n")
+    assert akimbo.changes(akimbo.promises(old.made("0.4.0")), made("0.4.1"))?.text().ends_with("make it a new minor version.\n")
+    assert (try akimbo.changes(akimbo.promises(old.made("1.4.0")), made("1.5.0"))?.settle()) is .Err(bad) && bad.version == "1.5.0"
+}
+
+test "a break needs a version that says so" {
+    let was = akimbo.promises(old.made("1.4.0"))
+    for bad in ["1.4.0", "1.5.0", "0.9.0", "two", "", "2"] { assert !akimbo.changes(was, made(bad))?.fit() }
+    for good in ["2.0.0", "3.1.0", "2.0.0-beta"] { assert akimbo.changes(was, made(good))?.fit() }
+    let young = akimbo.promises(old.made("0.4.2"))
+    assert !akimbo.changes(young, made("0.4.3"))?.fit() && akimbo.changes(young, made("0.5.0"))?.fit() && akimbo.changes(young, made("1.0.0"))?.fit()
+}
+
+test "only what we wrote can be compared" {
+    for bad in ["", "{}", "[1]", "{\"openapi\":\"3.2.0\"}"] { assert (try akimbo.changes(bad, made("1.0.0"))) is .Err(_) }
+}

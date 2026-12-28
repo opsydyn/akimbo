@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Everything that must pass before a commit. ./check --update accepts new answers and a new client.
+# ./check --release also writes down what callers may rely on from now on.
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.blood/bin:$PATH" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
@@ -36,6 +37,12 @@ for app in accounts orders rooms; do
   PRINT_ACCESS=1 "build/$app" > "build/$app.access"
   same "conformance/access/$app.txt" "build/$app.access"
 done
+
+step "Promises: nothing breaks callers of the last release"
+for app in accounts orders rooms; do
+  COMPARE_WITH="conformance/promises/$app.json" "build/$app"
+done
+(cd clients/effect && node changes.ts)
 
 step "OpenAPI: up to date"
 for app in accounts orders rooms; do
@@ -87,5 +94,11 @@ step "Signing in, by the official MCP client"
 
 step "Sign-in keys that change, from a service that hangs (about 45 s)"
 (cd conformance/mcp && node keys.mjs)
+
+# Last, so only what passed is ever promised.
+if [ "$UPDATE" = "--release" ]; then
+  for app in accounts orders rooms; do PRINT_PROMISES=1 "build/$app" | python3 -m json.tool --indent 2 --no-ensure-ascii > "conformance/promises/$app.json"; done
+  echo "Released: later versions are compared with this one."
+fi
 
 printf '\nAll checks passed.\n'

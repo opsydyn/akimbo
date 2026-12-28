@@ -106,7 +106,7 @@ priv fn slot(op: Described, name: str, source: Source) -> Slot {
         // `mistakes` reports a path field the operation doesn't have.
         .None => .Text
         .Some(schema) => match Shape.of(schema).present().plainly() {
-            .Whole => .Whole
+            .Whole { .. } => .Whole
             .Fraction => .Fraction
             .Truth => .Truth
             .Text | .Choice(_) => .Text

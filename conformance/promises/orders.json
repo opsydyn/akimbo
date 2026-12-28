@@ -1,0 +1,172 @@
+{
+  "app": "orders",
+  "version": "1.0.0",
+  "operations": [
+    {
+      "name": "find_order",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "OrderId",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "OrderId",
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Packing",
+              "Shipped",
+              "Cancelled"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "failures": [
+        {
+          "name": "NoSuchOrder",
+          "status": 404,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "OrderId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "addresses": [
+        {
+          "at": "GET /orders/{id}",
+          "success": 200
+        }
+      ],
+      "agents": true,
+      "who": null,
+      "scopes": []
+    },
+    {
+      "name": "cancel_order",
+      "input": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "OrderId",
+            "type": "integer",
+            "minimum": 0
+          }
+        },
+        "required": [
+          "id"
+        ]
+      },
+      "output": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "title": "OrderId",
+            "type": "integer",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "Packing",
+              "Shipped",
+              "Cancelled"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "status"
+        ]
+      },
+      "failures": [
+        {
+          "name": "NoSuchOrder",
+          "status": 404,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "OrderId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "name": "NotYours",
+          "status": 403,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "OrderId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        },
+        {
+          "name": "AlreadyShipped",
+          "status": 409,
+          "fields": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "title": "OrderId",
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "required": [
+              "id"
+            ]
+          }
+        }
+      ],
+      "addresses": [
+        {
+          "at": "POST /orders/{id}/cancel",
+          "success": 200
+        }
+      ],
+      "agents": true,
+      "who": "Customer",
+      "scopes": []
+    }
+  ]
+}

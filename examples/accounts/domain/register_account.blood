@@ -1,4 +1,4 @@
-namespace akimbo.accounts.domain
+namespace accounts.domain
 
 /// A form whose name and email have been checked.
 @derive(Eq, Show)

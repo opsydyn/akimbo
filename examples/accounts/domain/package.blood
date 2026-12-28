@@ -1,0 +1,6 @@
+Package {
+    name: "accounts.domain"
+    src: "."
+    // No packages and no access to the host, so the business rules can't depend on either.
+    caps: []
+}

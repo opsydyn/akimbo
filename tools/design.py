@@ -1,5 +1,5 @@
 """Checks that the code keeps to docs/language.md and docs/context-map.md, by reading the tables in them."""
-import os, re, subprocess, sys
+import re, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -21,7 +21,8 @@ def table(page, first):
 
 
 def ticked(cell): return re.findall(r"`([^`]+)`", cell)
-def blood_files(): return sorted(p for p in SOURCE.rglob("*.blood") if p.name != "package.blood" and ".blood" not in p.relative_to(SOURCE).parts)
+def framework(): return sorted(p for p in SOURCE.glob("*.blood") if p.name != "package.blood")
+def blood_files(): return sorted(p for top in ("packages", "examples", "conformance") for p in (ROOT / top).rglob("*.blood") if p.is_file() and p.name != "package.blood")
 
 
 # The shared language
@@ -40,8 +41,10 @@ def check_language():
                 owner[name] = term
 
     declared = {}
-    for path in SOURCE.glob("*.blood"):
-        for name in re.findall(r"^pub (?:linear )?(?:struct|enum|trait|service|layer) ([A-Z]\w*)", path.read_text(), re.M): declared[name] = path.name
+    # Blood's names are public unless they say `priv`.
+    public = r"^(?:@\w+(?:\([^\n]*?\))?[ ]+)*(?:pub )?(?:linear |shareable )*(?:struct|enum|trait|service|layer|type) ([A-Z]\w*)"
+    for path in framework():
+        for name in re.findall(public, path.read_text(), re.M): declared[name] = path.name
     for name in sorted(declared.keys() - owner.keys()): wrong.append(f"{declared[name]}: `{name}` belongs to no term in docs/language.md")
     for name in sorted(owner.keys() - declared.keys()): wrong.append(f"docs/language.md: `{name}` is not a public type any more")
 
@@ -57,7 +60,11 @@ def check_language():
 
 # The layers
 
+CAPS = "caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler]"  # What Blood's `http` asks for.
+
+
 def check_layers():
+    """Builds each layer as a package of its own, so Blood checks both what it uses and what it keeps private."""
     rows = {name: (ticked(files), [] if uses == "nothing" else uses.split(", "), ticked(packages)) for name, files, uses, packages in table(MAP, "Layer")}
     wrong, home = [], {}
     for name, (files, uses, _) in rows.items():
@@ -67,48 +74,70 @@ def check_layers():
             home[file] = name
         for other in uses:
             if other not in rows: wrong.append(f"docs/context-map.md: {name} may use {other}, which isn't a layer")
-    for path in blood_files():
-        if str(path.relative_to(SOURCE)) not in home: wrong.append(f"{path.relative_to(SOURCE)} is in no layer. Add it to docs/context-map.md")
+    for path in framework():
+        if path.name not in home: wrong.append(f"{path.name} is in no layer. Add it to docs/context-map.md")
     if wrong: return wrong, ""
 
     def reach(name, above=()):
         if name in above: sys.exit(f"docs/context-map.md: {' > '.join([*above, name])} goes round in a circle.")
         return {name}.union(*(reach(other, (*above, name)) for other in rows[name][1]))
 
-    def alone(name):
-        files, packages = [f for layer in reach(name) for f in rows[layer][0]], rows[name][2]
-        if len(files) == len(home): return []  # The whole package, which `blood check` has already seen.
-        stage = ROOT / "build/layers" / name.lower().replace(" ", "-")
-        fill(stage, {file: (SOURCE / file).read_text() for file in files}
-            | {"package.blood": manifest(packages)}
-            | ({"package.lock": (SOURCE / "package.lock").read_text()} if packages else {}))
-        made = subprocess.run(["blood", "check", "."], cwd=stage, capture_output=True, text=True)
-        return [] if made.returncode == 0 else [f"{name} doesn't build with only what it may use:\n" + (made.stdout + made.stderr).strip()]
+    packages = {}
+    for name, (files, _, outside) in rows.items():
+        deps = [f'Dep {{ name: "layer.{other.lower()}"{", " + CAPS if rows[other][2] else ""} }}' for other in sorted(reach(name) - {name})]
+        deps += [f'Dep {{ name: "{each}", source: .Blood{", " + CAPS if each == "http" else ""} }}' for each in outside]
+        closed = "" if outside else ", caps: []"
+        manifest = f'Package {{ name: "layer.{name.lower()}", src: ".", deps: [{", ".join(deps)}]{closed} }}\n'
+        packages[name] = {"package.blood": manifest} | {file: (SOURCE / file).read_text() for file in files}
+    return sealed("layers", {name: reach(name) for name in rows}, packages)
 
-    with ThreadPoolExecutor(os.cpu_count()) as pool: wrong = [w for found in pool.map(alone, rows) for w in found]
-    return wrong, f"{len(rows)} layers, each built with only what it may use"
+
+def check_accounts():
+    """The example's packages. JSON and the host are in Blood's standard library, so we look for those in the domain ourselves."""
+    home = ROOT / "examples/accounts"
+    packages = {name: {p.name: p.read_text() for p in (home / name).glob("*.blood")} for name in ("domain", "storage")}
+    wrong, summary = sealed("accounts packages", {"domain": {"domain"}, "storage": {"domain", "storage"}}, packages)
+    wrong += [f"examples/accounts/domain/{file}:{number}: the domain knows neither JSON nor the host. Put this in the wire or in storage"
+        for file, text in packages["domain"].items() for number, line in enumerate(text.splitlines(), 1) if file != "package.blood" and re.search(r"\b[Jj]son|\bstd\.sys\b", line)]
+    return wrong, summary
+
+
+def sealed(kind, reach, packages):
+    """Checks each package in a workspace that holds only what it may use.
+
+    One workspace for all of them isn't enough: there, Blood lets a package use any other, declared or not."""
+    def check(name):
+        stage = ROOT / "build/sealed" / name.lower()
+        members = sorted(reach[name])
+        wanted = {f"{each.lower()}/{file}": text for each in members for file, text in packages[each].items()}
+        wanted["workspace.blood"] = re.sub(r"members: \[.*?\]", "members: [" + ", ".join(f'"{each.lower()}"' for each in members) + "]", (ROOT / "workspace.blood").read_text())
+        if fill(stage, wanted): blood("pkg", "lock", at=stage)
+        made = blood("check", ".", "--all-errors", at=stage)
+        return [] if made.returncode == 0 else [f"{name} uses something it may not, or a name another package keeps private:\n{(made.stdout + made.stderr).strip()}"]
+
+    with ThreadPoolExecutor(2) as pool: wrong = sum(pool.map(check, packages), [])
+    return wrong, f"{len(packages)} {kind}, each sealed off from what it may not use"
+
+
+def blood(*words, at): return subprocess.run(["blood", *words], cwd=at, capture_output=True, text=True)
 
 
 def fill(folder, files):
-    """Makes the folder hold exactly these. What hasn't changed isn't touched, so Blood needn't check it again."""
-    for path in [p for p in folder.rglob("*") if p.is_file()]:
+    """Makes the folder hold exactly these, and says whether a manifest changed. What hasn't changed isn't touched, so Blood needn't check it again."""
+    manifests = False
+    for path in [p for p in folder.rglob("*.blood") if p.is_file() and ".blood" not in p.relative_to(folder).parts]:
         if str(path.relative_to(folder)) not in files: path.unlink()
     for name, text in files.items():
         path = folder / name
         if path.is_file() and path.read_text() == text: continue
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
-
-
-def manifest(packages):
-    """The package file, with no entry and only these dependencies."""
-    text = re.sub(r"^ *entry:.*\n", "", (SOURCE / "package.blood").read_text(), flags=re.M)
-    if not packages: return re.sub(r"^ *deps: \[.*?^    \]\n", "    caps: []\n", re.sub(r"^ *//.*\n *grants: \[.*?^    \]\n", "", text, flags=re.M | re.S), flags=re.M | re.S)
-    return "".join(line for line in text.splitlines(True) if not (dep := re.search(r'Dep \{ name: "([^"]+)"', line)) or dep[1] in packages)
+        manifests = manifests or path.name in ("package.blood", "workspace.blood")
+    return manifests
 
 
 failed = False
-for check in (check_language, check_layers):
+for check in (check_language, check_layers, check_accounts):
     wrong, summary = check()
     print("\n".join(wrong) or summary)
     failed = failed or bool(wrong)

@@ -66,7 +66,8 @@ pub fn Pointer.text(p: Pointer) -> str { p.raw.clone() }
 /// Implemented for you on `RegisterAccount.Field` and the like.
 pub trait InputField { fn pointer(field: Self) -> Pointer }
 
-priv fn unreadable(detail: str) -> Invalid { Invalid { errors: [InvalidField { at: .None, detail: detail.clone() }] } }
+/// A request we can't read at all, so there's no field to point at.
+pub fn unreadable(detail: str) -> Invalid { Invalid { errors: [InvalidField { at: .None, detail: detail.clone() }] } }
 pub const INVALID: str = "Invalid request"
 
 // Checking a request without stopping at the first mistake
@@ -95,13 +96,15 @@ pub fn both<A, B>(move a: std.Result<A, Invalid>, move b: std.Result<B, Invalid>
 // Writing them down
 
 /// Names RFC 9457 already gives a meaning.
-priv fn is_standard(field: str) -> bool {
+pub fn is_standard(field: str) -> bool {
     field == "type" || field == "title" || field == "status" || field == "detail" || field == "instance"
 }
 
-/// A problem that's still open, so HTTP can add its status. MCP closes it as it is.
+/// A problem in JSON, before its last brace.
 pub struct Explained { pub kind: Kind, priv open: str }
 pub fn Explained.closed(move e: Explained) -> str { e.open.push("}"); e.open }
+/// The same with one more field, for a hand that has something of its own to say.
+pub fn Explained.closed_with(move e: Explained, field: str, number: u16) -> str { e.open.push(",\"${field}\":${number}}"); e.open }
 
 priv const INVALID_OPENING: str = "{\"type\":\"/problems/invalid\",\"title\":${std.json.encode(INVALID)},\"errors\":["
 

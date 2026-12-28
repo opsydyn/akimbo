@@ -11,7 +11,7 @@ struct FindAccount { id: AccountId }
 
 impl akimbo.Answers<Account, FindFailed> for FindAccount {}
 
-const API: akimbo.Table = akimbo.table<Route>([
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", version: "1.0.0" }, [
     FindAccount.operation().as_tool().get("/accounts/{id}"),
     RegisterAccount.operation().post("/accounts"),
 ])
@@ -33,9 +33,10 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. Agents 
 
 ## Look around
 
-- `packages/akimbo/demo`: the smallest app, in one file
-- `packages/akimbo/accounts`: the full pattern, with the domain, the wire and storage kept apart
-- `packages/akimbo/orders`: an MCP example that changes something
+- `examples/small`: the smallest app, in one file
+- `examples/accounts`: the full pattern, with the domain, storage and the app as three packages
+- `examples/orders`: an MCP example that changes something
+- `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
 

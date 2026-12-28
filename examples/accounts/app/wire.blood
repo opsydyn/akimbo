@@ -1,5 +1,5 @@
 /// What callers send and receive, and how that maps to the domain. Nothing here decides anything.
-namespace akimbo.accounts
+namespace accounts
 
 // find_account
 

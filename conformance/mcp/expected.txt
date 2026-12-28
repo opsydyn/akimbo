@@ -15,9 +15,9 @@
 ## unknown tool 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"unknown tool: nope"},"id":1}
 ## list 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"tools":[{"name":"find_account","description":"Look up one account by id.","inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":0}},"required":["id"],"description":"Look up one account by id."},"outputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":0},"name":{"type":"string"},"email":{"type":"string"}},"required":["id","name","email"]},"annotations":{"readOnlyHint":true}}]},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"tools":[{"name":"find_account","description":"Look up one account by id.","inputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":0}},"required":["id"],"description":"Look up one account by id."},"outputSchema":{"type":"object","properties":{"id":{"type":"integer","minimum":0},"name":{"type":"string"},"email":{"type":"string"}},"required":["id","name","email"]},"annotations":{"readOnlyHint":true}}]},"id":1}
 ## discover 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"supportedVersions":["2026-07-28","2025-11-25","2025-06-18"],"capabilities":{"tools":{}}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"supportedVersions":["2026-07-28","2025-11-25","2025-06-18"],"capabilities":{"tools":{}}},"id":1}
 ## ping 
  404 application/json {"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found: ping"},"id":1}
 ## unknown method 
@@ -40,7 +40,7 @@
  202 text/plain Accepted
 
 ## initialize 
- 200 application/json {"jsonrpc":"2.0","result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"akimbo","version":"0.0.1"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"accounts","version":"1.0.0"}},"id":1}
 ## origin 
  403 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"browser origins are not allowed"}}
 ## duplicate keys 
@@ -58,7 +58,7 @@
 ## dup method 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method does not match the body"}}
 ## dup arguments 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
 ## trailing junk 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## trailing space 
@@ -105,9 +105,9 @@
 ## extra meta 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## extra top 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## extra params 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## lone surrogate 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
 ## lone surrogate id 

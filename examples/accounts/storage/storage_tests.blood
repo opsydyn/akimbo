@@ -1,27 +1,26 @@
 /// What a log has to survive: a restart, a second server, a full disk, a damaged line and a power cut.
-namespace akimbo.accounts
+namespace accounts.storage
 
 priv const FILE: str = "/data/accounts.jsonl"
 
-priv fn sign_up(name: str, email: str) -> akimbo.Reply needs { domain.LoadAccount, SignUp } {
-    run(.RegisterAccount(RegisterAccount { name: name.clone(), email: email.clone() })) ?? .Broken
+/// The new id, or `None` when the domain refused or the disk did.
+priv fn sign_up(name: str, email: str) -> Option<u64> needs { SignUp } {
+    try { SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account.id.number }
 }
-priv fn look_up(id: u64) -> akimbo.Reply needs { domain.LoadAccount, SignUp } {
-    run(.FindAccount(FindAccount { id })) ?? .Broken
-}
+priv fn is_there(id: u64) -> bool needs { accounts.domain.LoadAccount } { accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: id }) is .Some(_) }
 
 test "accounts survive a restart" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
         std.sys.Fs.make_dir_all("/data")?
         provide { LogFile(FILE) } {
-            assert sign_up("Ada", "ada@x.io") == .Ok("{\"id\":1}")
-            assert sign_up("Bob", "bob@x.io") == .Ok("{\"id\":2}")
-            assert sign_up("Eve", "ada@x.io") is .Failed(_)
+            assert sign_up("Ada", "ada@x.io") == .Some(1)
+            assert sign_up("Bob", "bob@x.io") == .Some(2)
+            assert sign_up("Eve", "ada@x.io") is .None
         }
         provide { LogFile(FILE) } {
-            assert look_up(2) == .Ok("{\"id\":2,\"name\":\"Bob\",\"email\":\"bob@x.io\"}")
-            assert sign_up("Eve", "bob@x.io") is .Failed(_)
-            assert sign_up("Eve", "eve@x.io") == .Ok("{\"id\":3}")
+            assert accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: 2 }) is .Some(bob) && bob.email.text() == "bob@x.io"
+            assert sign_up("Eve", "bob@x.io") is .None
+            assert sign_up("Eve", "eve@x.io") == .Some(3)
         }
     }
 }
@@ -46,8 +45,8 @@ test "saving works again after an unfinished line" {
         // The start never reached the disk but the end did, so what's left would look like a damaged line.
         let unfinished = "\0\0\0\0${"n".repeat(200)}\n"
         std.sys.Fs.write(FILE, "${ADA}${unfinished}".into_bytes().into_vec())?
-        provide { LogFile(FILE) } { assert sign_up("Bob", "bob@x.io") == .Ok("{\"id\":2}") }
-        provide { LogFile(FILE) } { assert look_up(2) is .Ok(_) }
+        provide { LogFile(FILE) } { assert sign_up("Bob", "bob@x.io") == .Some(2) }
+        provide { LogFile(FILE) } { assert is_there(2) }
     }
 }
 
@@ -60,19 +59,14 @@ priv layer FullDisk: std.sys.Fs needs { std.sys.Fs } {
     ..
 }
 
-test "a full disk is our fault, and leaves the file whole" {
+test "a full disk leaves the file whole" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
         std.sys.Fs.make_dir_all("/data")?
         std.sys.Fs.write(FILE, ADA.clone().into_bytes().into_vec())?
         provide { FullDisk } {
-            provide { LogFile(FILE), Accounts, akimbo.Server(API) } {
-                let head = "Content-Type: application/json\r\n"
-                let refused = http.call(.Post, "/accounts", head, "{\"name\":\"Bob\",\"email\":\"bob@x.io\"}")
-                assert refused.status == 500
-                let told = std.text.from_utf8_lossy(refused.body.as_bytes())
-                assert !told.contains("disk") && !told.contains("data")
-                assert http.call(.Get, "/accounts/1").status == 200
-                assert http.call(.Get, "/accounts/2").status == 404
+            provide { LogFile(FILE) } {
+                assert sign_up("Bob", "bob@x.io") is .None
+                assert is_there(1) && !is_there(2)
             }
         }
         assert std.sys.Fs.read_text(FILE)? == ADA
@@ -99,15 +93,46 @@ test "when even the undo fails, nothing more is saved until a restart" {
         std.sys.Fs.write(FILE, ADA.clone().into_bytes().into_vec())?
         provide { DeadDisk } {
             provide { LogFile(FILE) } {
-                assert sign_up("Bob", "bob@x.io") == .Broken
+                assert sign_up("Bob", "bob@x.io") is .None
                 let left = std.sys.Fs.read(FILE)?.len()
                 assert left > ADA.len()
-                assert sign_up("Eve", "eve@x.io") == .Broken
+                assert sign_up("Eve", "eve@x.io") is .None
                 assert std.sys.Fs.read(FILE)?.len() == left
-                assert look_up(1) is .Ok(_)
+                assert is_there(1)
             }
         }
-        provide { LogFile(FILE) } { assert sign_up("Bob", "bob@x.io") == .Ok("{\"id\":2}") }
+        provide { LogFile(FILE) } { assert sign_up("Bob", "bob@x.io") == .Some(2) }
+    }
+}
+
+/// Remembers whether anything was changed since the last sync.
+priv shareable service Unsynced { fn set(now: bool); fn any() -> bool }
+priv layer Note: Unsynced {
+    let changed: std.sync.Atomic<bool> = std.sync.Atomic.new<bool>(false)
+    fn set(now: bool) { changed.store(now, .Release) }
+    fn any() -> bool { changed.load(.Acquire) }
+}
+/// Fails a write half way.
+priv layer Watched: std.sys.Fs needs { std.sys.Fs, Unsynced } {
+    fn write_at(fd: std.os.Fd, at: u64, bytes: [u8]) -> u64 fails { std.sys.IoError } {
+        if Unsynced.any() { fail std.sys.io_of(std.os.ENOSPC, FILE) }
+        Unsynced.set(true)
+        std.sys.Fs.write_at(fd, at, bytes[0..bytes.len() / 2])?
+    }
+    fn truncate(fd: std.os.Fd, len: u64) fails { std.sys.IoError } { Unsynced.set(true); std.sys.Fs.truncate(fd, len)? }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } { std.sys.Fs.sync(fd, how)?; Unsynced.set(false) }
+    ..
+}
+
+test "an undo reaches the disk, or a power cut could bring the account back" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        provide { Note, Watched } {
+            provide { LogFile(FILE) } {
+                assert sign_up("Ada", "ada@x.io") is .None
+                assert !Unsynced.any()
+            }
+        }
     }
 }
 
@@ -123,14 +148,14 @@ priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Stdio } {
         try {
             provide { LogFile(FILE) } {
                 for email in ["ada@x.io", "bob@x.io"] {
-                    if sign_up("Someone with a name long enough to matter", email) is .Ok(_) { let _ = told.fetch_add(1, .AcqRel) }
+                    if sign_up("Someone with a name long enough to matter", email) is .Some(_) { let _ = told.fetch_add(1, .AcqRel) }
                 }
             }
         } catch { _ => fail std.sys.io_of(std.os.EIO, FILE) }
     }
     fn verify() -> bool fails { std.sys.IoError } {
         try {
-            provide { LogFile(FILE) } { look_up(told.load(.Acquire)) is .Ok(_) || told.load(.Acquire) == 0 }
+            provide { LogFile(FILE) } { is_there(told.load(.Acquire)) || told.load(.Acquire) == 0 }
         } catch { _ => fail std.sys.io_of(std.os.EIO, FILE) }
     }
 }

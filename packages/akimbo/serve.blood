@@ -1,29 +1,32 @@
 /// The HTTP hand: requests become calls, and replies become responses.
 namespace akimbo
 
-priv fn respond(b: Binding, args: [u8]) -> http.Response needs { Api } {
+priv fn respond(b: Binding, args: [u8]) -> http.Response needs { Api, std.sys.Stdio } {
     let op = b.op
-    match try Api.call(Call { name: op.name.raw, arguments: args }) {
-        .Ok(.Ok(json)) => json_response(b.success.code, move json)
-        .Ok(.Failed(json)) => match op.explain(json) {
+    let reply = Api.call(Call { name: op.name.lent(), arguments: args }) catch { bad => return problem_response(bad.explain()) }
+    match (move reply).outcome() {
+        .Ok(json) => json_response(b.success.number(), move json)
+        .Failed(json) => match op.explain(json) {
             .Some(problem) => problem_response(move problem)
-            .None => http.Response.status_problem(500)
+            .None => broken(op, "nothing says what this failure means: ${json}")
         }
-        .Ok(.Broken) => http.Response.status_problem(500)
-        .Err(bad) => problem_response(bad.explain())
+        .Broken { why } => broken(op, why)
     }
+}
+
+priv fn broken(op: Described, why: str) -> http.Response needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(op.complaint(why))
+    http.Response.status_problem(500)
 }
 
 /// The status in the body and on the response come from the same value.
 priv fn problem_response(move problem: Explained) -> http.Response {
-    let status = Status.of(problem.kind)
-    let body = move problem.open
-    body.push(",\"status\":${status.code}}")
-    http.Response.text(status.code, move body).with_content_type(http.PROBLEM_MEDIA_TYPE)
+    let status = Status.of(problem.kind).number()
+    http.Response.text(status, (move problem).closed_with("status", status)).with_content_type(http.PROBLEM_MEDIA_TYPE)
 }
 
 /// No such path or method. Nothing of ours failed, so the type is `about:blank`.
-priv fn unmatched(req: http.Request) -> http.Response {
+pub fn unmatched(req: http.Request) -> http.Response {
     if req.match_status == 405 { http.Response.status_problem(405).with_header("Allow", req.allow) } else { http.Response.status_problem(404) }
 }
 
@@ -32,8 +35,8 @@ priv fn json_response(status: u16, move json: str) -> http.Response {
 }
 
 /// Runs what the binding is for, with each field taken from the one place the binding says it lives.
-priv fn serve(b: Binding, req: http.Request) -> http.Response needs { Api } {
-    let all_in_body = has_body(b.method) && !b.slots.any({ each => each.source is .Path })
+pub fn serve(b: Binding, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
+    let all_in_body = has_body(b.method) && !b.slots.any({ each => each.from() is .Path })
     if all_in_body && req.body_bytes().len() > 0 { return respond(b, req.body_bytes()) }
     match try gathered(b, req) {
         .Ok(args) => respond(b, args)
@@ -45,10 +48,10 @@ priv fn serve(b: Binding, req: http.Request) -> http.Response needs { Api } {
 priv fn gathered(b: Binding, req: http.Request) -> str fails { Invalid } {
     let out = "{"
     for i in 0..b.slots.len() {
-        if !(b.slots[i].source is .Path) { break }
+        if !(b.slots[i].from() is .Path) { break }
         let raw = ""
-        std.url.decode_segment(req.param(i) ?? "", mut raw) catch { _ => fail badly_written(b.slots[i].name) }
-        push_arg(mut out, b.slots[i], raw)
+        std.url.decode_segment(req.param(i) ?? "", mut raw) catch { _ => fail badly_written(b.slots[i].field()) }
+        b.slots[i].write(mut out, raw)
     }
     if has_body(b.method) { push_body(mut out, req.body_bytes())? } else if req.query().len() > 0 {
         let pairs = http.parse_query_pairs(std.text.from_utf8_lossy(req.query())) catch {
@@ -76,24 +79,5 @@ priv fn push_body(mut out: str, body: [u8]) fails { Invalid } {
 
 /// The path always wins: /users/1?id=2 must not read user 2. A name nobody declared is dropped.
 priv fn push_query(mut out: str, b: Binding, name: str, raw: str) {
-    for each in b.slots { if each.name == name { if each.source is .Query { push_arg(mut out, each, raw) }; return } }
-}
-
-priv fn whole(raw: str) -> bool {
-    let up: Option<u64> = try std.num.parse_u64(raw)
-    let down: Option<i64> = try std.num.parse_i64(raw)
-    up is .Some(_) || down is .Some(_)
-}
-priv fn fraction(raw: str) -> bool { let read: Option<f64> = try std.num.parse_f64(raw); read is .Some(_) }
-
-priv fn push_arg(mut out: str, slot: Slot, raw: str) {
-    if out.len() > 1 { out.push(",") }
-    out.push(slot.opening)
-    let bare = match slot.takes {
-        .Whole => whole(raw)
-        .Fraction => fraction(raw)
-        .Truth => raw == "true" || raw == "false"
-        .Text | .Nested => false
-    }
-    if bare { out.push(raw) } else { out.push(std.json.encode(raw)) }
+    for each in b.slots { if each.field() == name { if each.from() is .Query { each.write(mut out, raw) }; return } }
 }

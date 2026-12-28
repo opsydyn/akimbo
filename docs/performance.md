@@ -1,6 +1,6 @@
 # Akimbo performance
 
-26 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
+Updated 28 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
 
 ## Where the time goes
 
@@ -30,7 +30,7 @@ CPU time per MCP call of `find_account`, same setup:
 Every request used to rebuild all bindings and their JSON Schemas: 1.25 µs and 80 allocations. Blood can run that at compile time:
 
 ```rust
-const API: akimbo.Table = akimbo.table<Route>([...])
+const API: akimbo.Table = akimbo.table<Route>(app, [...])
 
 provide { ..., akimbo.Server(API) } { http.serve(8096)? }
 ```
@@ -101,6 +101,18 @@ No code changes, and no difference in speed: old and new in turns, five rounds, 
 
 After the review of 27 December 2026, a `GET` decodes and checks its path, and MCP answers check whether they hold an object. In memory, old and new in turns, five rounds, fastest times: `GET` 327 to 353 ns, not found 342 to 354 ns, MCP call 1,023 to 1,050 ns. Allocations didn't change.
 
+## Done: shapes worked out at build time
+
+Whether an answer is an object, and where a call's URL fields go, no longer needs a look at JSON Schema while serving. In memory, old and new in turns, five rounds, medians on 28 December 2026:
+
+| Whole request | Before | Now |
+|---|---|---|
+| `GET`, found | 352 ns | 324 ns |
+| `GET`, not found | 353 ns | 347 ns |
+| MCP call | 1,055 ns | 963 ns |
+
+An MCP call also makes one allocation fewer.
+
 ## Next, by what it buys
 
 1. **All cores.** `http.serve` runs on one. Blood has the parts (`listen_reuseport_on`, `serve_on` with our own listener, `serve_sharded_until`), but the last takes a `Handler`, not an `App`. Untested.
@@ -137,7 +149,7 @@ Joining and caching must include who is asking, or one person could see another'
 
 ## Keeping it fast
 
-- **Allocation budgets are the guard.** `accounts/bench.blood` runs whole requests in memory, and `./check` fails if one allocates more than now. Counts are exact, so this works on any machine.
+- **Allocation budgets are the guard.** `examples/accounts/app/bench.blood` runs whole requests in memory, and `./check` fails if one allocates more than now. Counts are exact, so this works on any machine.
 - **Profile before guessing.** `blood profile ENTRY --alloc --lines` names the line behind every allocation. The first guess about MCP was wrong.
 - **Don't trust one timing.** On a shared machine the same program can take about 50% longer for a while. Two runs of the same benchmark gave 344 and 570 ns, and a five-round comparison once blamed `native` for a 45% slowdown that didn't exist. Run old and new in turns, many times, and compare medians and minimums.
 - `blood bench -k account --save main`, then `--compare main`, takes about 20 seconds.

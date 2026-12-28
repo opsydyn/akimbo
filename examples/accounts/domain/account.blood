@@ -1,4 +1,4 @@
-namespace akimbo.accounts.domain
+namespace accounts.domain
 
 @derive(Copy, Eq, Show)
 pub struct AccountId { pub number: u64 }

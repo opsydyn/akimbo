@@ -4,8 +4,8 @@ namespace akimbo
 // Where it lives
 
 /// Where agents ask. No binding may take it.
-priv const MCP_PATH: str = "/mcp"
-priv const MCP_ID: u32 = 10_000
+pub const MCP_PATH: str = "/mcp"
+pub const MCP_ID: u32 = 10_000
 
 @derive(Eq, Show)
 pub enum Segment { Fixed(str), Field(str), Malformed(str) }
@@ -57,19 +57,44 @@ pub struct Slot { priv name: str, priv opening: str, priv takes: Takes, priv sou
 @derive(Copy, Eq, Show)
 priv enum Takes { Whole, Fraction, Truth, Text, Nested }
 
+pub fn Slot.field(s: Slot) -> view str from { s } { s.name }
+pub fn Slot.from(s: Slot) -> Source { s.source }
+priv fn whole(raw: str) -> bool {
+    let up: Option<u64> = try std.num.parse_u64(raw)
+    let down: Option<i64> = try std.num.parse_i64(raw)
+    up is .Some(_) || down is .Some(_)
+}
+priv fn fraction(raw: str) -> bool { let read: Option<f64> = try std.num.parse_f64(raw); read is .Some(_) }
+
+/// Writes the field as JSON, from the text a URL gave for it.
+pub fn Slot.write(slot: Slot, mut out: str, raw: str) {
+    if out.len() > 1 { out.push(",") }
+    out.push(slot.opening)
+    let bare = match slot.takes {
+        .Whole => whole(raw)
+        .Fraction => fraction(raw)
+        .Truth => raw == "true" || raw == "false"
+        .Text | .Nested => false
+    }
+    if bare { out.push(raw) } else { out.push(std.json.encode(raw)) }
+}
+
 priv fn slot(op: Described, name: str, source: Source) -> Slot {
-    let shape = prop(op.input, name) ?? .Null
-    let takes: Takes = if shape is .Null { .Text } else { match base_type(shape) {
-        "integer" => .Whole
-        "number" => .Fraction
-        "boolean" => .Truth
-        "string" => .Text
-        "" => if get(shape, "anyOf") is .Some(_) { .Text } else { .Nested }
-        _ => .Nested
-    } }
+    let takes: Takes = match prop(op.input, name) {
+        // `mistakes` reports a path field the operation doesn't have.
+        .None => .Text
+        .Some(schema) => match Shape.of(schema).present() {
+            .Whole => .Whole
+            .Fraction => .Fraction
+            .Truth => .Truth
+            .Text | .Choice(_) => .Text
+            .List(_) | .Named(_) | .Fields(_) | .OneOf(_) | .OrNull(_) | .Anything => .Nested
+        }
+    }
     Slot { name: name.clone(), opening: "${std.json.encode(name)}:", takes, source }
 }
-priv fn has_body(method: http.Method) -> bool { !(method is .Get | .Delete) }
+/// Whether fields that aren't in the path come from the body. Otherwise they come from the query string.
+pub fn has_body(method: http.Method) -> bool { !(method is .Get | .Delete) }
 
 priv fn bind(move op: Described, method: http.Method, raw: str) -> Binding {
     let path = Path.of(raw)
@@ -108,19 +133,19 @@ impl<Q: Answers<Out, Bad> + Named + ChangesSomething + Purposeful + std.JsonSche
 
 /// The contract, and where HTTP finds each part of it. Having one means it was checked.
 pub struct Table { priv contract: Contract, priv bindings: Vec<Binding> }
+pub fn Table.contract(t: Table) -> view Contract from { t } { t.contract }
+pub fn Table.bindings(t: Table) -> [Binding] from { t } { t.bindings }
 /// The same, before anyone has checked it. It can't be served.
 pub struct Draft { priv contract: Contract, priv bindings: Vec<Binding> }
 
-pub fn draft<Route: Routes>(move bindings: Vec<Binding>) -> Draft {
-    let contract = Contract.of<Route>()
-    for op in mut contract.operations {
-        if bindings.any({ b => b.op.name == op.name && b.op.exposure is .Tool }) { op.exposure = .Tool }
-    }
+pub fn draft<Route: Routes>(app: App, move bindings: Vec<Binding>) -> Draft {
+    let contract = Contract.of<Route>(app)
+    for b in bindings { if b.op.exposure is .Tool { contract.offer(b.op.name) } }
     Draft { contract, bindings }
 }
 /// Meant for a `const`, where a mistake stops the build. To see which one, print `mistakes(draft(..))`.
-pub fn table<Route: Routes>(move bindings: Vec<Binding>) -> Table {
-    let made = draft<Route>(move bindings)
+pub fn table<Route: Routes>(app: App, move bindings: Vec<Binding>) -> Table {
+    let made = draft<Route>(app, move bindings)
     assert mistakes(made) == []
     let Draft { contract, bindings: checked } = move made
     Table { contract, bindings: checked }
@@ -152,11 +177,11 @@ pub enum Mistake {
 pub fn mistakes(t: Draft) -> Vec<Mistake> {
     let out: Vec<Mistake> = Vec.new()
     let meanings: Map<str, (OperationName, str)> = Map.new()
-    for op in t.contract.operations {
+    for op in t.contract.operations() {
         for each in op.known {
             let case = each.type_.name()
             if !op.writes(each) { out.push(.FailureRenamed { operation: op.name.clone(), case: case.clone() }) }
-            let means = "${each.kind} ${each.opening} ${op.fields_of(each).encode()}"
+            let means = "${each.problem.kind()} ${each.problem.title().text()} ${op.fields_of(each).encode()}"
             match meanings.get_view(case) {
                 .Some(other) => if other.1 != means { out.push(.FailureMeansTwoThings { first: other.0.clone(), second: op.name.clone(), case: case.clone() }) }
                 .None => { meanings.insert(case.clone(), (op.name.clone(), means)); () }
@@ -176,6 +201,7 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
                 .Fixed(_) => ()
             }
         }
+        if !has_body(b.method) && Shape.of(b.op.input) is .OneOf(_) { out.push(.NotForUrls { operation: operation.clone(), field: "the whole input" }) }
         for each in b.slots {
             if each.takes is .Nested && !(each.source is .Body) { out.push(.NotForUrls { operation: operation.clone(), field: each.name.clone() }) }
         }
@@ -187,7 +213,7 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
             }
         }
     }
-    for op in t.contract.operations {
+    for op in t.contract.operations() {
         if !t.bindings.any({ b => b.op.name == op.name }) { out.push(.NoBinding { operation: op.name.clone() }) }
     }
     if refused_address(t.bindings) is .Some(why) { out.push(.AddressRefused { why }) }

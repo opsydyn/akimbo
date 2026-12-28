@@ -33,26 +33,67 @@ pub fn is_required(schema: std.json.Value, name: str) -> bool {
     false
 }
 
-/// The same object schema without one of its fields.
-pub fn without(schema: std.json.Value, name: str) -> std.json.Value {
-    let props = std.json.object()
-    let required = std.buf.new<std.json.Value>()
-    for k in keys(get(schema, "properties") ?? .Null) {
-        if k == name { continue }
-        props.push(k, prop(schema, k) ?? .Null)
-        if is_required(schema, k) { required.push(.Str { value: k.clone() }) }
+/// What a JSON value looks like, read once from Blood's JSON Schema. Anything that has to describe a type works from this.
+@derive(Eq, Show)
+pub enum Shape {
+    Text
+    Whole
+    Fraction
+    Truth
+    /// One of these words.
+    Choice(Vec<str>)
+    List(Vec<Shape>)
+    /// Any names, each with a value of this shape.
+    Named(Vec<Shape>)
+    Fields(Vec<ShapeField>)
+    OneOf(Vec<Shape>)
+    /// The value, or `null`. Blood writes a missing optional value as `null`.
+    OrNull(Vec<Shape>)
+    /// Blood says nothing we can use.
+    Anything
+}
+@derive(Eq, Show)
+pub struct ShapeField { pub name: str, pub required: bool, pub shape: Shape }
+
+pub fn Shape.of(schema: std.json.Value) -> Shape {
+    if get(schema, "anyOf") is .Some(either) {
+        // Blood writes an optional enum as "this, or null".
+        for each in items(either) { if str_at(each, "type") != "null" { return .OrNull([Shape.of(each)]) } }
     }
-    let out = std.json.object()
-    for k in keys(schema) { if k != "properties" && k != "required" { out.push(k, get(schema, k) ?? .Null) } }
-    out.push("properties", props.finish())
-    out.push("required", .List { items: required })
-    out.finish()
+    if get(schema, "oneOf") is .Some(cases) { return .OneOf(items(cases).map({ each => Shape.of(each) })) }
+    if get(schema, "const") is .Some(word) { return .Choice([word.as_str() ?? ""]) }
+    let kind = get(schema, "type") ?? .Null
+    if kind.as_str() is .Some(only) { return plain(schema, only) }
+    match (try kind.at(0)) {
+        .Ok(first) => .OrNull([plain(schema, first.as_str() ?? "")])
+        .Err(_) => .Anything
+    }
+}
+priv fn plain(schema: std.json.Value, kind: str) -> Shape {
+    match kind {
+        "string" => match get(schema, "enum") { .Some(words) => .Choice(items(words).map({ each => each.as_str() ?? "" })), .None => .Text }
+        "integer" => .Whole
+        "number" => .Fraction
+        "boolean" => .Truth
+        "array" => .List([Shape.of(get(schema, "items") ?? .Null)])
+        "object" => match get(schema, "additionalProperties") {
+            .Some(each) if get(schema, "properties") is .None => .Named([Shape.of(each)])
+            _ => .Fields(shape_fields(schema))
+        }
+        _ => .Anything
+    }
+}
+pub fn shape_fields(schema: std.json.Value) -> Vec<ShapeField> {
+    let props = get(schema, "properties") ?? .Null
+    keys(props).map({ name => ShapeField { name: name.clone(), required: is_required(schema, name), shape: Shape.of(get(props, name) ?? .Null) } })
+}
+priv fn items(list: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = Vec.new()
+    for i in 0..list.len() { if (try list.at(i)) is .Ok(each) { out.push(each) } }
+    out
 }
 
-/// "integer" for both {"type":"integer"} and {"type":["integer","null"]}.
-pub fn base_type(p: std.json.Value) -> str {
-    let kind = get(p, "type") ?? .Null
-    if kind.as_str() is .Some(s) { return s.clone() }
-    if (try kind.at(0)) is .Ok(first) { if first.as_str() is .Some(s) { return s.clone() } }
-    ""
-}
+/// Without the "or null", for places that can only leave a value out, such as a URL.
+pub fn Shape.present(s: Shape) -> Shape { match s { .OrNull(inner) => inner[0].clone(), _ => s.clone() } }
+/// Always a JSON object, never `null`.
+pub fn Shape.is_object(s: Shape) -> bool { match s { .Fields(_) | .Named(_) => true, _ => false } }

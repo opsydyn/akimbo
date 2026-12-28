@@ -3,7 +3,7 @@ namespace akimbo
 
 pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
     let out: Vec<mcp.Tool> = Vec.new()
-    for op in c.operations {
+    for op in c.operations() {
         if op.exposure is .Private { continue }
         let hints = mcp.Tool.Annotations { read_only_hint: .Some(op.purpose is .Query) }
         let tool = mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(as_object(op.input))?).with_annotations(hints)
@@ -13,7 +13,7 @@ pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
 }
 
 /// Blood's `mcp` only carries objects as data, so an agent gets a list or a bare value as text alone.
-priv fn Described.answers_object(op: Described) -> bool { base_type(op.output) == "object" }
+priv fn Described.answers_object(op: Described) -> bool { op.answer.is_object() }
 
 /// MCP wants the word "object" at the top, which the schema of a union leaves out.
 priv fn as_object(schema: std.json.Value) -> std.json.Value {
@@ -50,14 +50,14 @@ priv fn header_mismatch(req: http.Request, body: std.json.Value) -> Option<str> 
     .None
 }
 
-priv fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api } {
+pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
     if req.header("origin") is .Some(_) { return rpc_error(403, -32600, "browser origins are not allowed") }
     if plain_call(req) is .Some(plain) {
         if contract.tool(plain.name) is .Some(at) {
             let body = req.body_bytes()
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
-            return match run_tool(contract.operations[at], plain.name, given) {
-                .Ok(json) => answered(within(plain.id, body), json, contract.operations[at].answers_object())
+            return match run_tool(contract.operations()[at], plain.name, given) {
+                .Ok(json) => answered(within(plain.id, body), json, contract.operations()[at].answers_object())
                 .Err(problem) => refused(within(plain.id, body), problem)
             }
         }
@@ -68,23 +68,25 @@ priv fn mcp_response(contract: Contract, req: http.Request) -> http.Response nee
 priv const BROKEN: str = "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\"}"
 
 /// The operation's JSON, or the problem to tell the agent about.
-priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api } {
-    match try Api.call(Call { name, arguments }) {
-        .Ok(.Ok(json)) => .Ok(json)
-        .Ok(.Failed(json)) => match op.explain(json) {
+priv fn run_tool(op: Described, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api, std.sys.Stdio } {
+    let reply = Api.call(Call { name, arguments }) catch { bad => return .Err(bad.explain().closed()) }
+    let why = match (move reply).outcome() {
+        .Ok(json) => return .Ok(json)
+        .Failed(json) => match op.explain(json) {
             // The same problem HTTP sends, without a status: agents have no use for one.
-            .Some(problem) => .Err(problem.closed())
-            .None => .Err(BROKEN)
+            .Some(problem) => return .Err(problem.closed())
+            .None => "nothing says what this failure means: ${json}"
         }
-        .Ok(.Broken) => .Err(BROKEN)
-        .Err(bad) => .Err(bad.explain().closed())
+        .Broken { why } => why
     }
+    std.sys.Stdio.eprintln(op.complaint(why))
+    .Err(BROKEN)
 }
 
 /// Where a tool is in the contract. `None` for operations that weren't offered to agents.
 priv fn Contract.tool(c: Contract, name: str) -> Option<u64> {
-    for i in 0..c.operations.len() {
-        if c.operations[i].exposure is .Tool && c.operations[i].name.raw == name { return .Some(i) }
+    for i in 0..c.operations().len() {
+        if c.operations()[i].exposure is .Tool && c.operations()[i].name.lent() == name { return .Some(i) }
     }
     .None
 }
@@ -102,7 +104,7 @@ priv fn say_hello(mut session: mcp.Session, version: str) {
 }
 
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
-priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api } {
+priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
     let body = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return rpc_error(400, -32700, "invalid JSON") }
     let older = is_older(req, body)
     if !older {
@@ -110,14 +112,14 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
     }
     try {
         let catalog = mcp.Catalog.new(tools: tools(contract)?)?
-        let session = mcp.Session.new(mcp.Session.Config.new("akimbo", "0.0.1"), move catalog)?
+        let session = mcp.Session.new(mcp.Session.Config.new(contract.app().name.clone(), contract.app().version.clone()), move catalog)?
         if older && text_at(body, ["method"]) != "initialize" { say_hello(mut session, req.header("mcp-protocol-version") ?? "2025-06-18") }
         if session.feed(req.body_bytes()) is .Some(event) {
             match move event {
                 .CallTool(call) => {
                     let result = match contract.tool(call.name) {
-                        .Some(at) => match run_tool(contract.operations[at], call.name, call.arguments_raw) {
-                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.operations[at].answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
+                        .Some(at) => match run_tool(contract.operations()[at], call.name, call.arguments_raw) {
+                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.operations()[at].answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
                             .Err(problem) => mcp.Tool.Result.error(problem)
                         }
                         .None => mcp.Tool.Result.error("there is no tool called ${call.name}")

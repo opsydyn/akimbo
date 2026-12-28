@@ -1,4 +1,4 @@
-namespace akimbo.demo
+namespace small
 
 // 1. The words of the domain
 
@@ -69,33 +69,13 @@ fn run(route: Route) -> akimbo.Reply needs { LoadAccount, CheckEmail } {
     }
 }
 
-const API: akimbo.Table = akimbo.table<Route>([
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "small", version: "1.0.0" }, [
     FindAccount.operation().as_tool().get("/accounts/{id}"),
     RegisterAccount.operation().post("/accounts").created(),
 ])
 
 layer Accounts: akimbo.Api needs { LoadAccount, CheckEmail } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?) }
-}
-
-test "a broken table says why" {
-    let broken = akimbo.draft<Route>([FindAccount.operation().get("accounts/{number}")])
-    let found = akimbo.mistakes(broken)
-    assert found.len() == 3
-    assert found[0] is .MalformedPath { .. }
-    assert found[1] is .PathFieldMissing { .. }
-    assert found[2] is .NoBinding { .. }
-}
-
-test "an operation can't be a tool only sometimes" {
-    let mixed = akimbo.draft<Route>([
-        FindAccount.operation().as_tool().get("/accounts/{id}"),
-        FindAccount.operation().query("/accounts/find"),
-        RegisterAccount.operation().post("/accounts").created(),
-    ])
-    let found = akimbo.mistakes(mixed)
-    assert found.len() == 1
-    assert found[0] is .ToolOnlySometimes { .. }
 }
 
 // 6. Stand-ins for a real database

@@ -7,6 +7,8 @@ namespace akimbo
 @derive(Eq, Show)
 pub struct OperationName { priv raw: str }
 pub fn OperationName.text(n: OperationName) -> str { n.raw.clone() }
+/// The same without a copy.
+pub fn OperationName.lent(n: OperationName) -> view str from { n } { n.raw }
 
 @derive(Copy, Eq, Show)
 pub enum Purpose { Query, Command }
@@ -36,6 +38,7 @@ pub struct Described {
     pub about: str
     pub input: std.json.Value
     pub output: std.json.Value
+    pub answer: Shape
     pub problems: std.json.Value
     pub known: Vec<KnownProblem>
 }
@@ -53,15 +56,26 @@ pub fn x_describe<Q: Answers<Out, Bad> + Named + Purposeful + std.JsonSchema, Ou
         about: str_at(input, "description")
         input
         output: Out.json_schema()
+        answer: Shape.of(Out.json_schema())
         problems: std.JsonSchema.json_schema<Bad>()
         known: Cases.known<Bad>()
     }
 }
 
+/// What an app calls itself, and which version it is. Agents are told both.
+@derive(Eq, Show)
+pub struct App { pub name: str, pub version: str }
+
 /// Everything an API promises, whoever is asking. How it's reached is not part of it.
 /// It comes from the union of operations, so it's complete before HTTP or MCP has a say.
-pub struct Contract { priv operations: Vec<Described> }
-pub fn Contract.of<Route: Routes>() -> Contract { Contract { operations: Route.operations() } }
+pub struct Contract { priv app: App, priv operations: Vec<Described> }
+pub fn Contract.of<Route: Routes>(app: App) -> Contract { Contract { app: app.clone(), operations: Route.operations() } }
+pub fn Contract.app(c: Contract) -> view App from { c } { c.app }
+pub fn Contract.operations(c: Contract) -> [Described] from { c } { c.operations }
+/// Offers one operation to agents.
+pub fn Contract.offer(mut c: Contract, name: OperationName) {
+    for op in mut c.operations { if op.name == name { op.exposure = .Tool } }
+}
 pub fn Contract.has(c: Contract, name: OperationName) -> bool { c.operations.any({ op => op.name == name }) }
 
 // Asking and answering
@@ -69,11 +83,18 @@ pub fn Contract.has(c: Contract, name: OperationName) -> bool { c.operations.any
 /// What a caller sent, before anyone has checked it. It borrows the request, so nothing is copied.
 pub struct Call { pub name: view str, pub arguments: [u8] }
 
-/// `Failed` holds the case as Blood writes it: `{"EmailTaken":{"email":".."}}`.
-/// `Described.explain` turns that into a problem.
-/// `Broken` is for what nobody promised, such as a full disk. The caller learns only that it's our fault.
+/// What an operation gave back. Only `answer`, `always` and `Reply.broken` can make one, so its JSON is always real.
 @derive(Eq, Show)
-pub enum Reply { Ok(str), Failed(str), Broken }
+pub struct Reply { priv outcome: Outcome }
+/// `Failed` holds the case as Blood writes it, such as `{"EmailTaken":{"email":".."}}`. `Described.explain` turns that into a problem.
+@derive(Eq, Show)
+pub enum Outcome { Ok(str), Failed(str), Broken { why: str } }
+pub fn Reply.outcome(move r: Reply) -> Outcome { r.outcome }
+
+/// For what nobody promised, such as a full disk. `why` goes to our own log. The caller learns only that it's our fault.
+pub fn Reply.broken(why: str) -> Reply { Reply { outcome: .Broken { why: why.clone() } } }
+/// The line for our own log.
+pub fn Described.complaint(op: Described, why: str) -> str { "${op.name.raw} is broken: ${why}" }
 
 /// The only thing an app implements.
 pub service Api {
@@ -83,10 +104,10 @@ pub service Api {
 /// The compiler checks that this is the answer, and the failure, the operation declared.
 pub fn answer<Q: Answers<Out, Bad>, Out: std.Json, Bad: std.Json>(q: Q, move r: std.Result<Out, Bad>) -> Reply {
     match move r {
-        .Ok(value) => Reply.Ok(std.json.encode<Out>(value))
-        .Err(bad) => Reply.Failed(std.json.encode<Bad>(bad))
+        .Ok(value) => Reply { outcome: .Ok(std.json.encode<Out>(value)) }
+        .Err(bad) => Reply { outcome: .Failed(std.json.encode<Bad>(bad)) }
     }
 }
 
 /// The same for an operation that can't fail, declared with `Never`.
-pub fn always<Q: Answers<Out, Never>, Out: std.Json>(q: Q, move value: Out) -> Reply { Reply.Ok(std.json.encode<Out>(value)) }
+pub fn always<Q: Answers<Out, Never>, Out: std.Json>(q: Q, move value: Out) -> Reply { Reply { outcome: .Ok(std.json.encode<Out>(value)) } }

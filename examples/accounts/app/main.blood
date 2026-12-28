@@ -1,5 +1,5 @@
 /// Joins the domain to the wire, and both to a server.
-namespace akimbo.accounts
+namespace accounts
 
 @derive(akimbo.Routes)
 enum Route { FindAccount(FindAccount), RegisterAccount(RegisterAccount) }
@@ -8,24 +8,24 @@ fn find_account(q: FindAccount) -> AccountView needs { domain.LoadAccount } fail
     view(domain.find(domain.AccountId { number: q.id }) catch { bad => fail find_problem(bad) })
 }
 
-fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, SignUp } fails { akimbo.Invalid } {
+fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, storage.SignUp } fails { akimbo.Invalid } {
     match route {
         .FindAccount(q) => akimbo.answer(q, try find_account(q))
         // What happened is saved before the caller hears about it.
-        .RegisterAccount(c) => match try SignUp.register(registration(c)?) {
+        .RegisterAccount(c) => match try storage.SignUp.register(registration(c)?) {
             .Ok(event) => akimbo.answer(c, .Ok(registered(event)))
             .Err(.Refused(bad)) => akimbo.answer(c, .Err(register_problem(bad)))
-            .Err(.NotSaved) => .Broken
+            .Err(.NotSaved) => akimbo.Reply.broken("the account could not be saved")
         }
     }
 }
 
-const API: akimbo.Table = akimbo.table<Route>([
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", version: "1.0.0" }, [
     FindAccount.operation().as_tool().get("/accounts/{id}"),
     RegisterAccount.operation().post("/accounts").created(),
 ])
 
-layer Accounts: akimbo.Api needs { domain.LoadAccount, SignUp } {
+layer Accounts: akimbo.Api needs { domain.LoadAccount, storage.SignUp } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { run(Route.parse(call)?)? }
 }
 
@@ -42,12 +42,12 @@ pub fn main() -> u8 {
         }
         let path = std.sys.Env.var("ACCOUNTS_FILE") ?? "accounts.jsonl"
         let why = try {
-            provide { LogFile(path), Accounts, akimbo.Server(API) } { http.serve(8096)? }
+            provide { storage.LogFile(path), Accounts, akimbo.Server(API) } { http.serve(8096)? }
             return 0
         } catch {
-            CantOpen.InUse => "another server is using ${path}"
-            CantOpen.Damaged { line } => "line ${line} of ${path} is damaged, so nothing was started"
-            CantOpen.Disk { why } => why
+            storage.CantOpen.InUse => "another server is using ${path}"
+            storage.CantOpen.Damaged { line } => "line ${line} of ${path} is damaged, so nothing was started"
+            storage.CantOpen.Disk { why } => why
             std.sys.IoError { path: at, kind } => "${std.sys.IoError { path: at, kind }}"
             bad => "$bad"
         }

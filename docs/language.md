@@ -12,6 +12,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 
 | Term | Meaning | In code |
 |---|---|---|
+| App | What an app calls itself, and its version. Agents are told both | `App` |
 | Contract | Everything an API promises: its operations, shapes and failures | `Contract` |
 | Operation | One thing a caller can ask for. Either a query or a command | `Operation` `Described` `Answers` `Purpose` `Purposeful` |
 | Operation name | What an operation is called, taken from its type | `OperationName` `Named` |
@@ -19,8 +20,9 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Command | An operation that changes something | `Command` `ChangesSomething` |
 | Route | The union of every operation in one app | `Routes` |
 | Value | A type that callers can send or receive | `Value` |
+| Shape | What a value looks like as JSON, for whatever has to describe it | `Shape` `ShapeField` |
 | Call | What a caller sent, before anyone has checked it | `Call` |
-| Reply | What an operation gave back: an answer, a failure, or `Broken` when something went wrong that nobody promised | `Reply` `Api` |
+| Reply | What an operation gave back: an answer, a failure, or `Broken` when something went wrong that nobody promised | `Reply` `Outcome` `Api` |
 | Workflow | The function that carries out a command: checked stages in, events out | The app's own |
 | Event | Something that happened, in the past tense, such as AccountRegistered | The app's own |
 | Capability | One thing a workflow needs from outside, such as checking whether an email is taken | The app's own |

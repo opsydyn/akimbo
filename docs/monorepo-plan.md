@@ -1,6 +1,6 @@
 # Akimbo monorepo plan
 
-Updated 27 December 2026. The repo exists with the prototype in one package. See also `roadmap.md` and `performance.md`.
+Updated 28 December 2026. The framework is one package, and each example has its own. See also `roadmap.md` and `performance.md`.
 
 ## North Star
 
@@ -46,7 +46,7 @@ Packages follow bounded contexts, not technical layers, and names come from the 
 ## Shared language and contexts
 
 - [`language.md`](language.md) holds the words: one for each idea, and the ones we've retired.
-- [`context-map.md`](context-map.md) holds the contexts, the layers inside today's single package, and who may use whom.
+- [`context-map.md`](context-map.md) holds the contexts, the layers inside the framework's single package, and who may use whom.
 
 `./check` reads both and fails if the code disagrees, so they're the place to make a change, not just to write one down. Add Access and Explorer when work on them starts.
 
@@ -61,16 +61,22 @@ akimbo/
   check                  everything that must pass before a commit
   docs/                  this plan, the shared language, the context map, the roadmap, performance notes
   tools/                 the check that code keeps to the language and the map
+  workspace.blood        the packages, the Blood version and what dependencies may touch
   packages/
-    akimbo/              the whole prototype, with its three examples
-      accounts/          the full pattern: domain, wire and storage kept apart
-      demo/              the smallest app
-      orders/            an MCP example that changes something
+    akimbo/              the framework
+  examples/
+    small/               the smallest app, in one file
+    orders/              an MCP example that changes something
+    accounts/            the full pattern, as three packages
+      domain/            checked values, rules, one file per workflow
+      storage/           capabilities backed by a file
+      app/               wire.blood maps JSON to the domain, main.blood joins it all
   clients/
     effect/              generated client, type-checked and run
   conformance/
     http/                recorded HTTP requests and answers
     mcp/                 recorded MCP requests, and the official client
+    rooms/               an app of awkward cases, called by the Effect client
 ```
 
 Where it's going:
@@ -84,23 +90,14 @@ Where it's going:
     agent/               for agents
     publishing/          OpenAPI and clients
     akimbo/              joins http and agent into one server
-  examples/
-    accounts/
-      email.blood              a checked value
-      account.blood            the account's types and rules
-      register_account.blood   one workflow: its stages, events, failures and capabilities
-      find_account.blood       one query
-      wire.blood               JSON shapes, and mapping to and from the domain
-      storage.blood            capabilities backed by real storage
-      main.blood               wires it together
 ```
 
 Added when needed: `packages/access`, `clients/fetch`, `explorer`.
 
 ## How Blood enforces it
 
-- **Dependency direction:** `./check` builds each layer with only the files and packages it may use. Once each context is its own package, its `deps` will do this instead. Contract lists none.
-- **A pure core:** Contract and the `accounts` domain are checked with `caps: []` and no packages.
+- **Dependency direction:** `./check` builds each layer as a package, in a workspace that holds only what it may use. Listing `deps` wouldn't be enough: Blood v0.0.25 lets packages in one workspace use each other without it.
+- **A pure core:** Contract and the `accounts` domain are checked with `caps: []` and no other package in sight.
 - **Valid by construction:** domain values are one-field structs with private fields, built only through a checking function at the type's home. Tested in v0.0.23: building an `Email` directly from another namespace is a compile error.
 - **Stages can't be skipped:** passing an `Unvalidated` form where `Validated` is expected is a compile error.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
@@ -127,7 +124,7 @@ Where Blood differs from F#: `needs` replaces passing dependencies as function p
 - A domain failure becomes a problem in `wire.blood`, through a `match`. A new failure won't compile until someone decides what callers are told.
 - One file per workflow. Everything it needs to be understood sits together.
 - Commands return events. Turning events into a response or a saved record happens at the edge.
-- An event is saved before the caller hears about it. If saving fails, the reply is `Broken`: a plain 500, with the reason in our own log.
+- An event is saved before the caller hears about it. If saving fails, the reply is `Reply.broken(why)`: a plain 500. Akimbo prints the reason to the server's own log.
 - Storage has its own shapes on disk, and reads old lines through the domain's own checks. It can't see the wire, HTTP or Akimbo.
 - Operations use the business's words: `register_account`, not `add_user`.
 - Failures are part of the domain. Status codes are not. HTTP maps each kind of problem to a status: Conflict to 409, NotFound to 404, Invalid to 400.
@@ -157,7 +154,7 @@ fn run(route: Route) -> akimbo.Reply needs { LoadAccount, CheckEmail } {
 - **Operations and bindings are separate.** `operation()` gives the operation, and the method says how it is reached:
 
 ```rust
-const API: akimbo.Table = akimbo.table<Route>([
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", version: "1.0.0" }, [
     FindAccount.operation().as_tool().get("/accounts/{id}"),
     SearchAccounts.operation().query("/accounts/search"),
     RegisterAccount.operation().post("/accounts").created(),
@@ -171,6 +168,9 @@ const API: akimbo.Table = akimbo.table<Route>([
 - **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
 - **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
 - **An operation that can't fail** declares `akimbo.Never` and answers with `akimbo.always(q, value)`.
+- **An app says who it is.** `akimbo.App { name, version }` comes first in the table, and agents are told both.
+- **A `Reply` is sealed.** Only `answer`, `always` and `broken` can make one, so a workflow can't send JSON its contract doesn't promise.
+- **What an answer looks like is a union, `Shape`,** worked out at build time. The client and the checks `match` on it, not on JSON Schema text.
 - **Success is 200** unless the binding says `.created()`.
 - **Names come from types.** `FindAccount` becomes `find_account`, held in an `OperationName` whose field is private. Nobody writes the string.
 - **What a failure means is a `match`, not a list of strings.** `akimbo.Problems` writes `FindProblem.Case`, the cases without their data. The app gives each one a kind and a title at the edge, and leaving one out is a compile error:
@@ -181,7 +181,7 @@ impl akimbo.Failure for FindProblem.Case {
 }
 ```
 
-- **The domain and the wire are apart in `accounts`.** The domain has its own namespace with sealed `Email` and `Name` types, no JSON and no mention of Akimbo. `wire.blood` holds the JSON shapes, the problems and the mapping. The small `demo` app skips this and uses one set of types.
+- **The domain and the wire are apart in `accounts`.** The domain is its own package with sealed `Email` and `Name` types, no JSON and no mention of Akimbo. `wire.blood` holds the JSON shapes, the problems and the mapping. The `small` app skips this and uses one set of types.
 - **The route union reads calls itself.** `@derive(akimbo.Routes)` gives `Route.parse(call)`, so the app layer is one one-line function. Arguments are read as the named operation's own type, so a caller can't name a different one.
 - **One derive word per type:** `Value`, `Query`, `Command`, `Problems` or `Routes`. The first four are Blood derive bundles that include JSON and its schema. Derives write only what a person would otherwise retype, never behaviour.
 
@@ -197,7 +197,7 @@ Still to build:
 Known limits:
 
 - Only one server can use the `accounts` file. Running one per core needs storage that several can share, and it must still decide and save as one step.
-- **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.Broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
+- **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
 - Each save waits for the disk. Saving several at once would be the next step if that's too slow.
@@ -208,7 +208,7 @@ Known limits:
 
 ## The package split
 
-**On hold for the framework.** Do it when something outside needs Contract by itself. Before that, `./check` should build each layer as its own package, because `priv` doesn't count between files today. The examples can move out at any time.
+**On hold for the framework.** Do it when something outside needs Contract by itself. Nothing stands in the way: `./check` already builds each layer as its own package, and none needs another's private names. The cost is that the smallest app would list several packages, not one.
 
 The files already divide along these lines, and `./check` keeps it that way.
 
@@ -219,13 +219,11 @@ The files already divide along these lines, and `./check` keeps it that way.
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
 | `effect.blood` | `publishing` |
-| `accounts/` | `examples/accounts`, with the domain as its own package so `caps: []` applies |
-| `demo/`, `orders/` | `examples/small`, `examples/orders` |
 
 ## Tooling
 
-- Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `package.blood`. `package.lock` pins Blood's `http`, `mcp` and `jsonrpc` packages to match.
-- `package.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, files for `tls`, and files and network for `tls.io`. Review any new grant.
+- Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp` and `jsonrpc` packages to match.
+- `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, files for `tls`, and files and network for `tls.io`. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the two test clients. Move to pnpm workspaces when there is a third TypeScript package. No moon yet.
 - One version for all packages until 1.0.
@@ -234,11 +232,12 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 1. `blood check` and `blood test`, including the allocation budgets
 2. The code keeps to `language.md` and `context-map.md`
-3. Every example builds
-4. The committed Effect client matches a fresh one, and type-checks
+3. Every app builds
+4. The committed Effect clients match fresh ones, and type-check
 5. The recorded HTTP and MCP requests get the same answers
 6. The Effect client and the official MCP client work against a live server
 7. An account survives `kill -9`, and a second server can't open the same file
+8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
 
 Later: a weekly run against the latest Blood, allowed to fail.
 
@@ -249,7 +248,7 @@ Later: a weekly run against the latest Blood, allowed to fail.
 3. ~~Write `language.md` and `context-map.md`~~ `./check` enforces both
 4. ~~Finish the `accounts` scenario~~ Its events are saved, and survive a crash
 5. ~~Independent design review~~ Done on 27 December 2026. Its serious findings are fixed
-6. Move only the examples into packages of their own. The review showed that splitting the framework now would make 11 private names public, and the smallest app would have to list four packages
+6. ~~Move the examples into packages of their own~~ The framework stays in one
 7. Then the rest of roadmap milestone 1
 
 ## Decided

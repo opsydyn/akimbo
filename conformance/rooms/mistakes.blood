@@ -1,5 +1,7 @@
 /// Mistakes that would confuse a caller, each stopped when the table is built.
-namespace akimbo.tests.failures
+namespace rooms.mistakes
+
+const ME: akimbo.App = akimbo.App { name: "tests", version: "0.1.0" }
 
 @derive(akimbo.Value, Eq, Show)
 struct Done { id: u64 }
@@ -33,7 +35,7 @@ impl akimbo.Answers<Done, WriteFailed> for Write {}
 enum Route { Buy(Buy), Read(Read), Write(Write) }
 
 test "a failure must keep its name, and mean one thing" {
-    let found = akimbo.mistakes(akimbo.draft<Route>([
+    let found = akimbo.mistakes(akimbo.draft<Route>(ME, [
         Buy.operation().post("/buy"),
         Read.operation().get("/things/{id}"),
         Write.operation().put("/things/{id}"),
@@ -47,12 +49,12 @@ test "a failure must keep its name, and mean one thing" {
 enum Reading { Read(Read) }
 
 priv fn refused(move bindings: Vec<akimbo.Binding>) -> bool {
-    let found = akimbo.mistakes(akimbo.draft<Reading>(move bindings))
+    let found = akimbo.mistakes(akimbo.draft<Reading>(ME, move bindings))
     found.len() == 1 && found[0] is .AddressRefused { .. }
 }
 
 test "two bindings can't share an address" {
-    assert akimbo.mistakes(akimbo.draft<Reading>([Read.operation().get("/a/{id}"), Read.operation().query("/a/{id}")])) == []
+    assert akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().get("/a/{id}"), Read.operation().query("/a/{id}")])) == []
     assert refused([Read.operation().get("/a/{id}"), Read.operation().get("/a/{id}")])
 }
 
@@ -64,11 +66,23 @@ struct TakeMcp { id: u64 }
 impl akimbo.Answers<Done, akimbo.Never> for TakeMcp {}
 
 test "/mcp belongs to agents" {
-    let found = akimbo.mistakes(akimbo.draft<Taking>([TakeMcp.operation().post("/mcp")]))
+    let found = akimbo.mistakes(akimbo.draft<Taking>(ME, [TakeMcp.operation().post("/mcp")]))
     assert found.len() == 1 && found[0] is .AddressRefused { .. }
 }
 
 test "an operation nobody bound is still in the contract, and noticed" {
-    let found = akimbo.mistakes(akimbo.draft<Route>([Read.operation().get("/things/{id}")]))
+    let found = akimbo.mistakes(akimbo.draft<Route>(ME, [Read.operation().get("/things/{id}")]))
     assert found.any({ each => each is .NoBinding { operation } && operation.text() == "buy" })
+}
+
+test "a broken path says what's wrong" {
+    let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().get("things/{number}")]))
+    assert found.len() == 2
+    assert found[0] is .MalformedPath { .. }
+    assert found[1] is .PathFieldMissing { field, .. } && field == "number"
+}
+
+test "an operation can't be a tool only sometimes" {
+    let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().as_tool().get("/things/{id}"), Read.operation().query("/things/find")]))
+    assert found.len() == 1 && found[0] is .ToolOnlySometimes { .. }
 }

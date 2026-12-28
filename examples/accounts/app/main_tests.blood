@@ -1,0 +1,15 @@
+/// What a caller hears when it's our fault: nothing but that.
+namespace accounts
+
+layer NothingSaved: domain.LoadAccount, storage.SignUp {
+    fn by_id(id: domain.AccountId) -> Option<domain.Account> { .None }
+    fn register(form: domain.Registration) -> domain.AccountRegistered fails { storage.NotRegistered } { fail storage.NotRegistered.NotSaved }
+}
+
+test "an account that couldn't be saved is a plain 500" {
+    provide { std.sys.Stdio.Null, NothingSaved, Accounts, akimbo.Server(API) } {
+        let r = http.call(.Post, "/accounts", "Content-Type: application/json\r\n", "{\"name\":\"Bob\",\"email\":\"bob@x.io\"}")
+        let told = std.text.from_utf8_lossy(r.body.as_bytes())
+        assert r.status == 500 && !told.contains("saved") && !told.contains("broken")
+    }
+}

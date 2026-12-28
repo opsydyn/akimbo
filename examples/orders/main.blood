@@ -1,4 +1,4 @@
-namespace akimbo.orders
+namespace orders
 
 // The words of the domain
 
@@ -78,7 +78,7 @@ fn run(route: Route) -> akimbo.Reply needs { LoadOrder } {
     }
 }
 
-const API: akimbo.Table = akimbo.table<Route>([
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "orders", version: "1.0.0" }, [
     FindOrder.operation().as_tool().get("/orders/{id}"),
     CancelOrder.operation().as_tool().post("/orders/{id}/cancel"),
 ])

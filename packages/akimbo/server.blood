@@ -1,10 +1,10 @@
 /// Two hands, one table: HTTP for people, MCP for agents. This joins them and decides nothing.
 namespace akimbo
 
-pub layer Server(table: Table): http.App needs { Api } {
+pub layer Server(table: Table): http.App needs { Api, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         let id: u32 = 0
-        for each in table.bindings {
+        for each in table.bindings() {
             b.add(each.method, each.path.text(), id)?
             id = id + 1
         }
@@ -12,7 +12,7 @@ pub layer Server(table: Table): http.App needs { Api } {
     }
     fn handle(mut req: http.Request) -> http.Response {
         if http.unmatched_response(req) is .Some(_) { return unmatched(req) }
-        if req.route_id() == MCP_ID { return mcp_response(table.contract, req) }
-        serve(table.bindings[req.route_id().to_u64()], req)
+        if req.route_id() == MCP_ID { return mcp_response(table.contract(), req) }
+        serve(table.bindings()[req.route_id().to_u64()], req)
     }
 }

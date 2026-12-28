@@ -1,6 +1,6 @@
 /// Whole requests, run in memory as Blood's server does, without the network.
 /// `blood bench -k account --save main`, then `--compare main` after a change.
-namespace akimbo.accounts
+namespace accounts
 
 // Stand-ins for the file, so only Akimbo is measured
 
@@ -10,9 +10,9 @@ layer OnlyAda: domain.LoadAccount {
         try { domain.Account { id, name: domain.Name.parse("Ada")?, email: domain.Email.parse("ada@x.io")? } }
     }
 }
-layer SavesNothing: SignUp {
-    fn register(form: domain.Registration) -> domain.AccountRegistered fails { NotRegistered } {
-        domain.register(domain.Accounts.none(), form) catch { bad => fail NotRegistered.Refused(bad) }
+layer SavesNothing: storage.SignUp {
+    fn register(form: domain.Registration) -> domain.AccountRegistered fails { storage.NotRegistered } {
+        domain.register(domain.Accounts.none(), form) catch { bad => fail storage.NotRegistered.Refused(bad) }
     }
 }
 
@@ -28,8 +28,6 @@ priv fn ask(name: str) -> str {
         "missing" => "GET /accounts/9 HTTP/1.1\r\n${head}\r\n"
         "post" => "POST /accounts HTTP/1.1\r\n${head}${json}Content-Length: ${post.len()}\r\n\r\n${post}"
         "bad" => "POST /accounts HTTP/1.1\r\n${head}${json}Content-Length: ${bad.len()}\r\n\r\n${bad}"
-        "nope" => "POST /nope HTTP/1.1\r\n${head}${json}${mcp_head}Content-Length: ${call.len()}\r\n\r\n${call}"
-        "nopeget" => "GET /nope HTTP/1.1\r\n${head}\r\n"
         _ => "POST /mcp HTTP/1.1\r\n${head}${json}${mcp_head}Content-Length: ${call.len()}\r\n\r\n${call}"
     }
 }
@@ -55,7 +53,7 @@ priv fn drive(router: http.Router, raw: str, times: u64, mut tx: std.bytes.Bytes
     keep
 }
 
-priv fn many(name: str, times: u64) -> u64 {
+priv fn many(name: str, times: u64) -> u64 needs { std.sys.Stdio } {
     provide { OnlyAda, SavesNothing, Accounts, akimbo.Server(API) } {
         let .Ok(router) = try http.compile_app() else { return 0 }
         let tx = std.bytes.Bytes.with_capacity(4096)
@@ -63,20 +61,28 @@ priv fn many(name: str, times: u64) -> u64 {
     }
 }
 
-pub fn bench_account_get(mut b: std.perf.Bencher) -> u64 { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("get", 1000)) }; k }
-pub fn bench_account_missing(mut b: std.perf.Bencher) -> u64 { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("missing", 1000)) }; k }
-pub fn bench_account_tool(mut b: std.perf.Bencher) -> u64 { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("mcp", 1000)) }; k }
+pub fn bench_account_get(mut b: std.perf.Bencher) -> u64 { provide { std.sys.Stdio.Null } { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("get", 1000)) }; k } }
+pub fn bench_account_missing(mut b: std.perf.Bencher) -> u64 { provide { std.sys.Stdio.Null } { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("missing", 1000)) }; k } }
+pub fn bench_account_tool(mut b: std.perf.Bencher) -> u64 { provide { std.sys.Stdio.Null } { let k: u64 = 0; while b.step() { k = k.wrapping_add(many("mcp", 1000)) }; k } }
 
 // 1,000 requests each. A change that allocates more per request stops the test.
 @budget(max_heap_allocs: 2100)
-priv fn get_within_budget() -> u64 { many("get", 1000) }
+priv fn get_within_budget() -> u64 needs { std.sys.Stdio } { many("get", 1000) }
 @budget(max_heap_allocs: 2100)
-priv fn missing_within_budget() -> u64 { many("missing", 1000) }
+priv fn missing_within_budget() -> u64 needs { std.sys.Stdio } { many("missing", 1000) }
+@budget(max_heap_allocs: 4100)
+priv fn post_within_budget() -> u64 needs { std.sys.Stdio } { many("post", 1000) }
 @budget(max_heap_allocs: 3100)
-priv fn tool_within_budget() -> u64 { many("mcp", 1000) }
+priv fn mistakes_within_budget() -> u64 needs { std.sys.Stdio } { many("bad", 1000) }
+@budget(max_heap_allocs: 2100)
+priv fn tool_within_budget() -> u64 needs { std.sys.Stdio } { many("mcp", 1000) }
 
 test "requests stay within their allocation budget" {
-    assert get_within_budget() > 0
-    assert missing_within_budget() > 0
-    assert tool_within_budget() > 0
+    provide { std.sys.Stdio.Null } {
+        assert get_within_budget() > 0
+        assert missing_within_budget() > 0
+        assert post_within_budget() > 0
+        assert mistakes_within_budget() > 0
+        assert tool_within_budget() > 0
+    }
 }

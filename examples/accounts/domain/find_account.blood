@@ -1,4 +1,4 @@
-namespace akimbo.accounts.domain
+namespace accounts.domain
 
 @derive(Eq, Show)
 pub enum FindFailed { NoSuchAccount { id: AccountId } }

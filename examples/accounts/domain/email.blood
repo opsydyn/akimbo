@@ -1,0 +1,21 @@
+namespace accounts.domain
+
+/// An address someone could receive mail at. The field is private, so having one means it was checked.
+@derive(Eq, Show)
+pub struct Email { priv raw: str }
+@derive(Eq, Show)
+pub enum EmailRejected { NotAnAddress }
+
+pub fn Email.parse(raw: str) -> Email fails { EmailRejected } {
+    let address = raw.trim()
+    let at = address.find("@") catch { _ => fail EmailRejected.NotAnAddress }
+    let host = address[at + 1..address.len()]
+    if at == 0 || host.contains("@") || !host.contains(".") { fail EmailRejected.NotAnAddress }
+    Email { raw: address }
+}
+pub fn Email.text(e: Email) -> str { e.raw.clone() }
+
+test "an address has one @, something before it, and a dot after it" {
+    for good in ["ada@x.io", " ada@x.io ", "a.b@c.d.e"] { assert (try Email.parse(good)).is_ok() }
+    for bad in ["", "ada", "@x.io", "ada@x", "a@b@c.io", "ada@"] { assert (try Email.parse(bad)).is_err() }
+}

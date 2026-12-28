@@ -30,12 +30,13 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 | Agent | `agent.blood` `plain_call.blood` | Contract | `http` `mcp` `jsonrpc` |
 | Publishing | `effect.blood` | HTTP | `http` |
 | Server | `server.blood` | HTTP, Agent | `http` `mcp` `jsonrpc` |
-| Accounts domain | `accounts/account.blood` `accounts/email.blood` `accounts/find_account.blood` `accounts/register_account.blood` | nothing | none |
-| Accounts storage | `accounts/storage.blood` | Accounts domain | none |
-| Examples | `accounts/wire.blood` `accounts/main.blood` `accounts/bench.blood` `accounts/storage_tests.blood` `demo/main.blood` `orders/main.blood` `tests/rooms.blood` `tests/failures.blood` | Server, Publishing, Accounts storage | `http` `mcp` `jsonrpc` |
 
 "May use" carries on down: HTTP may use Bindings, so it may use Contract too.
 
-**How it's proved:** each layer is copied to an empty folder with only the layers and packages it may use, and Blood checks it there. A layer with no packages also gets `caps: []`, so it can't provide itself files, network or a clock. A new file must be put in a layer before `./check` passes.
+**How it's proved:** each layer is built as a package of its own, in a workspace that holds only the layers and packages it may use. So a layer can't use one it shouldn't, or a name another layer keeps private. A layer with no packages also gets `caps: []`, so it can't provide itself files, network or a clock. A new file must be put in a layer before `./check` passes.
+
+**The `accounts` example is proved the same way:** its domain is checked alone, and its storage with only the domain. `./check` also refuses JSON and `std.sys` in the domain, because both are part of Blood's standard library.
+
+**A `deps` list isn't enough.** Inside one workspace, Blood v0.0.25 lets a package use any other without listing it.
 
 **Bindings is a layer, not a context.** It's the part of HTTP that Publishing needs to write a client.

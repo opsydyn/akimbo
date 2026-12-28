@@ -78,6 +78,8 @@ priv fn read_meta(mut read: std.json.Pull) fails { NotPlain, std.json.Bad } {
             .Protocol => expect(mut read, PROTOCOL)?
             .Client => read_client(mut read)?
             .Abilities => { object(read)?; read.skip_value()? }
+            // Passed along by tracing tools. Nothing here reads them.
+            .Trace | .TraceState | .Baggage => { let _ = read.read_str_raw()? }
             .Progress => { let _ = id_or_token(mut read)? }
             _ => fail NotPlain {}
         }
@@ -102,7 +104,7 @@ priv fn read_client(mut read: std.json.Pull) fails { NotPlain, std.json.Bad } {
 }
 
 @derive(Copy, std.BitFlags)
-priv enum Key { End, Version, Id, Method, Params, Name, Arguments, Meta, Protocol, Client, Abilities, Progress, ClientVersion, Title, Unknown }
+priv enum Key { End, Version, Id, Method, Params, Name, Arguments, Meta, Protocol, Client, Abilities, Progress, ClientVersion, Title, Trace, TraceState, Baggage, Unknown }
 
 priv fn next_key(mut read: std.json.Pull) -> Key fails { std.json.Bad } {
     let .Some(key) = read.next_field_key()? else { return .End }
@@ -117,6 +119,9 @@ priv fn next_key(mut read: std.json.Pull) -> Key fails { std.json.Bad } {
     else if is(key, "io.modelcontextprotocol/clientInfo") { .Client }
     else if is(key, "io.modelcontextprotocol/clientCapabilities") { .Abilities }
     else if is(key, "progressToken") { .Progress }
+    else if is(key, "traceparent") { .Trace }
+    else if is(key, "tracestate") { .TraceState }
+    else if is(key, "baggage") { .Baggage }
     else if is(key, "version") { .ClientVersion }
     else if is(key, "title") { .Title }
     else { .Unknown }

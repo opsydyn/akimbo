@@ -1,10 +1,10 @@
 /// Accounts, kept as a log of what happened: one JSON line per event, safely on disk before anyone is told.
 /// The workflows know none of this. A sign-up is decided and saved as one step, so nobody can slip in between.
-namespace akimbo.accounts
+namespace accounts.storage
 
-pub service SignUp { fn register(form: domain.Registration) -> domain.AccountRegistered fails { NotRegistered } }
+pub service SignUp { fn register(form: accounts.domain.Registration) -> accounts.domain.AccountRegistered fails { NotRegistered } }
 /// Refused by the domain, or not saved. The reason for the second goes to our own log, never to a caller.
-pub enum NotRegistered { Refused(domain.RegisterFailed), NotSaved }
+pub enum NotRegistered { Refused(accounts.domain.RegisterFailed), NotSaved }
 
 @derive(Eq, Show)
 pub enum CantOpen {
@@ -20,19 +20,19 @@ pub enum CantOpen {
 @derive(std.Json)
 priv enum Line { AccountRegistered { id: u64, name: str, email: str } }
 
-priv fn written(event: domain.AccountRegistered) -> str {
+priv fn written(event: accounts.domain.AccountRegistered) -> str {
     let account = event.account
     let line: Line = .AccountRegistered { id: account.id.number, name: account.name.text(), email: account.email.text() }
     std.json.encode(line).concat("\n")
 }
 
 priv struct Unreadable {}
-/// Old lines pass the same checks as new requests, so nothing unchecked gets into the domain.
-priv fn read_line(raw: [u8]) -> domain.AccountRegistered fails { Unreadable } {
+/// Old lines pass the same checks as new requests, so nothing unchecked gets into the accounts.domain.
+priv fn read_line(raw: [u8]) -> accounts.domain.AccountRegistered fails { Unreadable } {
     try {
         match std.json.decode_bytes<Line>(raw)? {
-            .AccountRegistered { id, name, email } => domain.AccountRegistered {
-                account: domain.Account { id: domain.AccountId { number: id }, name: domain.Name.parse(name)?, email: domain.Email.parse(email)? }
+            .AccountRegistered { id, name, email } => accounts.domain.AccountRegistered {
+                account: accounts.domain.Account { id: accounts.domain.AccountId { number: id }, name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? }
             }
         }
     } catch { _ => fail Unreadable {} }
@@ -41,10 +41,10 @@ priv fn read_line(raw: [u8]) -> domain.AccountRegistered fails { Unreadable } {
 // The file
 
 /// `end` is where the last whole line stops. `sound` turns false if we no longer know what's on disk.
-priv struct Log { accounts: domain.Accounts, end: u64, sound: bool }
+priv struct Log { accounts: accounts.domain.Accounts, end: u64, sound: bool }
 
 priv fn replay(bytes: [u8]) -> Log fails { CantOpen } {
-    let log = Log { accounts: domain.Accounts.none(), end: 0, sound: true }
+    let log = Log { accounts: accounts.domain.Accounts.none(), end: 0, sound: true }
     let line: u64 = 0
     while log.end < bytes.len() {
         let rest = bytes[log.end..bytes.len()]
@@ -103,20 +103,20 @@ priv fn undo(fd: std.os.Fd, end: u64) -> bool needs { std.sys.Fs } {
     (try { std.sys.Fs.truncate(fd, end)?; std.sys.Fs.sync(fd, .Stable)? }).is_ok()
 }
 
-pub layer LogFile(path: str): domain.LoadAccount, SignUp needs { std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
+pub layer LogFile(path: str): accounts.domain.LoadAccount, SignUp needs { std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
     let fd: std.os.Fd = open_file(path)?
     defer std.sys.Fs.close_quiet(move fd)
     let log: std.sync.Mutex<Log> = start(path, fd)?
 
-    fn by_id(id: domain.AccountId) -> Option<domain.Account> { log.with { mut l => l.accounts.find(id) } }
-    fn register(form: domain.Registration) -> domain.AccountRegistered fails { NotRegistered } {
-        let done: std.Result<domain.AccountRegistered, NotRegistered> = log.with { mut l => try decide_and_save(fd, mut l, form) }
+    fn by_id(id: accounts.domain.AccountId) -> Option<accounts.domain.Account> { log.with { mut l => l.accounts.find(id) } }
+    fn register(form: accounts.domain.Registration) -> accounts.domain.AccountRegistered fails { NotRegistered } {
+        let done: std.Result<accounts.domain.AccountRegistered, NotRegistered> = log.with { mut l => try decide_and_save(fd, mut l, form) }
         done?
     }
 }
 
-priv fn decide_and_save(fd: std.os.Fd, mut log: Log, form: domain.Registration) -> domain.AccountRegistered needs { std.sys.Fs, std.sys.Stdio } fails { NotRegistered } {
-    let event = domain.register(log.accounts, form) catch { bad => fail NotRegistered.Refused(bad) }
+priv fn decide_and_save(fd: std.os.Fd, mut log: Log, form: accounts.domain.Registration) -> accounts.domain.AccountRegistered needs { std.sys.Fs, std.sys.Stdio } fails { NotRegistered } {
+    let event = accounts.domain.register(log.accounts, form) catch { bad => fail NotRegistered.Refused(bad) }
     if !log.sound {
         std.sys.Stdio.eprintln("accounts: not saving until a restart")
         fail NotRegistered.NotSaved

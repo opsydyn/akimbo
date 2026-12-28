@@ -10,7 +10,7 @@ Read `docs/monorepo-plan.md`, `docs/language.md` and `docs/context-map.md` befor
 ./setup            # once: installs the pinned Blood and the test clients
 ./check            # before every commit: over a minute the first time, then much less
 ./check --update   # accept new recorded answers and a new client, then read the diff
-cd packages/akimbo && blood lint
+blood lint
 ```
 
 `blood guide list` shows Blood's own docs. Trust them and the compiler over memory: Blood is young and changes quickly.
@@ -18,11 +18,11 @@ cd packages/akimbo && blood lint
 ## Rules
 
 - **The North Star is *Domain Modeling Made Functional*.** Types are the design, illegal states can't be built, and expected errors are values.
-- **Domain code knows nothing of the edge.** No JSON, HTTP, MCP or `akimbo` in a domain namespace. `wire.blood` does the mapping.
+- **Domain code knows nothing of the edge.** No JSON, HTTP, MCP, `akimbo` or host access in `examples/accounts/domain`. `wire.blood` does the mapping.
 - **Prefer newtypes and unions to strings and flags.** Seal the field with `priv` and give the type one checking function.
 - **A `match` should list every case.** Avoid `_`, so a new case fails to compile.
 - **Functional style.** Functions and types, not annotations on handlers. A derive may write what a person would otherwise retype, never behaviour.
-- **Small apps stay small.** If `demo/main.blood` gets longer, say why.
+- **Small apps stay small.** If `examples/small/main.blood` gets longer, say why.
 - **MCP is as important as HTTP.** Nothing is offered to agents without `.as_tool()`.
 - **Every HTTP error we send is an RFC 9457 problem.** Never put internals in one.
 - **Opening bracket on the same line.** As in Rust and TypeScript.
@@ -32,18 +32,20 @@ cd packages/akimbo && blood lint
 
 - **A new public type in the framework:** give it a term in `docs/language.md`. If none fits, ask before inventing one.
 - **A new file:** put it in a layer in `docs/context-map.md`.
-- **"Doesn't build with only what it may use":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
+- **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **An answer in `conformance/`:** a diff there is a change callers will see. Explain it in the commit.
-- **An allocation budget:** raise it only with a reason. To find the cause: `blood profile akimbo.accounts.main --alloc --lines`.
-- **A grant in `package.blood`:** it widens what a dependency may touch. Ask first.
+- **An allocation budget:** raise it only with a reason. To find the cause: `blood profile accounts.main --alloc --lines`.
+- **A grant in `workspace.blood`, or `caps` in a `package.blood`:** it widens what a dependency may touch. Ask first.
 - **A decision:** update `docs/monorepo-plan.md` in the same commit.
 
 ## Traps
 
 - After the server stops, its port stays open for about 10 ms. Wait for it to close before starting another, as `conformance/crash.py` does.
-- `blood check` alone sees one package, so it accepts code that crosses layers. Only `./check`, or `python3 tools/design.py`, catches it.
-- A path or table mistake stops the build without saying why. In a test, `dbg(akimbo.mistakes(akimbo.draft<Route>([...])))` shows the reason.
+- `blood check` accepts code that crosses layers, and lets a package use another one in the workspace without listing it in `deps`. Only `./check`, or `python3 tools/design.py`, catches it.
+- A path or table mistake stops the build without saying why. In a test, `dbg(akimbo.mistakes(akimbo.draft<Route>(app, [...])))` shows the reason.
 - Overflow, a failed `assert` or a bad index in a workflow stops the whole server. Give incoming numbers a range with `where`.
+- `blood test` can say `failed=0` when tests never ran. Look for `refused=0` too.
+- Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.
 - `packages/akimbo/derive.blood` has public `x_` helpers because a derive can't call private functions. Apps must not use them.
 - Two apps in one package can share a failure name only if `impl akimbo.Failure for` spells it out in full.

@@ -1,6 +1,6 @@
 # Akimbo roadmap
 
-Last updated: 27 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`.
+Last updated: 28 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`.
 
 ## Principles
 
@@ -22,6 +22,7 @@ Working in the prototype:
 - A check that lists, as typed values, the mismatches the compiler can't see
 - RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged errors by the Effect client
 - An `accounts` example with the domain, the wire and storage kept apart. Its events are saved to a file and survive a power cut
+- Each app introduces itself to agents with its own name and version
 - Every wrong field in a request reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
 
@@ -44,7 +45,7 @@ Known gaps: no auth, QUERY has none of its header rules yet, and request bodies 
 ### 2. Safe to expose
 
 - [ ] `Authorized` capability, shared by HTTP and MCP: an operation that needs it can't run until the access check has passed (pattern tested in v0.0.23)
-- [x] Error domains: storage errors never reach a caller (prototype: `Reply.Broken`)
+- [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
 - [ ] CORS, including preflight for QUERY
 - [ ] `Content-Type` checks on every body
 
@@ -66,7 +67,7 @@ Known gaps: no auth, QUERY has none of its header rules yet, and request bodies 
 - [x] Table built at compile time (prototype)
 - [x] No session for a plain MCP call: about 232,000 a second on one core (prototype)
 - [x] Problems written ahead of time (prototype)
-- [x] Allocation limits in `./check` (the budgets are in `accounts/bench.blood`)
+- [x] Allocation limits in `./check` (the budgets are in `examples/accounts/app/bench.blood`)
 - [ ] One server per core. `accounts` would first need storage that several servers can share
 
 ### 6. API explorer

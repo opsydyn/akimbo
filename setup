@@ -2,7 +2,7 @@
 # Installs what ./check needs. Safe to run again.
 set -euo pipefail
 cd "$(dirname "$0")"
-VERSION=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' packages/akimbo/package.blood)
+VERSION=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood)
 
 command -v clang >/dev/null || { echo "Install Clang 16 or newer first." >&2; exit 1; }
 command -v node >/dev/null || { echo "Install Node 22.18 or newer first." >&2; exit 1; }
@@ -18,7 +18,7 @@ elif [ ! -x "$HOME/.blood/toolchains/v$VERSION/blood" ]; then
 fi
 
 # Fetches the exact packages in package.lock.
-(cd packages/akimbo && blood pkg fetch)
+blood pkg fetch
 (cd clients/effect && npm ci --no-fund --no-audit)
 (cd conformance/mcp && npm ci --no-fund --no-audit)
 echo "Ready. Run ./check"

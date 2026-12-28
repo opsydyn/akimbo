@@ -15,28 +15,32 @@ same() {
 }
 
 step "Blood: types, tests and allocation budgets"
-(cd packages/akimbo && blood check . && blood test)
+blood check .
+blood test
 
 step "Design: the shared language and the layers"
 python3 tools/design.py
 
-step "Blood: every example builds"
-for example in accounts demo orders; do
-  (cd packages/akimbo && blood build "akimbo.$example.main" -o "$PWD/../../build/$example")
-done
+step "Blood: every app builds"
+for app in accounts small orders rooms; do blood build "$app.main" -o "build/$app"; done
 
-step "Effect client: up to date, and its types hold"
+step "Effect clients: up to date, and their types hold"
 PRINT_CLIENT=1 "$APP" > build/api.ts
 same clients/effect/api.ts build/api.ts
+PRINT_CLIENT=1 build/rooms > build/rooms-api.ts
+same clients/effect/rooms-api.ts build/rooms-api.ts
 (cd clients/effect && npx --no-install tsc -p .)
 
 if (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; then echo "Port 8096 is in use." >&2; exit 1; fi
 # A fresh file holding only Ada, so the recorded answers stay the same.
 cp conformance/accounts.jsonl build/accounts.jsonl
 export ACCOUNTS_FILE=$PWD/build/accounts.jsonl
-"$APP" & SERVER=$!
+open_port() { (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null; }
+serve() { "$1" & SERVER=$!; for _ in $(seq 50); do open_port && break; sleep 0.1; done; }
+# The port stays open for a moment after the server has gone.
+stop() { kill $SERVER; wait $SERVER 2>/dev/null || true; for _ in $(seq 50); do open_port || break; sleep 0.1; done; }
 trap 'kill $SERVER 2>/dev/null || true' EXIT
-for _ in $(seq 50); do (exec 3<>/dev/tcp/127.0.0.1/8096) 2>/dev/null && break; sleep 0.1; done
+serve "$APP"
 
 step "HTTP: recorded requests"
 python3 conformance/http/send.py > build/http.txt
@@ -51,7 +55,12 @@ step "Real clients against the live server"
 (cd conformance/mcp && node client.mjs)
 
 step "Accounts survive a crash"
-kill $SERVER; wait $SERVER 2>/dev/null || true
+stop
 python3 conformance/crash.py "$APP"
+
+step "Awkward types, read by a real client"
+serve build/rooms
+(cd clients/effect && node rooms.ts)
+stop
 
 printf '\nAll checks passed.\n'

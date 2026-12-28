@@ -14,6 +14,8 @@ const check = Effect.gen(function* () {
   assert.deepEqual(full, { name: "a b@c", note: "quiet", colour: "Blue", price: { PerHour: { cents: 500 } }, sale: "Free", seats: { sofa: 3 }, sizes: [2.5, null], open: true })
 
   assert.deepEqual(yield* api.list_rooms(), ["blue", "red"])
+  const found = { room: "blue", people: 4, tall: 2 }
+  assert.deepEqual(yield* api.find_room({ params: { room: "blue" }, query: { people: 4 } }), found)
   assert.deepEqual(yield* api.search_bookings({ payload: { ByPerson: { person: "Ada" } } }), [2, 3])
   assert.deepEqual(yield* api.move_booking({ params: { id: 7 }, payload: { slot: { from: 9, to: 10 } } }), { id: 7, slot: { from: 9, to: 10 } })
   assert.deepEqual(yield* api.cancel_booking({ params: { id: 7 }, query: { reason: "ill" } }), { id: 7, reason: "ill" })

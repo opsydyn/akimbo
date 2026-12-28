@@ -1,15 +1,15 @@
 ## ok 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## string id 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":"a\"b"}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":"a\"b"}
 ## missing 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
 ## bad args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Str at byte 7\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Str at byte 7\"}]}"}],"isError":true},"id":1}
 ## no args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Missing at byte 0\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Missing at byte 0\"}]}"}],"isError":true},"id":1}
 ## extra args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## private tool 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"unknown tool: register_account"},"id":1}
 ## unknown tool 
@@ -46,15 +46,15 @@
 ## duplicate keys 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name does not match the body"}}
 ## escaped name 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## null id 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"request id must not be null"}}
 ## compact ok 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## compact bad args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Str at byte 6\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Str at byte 6\"}]}"}],"isError":true},"id":1}
 ## dup args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected a unique field, found Token.Str at byte 8\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected a unique field, found Token.Str at byte 8\"}]}"}],"isError":true},"id":1}
 ## dup method 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method does not match the body"}}
 ## dup arguments 
@@ -62,7 +62,7 @@
 ## trailing junk 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## trailing space 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## two messages 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## bad utf8 
@@ -82,28 +82,28 @@
 ## big id 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":null}
 ## negative id 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":-5}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":-5}
 ## bool id 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":null}
 ## unicode id 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":"\u0041é"}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":"\u0041é"}
 ## no id 
  202 text/plain Accepted
 
 ## no caps 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"missing _meta.io.modelcontextprotocol/clientCapabilities"},"id":1}
 ## no info 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## bad info 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"_meta.io.modelcontextprotocol/clientInfo.name must be a string"},"id":1}
 ## progress 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## bad progress 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"_meta.progressToken must be a string or integer"},"id":1}
 ## bad log level 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"unknown log level: loud"},"id":1}
 ## extra meta 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## extra top 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## extra params 
@@ -117,4 +117,6 @@
 ## deep args 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## missing compact 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"akimbo","version":"0.0.1"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
+## plain text 
+ 415 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"send JSON, with Content-Type: application/json"}}

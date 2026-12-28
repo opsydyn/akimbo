@@ -166,3 +166,27 @@
 ## long taken 
  HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
  {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}
+## type missing 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 138 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send JSON, with Content-Type: application/json"}],"status":400}
+## type missing, no body 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 149 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected str, found Token.Missing at byte 0"}],"status":400}
+## type empty 
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 138 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send JSON, with Content-Type: application/json"}],"status":400}
+## type text 
+ HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
+## type form 
+ HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
+## type wrong charset 
+ HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
+## type two at once 
+ HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
+## type charset 
+ HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
+ {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}

@@ -17,7 +17,7 @@ Working in the prototype:
 - A different answer and failure type for each operation, checked by the compiler
 - HTTP GET, POST and QUERY, with path and query-string inputs
 - MCP 2026-07-28 over HTTP, and older clients too, tested with the official TypeScript client
-- Generated Effect client, type-checked and run
+- Generated Effect client, type-checked and run. An operation with two addresses is one function, at the first
 - Names, failure kinds and methods taken from types, not strings
 - A check that lists, as typed values, the mismatches the compiler can't see
 - RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged errors by the Effect client
@@ -29,7 +29,7 @@ Working in the prototype:
 
 Runs on Blood v0.0.25, as a normal project outside Blood's source tree.
 
-Known gaps: no auth, QUERY has none of its header rules yet, and request bodies are read without checking `Content-Type`. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
+Known gaps: no auth, and no CORS. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
 
 ## Milestones
 
@@ -41,14 +41,14 @@ Known gaps: no auth, QUERY has none of its header rules yet, and request bodies 
 - [ ] Newtypes for ids and other domain values
 - [x] RFC 9457 problem details as the only error format (prototype)
 - [x] QUERY, PUT, PATCH and DELETE, with fields from the path, query string and body (prototype)
-- [ ] QUERY's header rules
+- [x] QUERY's header rules (prototype)
 
 ### 2. Safe to expose
 
 - [ ] `Authorized` capability, shared by HTTP and MCP: an operation that needs it can't run until the access check has passed (pattern tested in v0.0.23)
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
 - [ ] CORS, including preflight for QUERY
-- [ ] `Content-Type` checks on every body
+- [x] `Content-Type` checks on every body, for people and agents (prototype)
 
 ### 3. Describe it
 
@@ -152,9 +152,10 @@ SearchAccounts.operation().query("/accounts/search")
 ```
 
 - Marked read-only for agents, like GET
-- Missing or mismatched `Content-Type` gets 400, an unsupported one gets 415
-- Valid input that can't be processed gets 422
-- Send `Accept-Query: application/json`
+- A missing `Content-Type` gets 400, and anything but JSON gets 415 with `Accept: application/json`. We never guess from the body
+- Every answer from an address that takes QUERY says `Accept-Query: application/json`, whichever method was used. A 405 doesn't yet
+- Input we can read but not accept gets 400, like everywhere else in Akimbo. The RFC allows 422 but doesn't ask for it, and one rule is easier to learn
+- A QUERY with nothing to send, because everything is in the path, stops the build
 - Cross-origin calls need a CORS preflight, and HTML forms can't send it
 
 Already there: `Method.Query` in Blood's `http`, `HttpApiEndpoint.query` in Effect 4.2, and a `query` operation in OpenAPI 3.2.

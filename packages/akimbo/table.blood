@@ -30,14 +30,29 @@ pub fn Path.of(raw: str) -> Path {
     Path { raw: raw.clone(), segments }
 }
 pub fn Path.text(p: Path) -> str { p.raw.clone() }
+/// `/rooms/{id}` and `/rooms/{name}` are one address.
+priv fn Path.same_address(a: Path, b: Path) -> bool {
+    if a.segments.len() != b.segments.len() { return false }
+    for i in 0..a.segments.len() {
+        let same = match (a.segments[i], b.segments[i]) {
+            (.Field(_), .Field(_)) => true
+            (.Fixed(x), .Fixed(y)) => x == y
+            _ => false
+        }
+        if !same { return false }
+    }
+    true
+}
 pub fn Path.fields(p: Path) -> Vec<str> {
     let out: Vec<str> = Vec.new()
     for each in p.segments { if each is .Field(name) { out.push(name.clone()) } }
     out
 }
 
+/// Whether this address takes QUERY, on this binding or another. Callers are told so, as RFC 10008 suggests.
+pub fn Binding.takes_query(b: Binding) -> bool { b.takes_query }
 /// Success is 200, unless the author says something was `created()`.
-pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot>, pub success: Status }
+pub struct Binding { pub op: Described, pub method: http.Method, pub path: Path, pub slots: Vec<Slot>, pub success: Status, priv takes_query: bool }
 pub fn Binding.created(move b: Binding) -> Binding { b.success = Status { code: 201 }; b }
 
 /// Only a problem or a binding can make one, so a failure can never be sent as a success.
@@ -104,7 +119,7 @@ priv fn bind(move op: Described, method: http.Method, raw: str) -> Binding {
     for name in keys(get(op.input, "properties") ?? .Null) {
         if !path.fields().contains(name) { slots.push(slot(op, name, rest)) }
     }
-    Binding { op, method, path, slots, success: Status { code: 200 } }
+    Binding { op, method, path, slots, success: Status { code: 200 }, takes_query: false }
 }
 
 /// Methods that fit a query.
@@ -139,6 +154,9 @@ pub fn Table.bindings(t: Table) -> [Binding] from { t } { t.bindings }
 pub struct Draft { priv contract: Contract, priv bindings: Vec<Binding> }
 
 pub fn draft<Route: Routes>(app: App, move bindings: Vec<Binding>, move tools: Vec<Tool> = []) -> Draft {
+    let queried: Vec<Path> = Vec.new()
+    for b in bindings { if b.method is .Query { queried.push(b.path.clone()) } }
+    for b in mut bindings { b.takes_query = queried.any({ each => each.same_address(b.path) }) }
     Draft { contract: Contract.of<Route>(app, move tools), bindings }
 }
 /// The first list is for people over HTTP, and the second for agents. An operation may be in either, or both.
@@ -164,6 +182,8 @@ pub enum Mistake {
     PathFieldMissing { operation: OperationName, field: str }
     /// A list or an object can't be written in a URL. Bind to QUERY or POST, or take the parts one by one.
     NotForUrls { operation: OperationName, field: str }
+    /// Everything it takes is in the path, so a QUERY would have nothing to send. Use `get`.
+    NothingToQuery { operation: OperationName }
     /// RFC 9457 already gives this name a meaning.
     ReservedProblemField { operation: OperationName, field: str }
     /// `@std.Json(rename_all)` or `(tag)` on the failure hides this case from us, so callers would only see a 500.
@@ -203,6 +223,8 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
                 .Fixed(_) => ()
             }
         }
+        let sends = Shape.of(b.op.input) is .OneOf(_) || b.slots.any({ each => each.source is .Body })
+        if b.method is .Query && !sends { out.push(.NothingToQuery { operation: operation.clone() }) }
         if !has_body(b.method) && Shape.of(b.op.input) is .OneOf(_) { out.push(.NotForUrls { operation: operation.clone(), field: "the whole input" }) }
         for each in b.slots {
             if each.takes is .Nested && !(each.source is .Body) { out.push(.NotForUrls { operation: operation.clone(), field: each.name.clone() }) }

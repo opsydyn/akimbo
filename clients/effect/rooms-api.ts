@@ -46,13 +46,6 @@ export const Api = HttpApi.make("Api").add(
       success: Schema.Struct({ room: Schema.String, people: Schema.Number, tall: Schema.Number }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem, NoSuchBookingProblem]
     }),
-    /** Find a room that fits. */
-    HttpApiEndpoint.query("find_room", "/rooms/:room", {
-      params: { room: Schema.String },
-      payload: Schema.Struct({ people: Schema.optional(Schema.Number), tall: Schema.optional(Schema.Number) }),
-      success: Schema.Struct({ room: Schema.String, people: Schema.Number, tall: Schema.Number }).pipe(Schema.annotate({ httpApiStatus: 200 })),
-      error: [InvalidProblem, NoSuchBookingProblem]
-    }),
     /** Describe a room. "bare" leaves out everything it can. */
     HttpApiEndpoint.get("describe_room", "/rooms/:room/details", {
       params: { room: Schema.String },

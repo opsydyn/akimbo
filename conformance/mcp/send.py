@@ -75,3 +75,4 @@ post("lone surrogate id",None,T,raw=ok.replace(b'"id":1,"method"',b'"id":"\\ud80
 post("control char",None,T,raw=ok.replace(b'{"id":1}',b'{"id":1,"z":"\x01"}'))
 post("deep args",None,T,raw=ok.replace(b'{"id":1}',b'{"id":1,"z":'+b'['*300+b']'*300+b'}'))
 post("missing compact",None,hc("find_account"),raw=C(call("find_account",{"id":9})))
+post("plain text",call("find_account",{"id":1}),{**hc("find_account"),"Content-Type":"text/plain"})

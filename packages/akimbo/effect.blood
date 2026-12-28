@@ -56,7 +56,11 @@ pub fn effect_client(t: Table) -> str {
     let shapes = ts_problem("Invalid", "/problems/invalid", INVALID, 400, "errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) }))")
     let seen: Vec<str> = ["Invalid"]
     let ends = ""
+    let done: Vec<OperationName> = Vec.new()
     for b in t.bindings() {
+        // One operation is one function, at the first address it was given.
+        if done.contains(b.op.name) { continue }
+        done.push(b.op.name.clone())
         let errors = "InvalidProblem"
         for each in b.op.known {
             let name = each.type_.name()

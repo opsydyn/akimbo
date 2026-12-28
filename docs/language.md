@@ -22,6 +22,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Value | A type that callers can send or receive | `Value` |
 | Shape | What a value looks like as JSON, for whatever has to describe it | `Shape` `ShapeField` |
 | Call | What a caller sent, before anyone has checked it | `Call` |
+| Media type | What a request says its body is. We read JSON and nothing else | `MediaType` |
 | Reply | What an operation gave back: an answer, a failure, or `Broken` when something went wrong that nobody promised | `Reply` `Outcome` `Api` |
 | Workflow | The function that carries out a command: checked stages in, events out | The app's own |
 | Event | Something that happened, in the past tense, such as AccountRegistered | The app's own |

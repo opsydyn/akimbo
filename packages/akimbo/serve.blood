@@ -36,6 +36,22 @@ priv fn json_response(status: u16, move json: str) -> http.Response {
 
 /// Runs what the binding is for, with each field taken from the one place the binding says it lives.
 pub fn serve(b: Binding, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
+    if b.takes_query() { return read(b, req).with_header("Accept-Query", JSON) }
+    read(b, req)
+}
+
+/// Only JSON gets in, so a form or plain text from another site can't pass for a command.
+priv fn read(b: Binding, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
+    if !has_body(b.method) { return run(b, req) }
+    match MediaType.of(req.header("content-type")) {
+        .Json => run(b, req)
+        // RFC 10008 wants a QUERY to always say. Elsewhere, no body has no type.
+        .Unsaid => if req.body_bytes().len() == 0 && !(b.method is .Query) { run(b, req) } else { problem_response(unreadable(SAY_JSON).explain()) }
+        .Other => http.problem(415, SAY_JSON).with_header("Accept", JSON)
+    }
+}
+
+priv fn run(b: Binding, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
     let all_in_body = has_body(b.method) && !b.slots.any({ each => each.from() is .Path })
     if all_in_body && req.body_bytes().len() > 0 { return respond(b, req.body_bytes()) }
     match try gathered(b, req) {

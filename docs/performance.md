@@ -113,6 +113,10 @@ Whether an answer is an object, and where a call's URL fields go, no longer need
 
 An MCP call also makes one allocation fewer.
 
+## The price of checking the body's type
+
+On 28 December 2026, bodies had to say they are JSON, and plain MCP calls began to name the app. In memory, old and new in turns, five rounds, medians: `GET` 326 to 340 ns, not found 346 to 361 ns, MCP call 969 to 1,035 ns. Allocations didn't change. A `GET` has no body to check, so its cost is probably how the code is now laid out. It's about 0.4% of a whole request.
+
 ## Next, by what it buys
 
 1. **All cores.** `http.serve` runs on one. Blood has the parts (`listen_reuseport_on`, `serve_on` with our own listener, `serve_sharded_until`), but the last takes a `Handler`, not an `App`. Untested.

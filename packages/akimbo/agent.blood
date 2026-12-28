@@ -52,14 +52,19 @@ priv fn header_mismatch(req: http.Request, body: std.json.Value) -> Option<str> 
 
 pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
     if req.header("origin") is .Some(_) { return rpc_error(403, -32600, "browser origins are not allowed") }
+    match MediaType.of(req.header("content-type")) {
+        .Json => ()
+        .Unsaid => return rpc_error(400, -32600, SAY_JSON)
+        .Other => return rpc_error(415, -32600, SAY_JSON).with_header("Accept", JSON)
+    }
     if plain_call(req) is .Some(plain) {
         if contract.tool(plain.name) is .Some(at) {
             let op = contract.tools()[at].operation()
             let body = req.body_bytes()
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
             return match run_tool(op, plain.name, given) {
-                .Ok(json) => answered(within(plain.id, body), json, op.answers_object())
-                .Err(problem) => refused(within(plain.id, body), problem)
+                .Ok(json) => answered(contract.app(), within(plain.id, body), json, op.answers_object())
+                .Err(problem) => refused(contract.app(), within(plain.id, body), problem)
             }
         }
     }

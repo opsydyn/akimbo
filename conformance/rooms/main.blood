@@ -147,6 +147,8 @@ test "the generated client puts each field in the same place" {
     let at = client.find("HttpApiEndpoint.put(")?
     let put = client[at..client.len()]
     assert put.find("params: { id:")? < put.find("payload: Schema.Struct({ slot:")?
+    // Bound to GET and QUERY, but still one operation.
+    assert std.text.split(client, "\"find_room\"").len() == 2
 }
 
 /// `more` goes into `_meta`. Anything there sends the call down the longer path.
@@ -187,6 +189,47 @@ test "an operation can be for agents alone" {
 test "an operation for people alone is no tool" {
     provide { std.sys.Stdio.Null } {
         for more in ["", ",\"x.io/other\":1"] { assert !call_tool("cancel_booking", "{\"id\":7}", more).contains("\"id\":7") }
+    }
+}
+
+/// The status, then the two headers that say what we read.
+priv fn told(method: http.Method, path: str, head: str, body: str) -> str needs { std.sys.Stdio } {
+    provide { Rooms, akimbo.Server(API) } {
+        let r = http.call(method, path, head, body)
+        "${r.status} accept=${r.header("accept") ?? "-"} query=${r.header("accept-query") ?? "-"}"
+    }
+}
+priv fn typed(media: str) -> str { "Content-Type: ${media}\r\n" }
+
+test "a body must say it's JSON" {
+    let slot = "{\"slot\":{\"from\":9,\"to\":10}}"
+    provide { std.sys.Stdio.Null } {
+        assert told(.Put, "/bookings/1/slot", typed("application/json; charset=utf-8"), slot) == "200 accept=- query=-"
+        assert told(.Put, "/bookings/1/slot", "", slot) == "400 accept=- query=-"
+        for media in ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"] {
+            assert told(.Put, "/bookings/1/slot", typed(media), slot) == "415 accept=application/json query=-"
+        }
+        // Nothing is read from these, so there's nothing to say.
+        assert told(.Delete, "/bookings/1", "", "") == "200 accept=- query=-"
+    }
+}
+
+test "a QUERY always says, and the address says it takes one" {
+    provide { std.sys.Stdio.Null } {
+        assert told(.Query, "/rooms/blue", typed("application/json"), "{}") == "200 accept=- query=application/json"
+        assert told(.Query, "/rooms/blue", "", "{}") == "400 accept=- query=application/json"
+        assert told(.Query, "/rooms/blue", "", "") == "400 accept=- query=application/json"
+        assert told(.Query, "/rooms/blue", typed("application/sql"), "select 1") == "415 accept=application/json query=application/json"
+        assert told(.Get, "/rooms/blue", "", "") == "200 accept=- query=application/json"
+        assert told(.Get, "/rooms", "", "") == "200 accept=- query=-"
+    }
+}
+
+test "agents must send JSON, and hear the app's own name" {
+    provide { std.sys.Stdio.Null } {
+        assert told(.Post, "/mcp", typed("text/plain"), "{}") == "415 accept=application/json query=-"
+        assert told(.Post, "/mcp", "", "{}") == "400 accept=- query=-"
+        for more in ["", ",\"x.io/other\":1"] { assert call_tool("list_rooms", "{}", more).contains("{\"name\":\"rooms\",\"version\":\"0.1.0\"}") }
     }
 }
 

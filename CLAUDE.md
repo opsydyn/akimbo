@@ -25,6 +25,7 @@ blood lint
 - **Small apps stay small.** If `examples/small/main.blood` gets longer, say why.
 - **MCP is as important as HTTP.** Nothing is offered to agents unless the table's second list has it: `FindAccount.operation().tool()`.
 - **Every HTTP error we send is an RFC 9457 problem.** Never put internals in one.
+- **Never guess what a body is.** Read it only when `MediaType.of` says JSON.
 - **Opening bracket on the same line.** As in Rust and TypeScript.
 - **One word for each idea.** Use the words in `docs/language.md`.
 

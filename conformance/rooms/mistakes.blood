@@ -54,7 +54,7 @@ priv fn refused(move bindings: Vec<akimbo.Binding>) -> bool {
 }
 
 test "two bindings can't share an address" {
-    assert akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().get("/a/{id}"), Read.operation().query("/a/{id}")])) == []
+    assert akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().get("/a/{id}"), Read.operation().query("/a")])) == []
     assert refused([Read.operation().get("/a/{id}"), Read.operation().get("/a/{id}")])
 }
 
@@ -92,4 +92,9 @@ test "a tool needs no address, but it must be one of the app's operations" {
 test "a tool is listed once" {
     let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().get("/a/{id}")], [Read.operation().tool(), Read.operation().tool()]))
     assert found.len() == 1 && found[0] is .ToolTwice { .. }
+}
+
+test "a QUERY has something to send" {
+    let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().query("/a/{id}")]))
+    assert found.len() == 1 && found[0] is .NothingToQuery { .. }
 }

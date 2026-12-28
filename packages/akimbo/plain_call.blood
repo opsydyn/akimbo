@@ -155,12 +155,23 @@ priv fn agrees(req: http.Request, header: str, want: str) -> bool {
 
 // The answer, written straight out
 
-priv const ANSWER_START: str = "{\"jsonrpc\":\"2.0\",\"result\":{\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":\"akimbo\",\"version\":\"0.0.1\"}},\"content\":[{\"type\":\"text\",\"text\":"
+priv const ANSWER_START: str = "{\"jsonrpc\":\"2.0\",\"result\":{\"resultType\":\"complete\",\"_meta\":{\"io.modelcontextprotocol/serverInfo\":{\"name\":"
+priv const CONTENT_START: str = "}},\"content\":[{\"type\":\"text\",\"text\":"
+
+/// Everything up to the text, with room for what follows.
+priv fn opened(app: App, room: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(ANSWER_START.len() + CONTENT_START.len() + app.name.len() + app.version.len() + room + 80)
+    out.push_str(ANSWER_START)
+    std.json.push_str(mut out, app.name)
+    out.push_str(",\"version\":")
+    std.json.push_str(mut out, app.version)
+    out.push_str(CONTENT_START)
+    out
+}
 
 /// The same JSON goes out twice: as text for the model, and as data for the program around it.
-priv fn answered(id: [u8], json: str, as_data: bool) -> http.Response {
-    let out = std.bytes.Bytes.with_capacity(ANSWER_START.len() + json.len() * 3 + 64)
-    out.push_str(ANSWER_START)
+priv fn answered(app: App, id: [u8], json: str, as_data: bool) -> http.Response {
+    let out = opened(app, json.len() * 3)
     std.json.push_str(mut out, json)
     out.push_str("}]")
     if as_data {
@@ -171,9 +182,8 @@ priv fn answered(id: [u8], json: str, as_data: bool) -> http.Response {
     finish(move out, id)
 }
 
-priv fn refused(id: [u8], problem: str) -> http.Response {
-    let out = std.bytes.Bytes.with_capacity(ANSWER_START.len() + problem.len() * 2 + 64)
-    out.push_str(ANSWER_START)
+priv fn refused(app: App, id: [u8], problem: str) -> http.Response {
+    let out = opened(app, problem.len() * 2)
     std.json.push_str(mut out, problem)
     out.push_str("}],\"isError\":true},\"id\":")
     finish(move out, id)

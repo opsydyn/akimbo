@@ -93,6 +93,10 @@ The same Akimbo code, old and new Blood in turns, medians:
 
 Requests are no faster: the differences are within the noise. Checking the code went from about 3 minutes to 10 seconds, because Akimbo no longer builds inside Blood's source tree.
 
+## Checked: Blood v0.0.25
+
+No code changes, and no difference in speed: old and new in turns, five rounds, all within 1%.
+
 ## The price of being right
 
 After the review of 27 December 2026, a `GET` decodes and checks its path, and MCP answers check whether they hold an object. In memory, old and new in turns, five rounds, fastest times: `GET` 327 to 353 ns, not found 342 to 354 ns, MCP call 1,023 to 1,050 ns. Allocations didn't change.

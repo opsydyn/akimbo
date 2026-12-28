@@ -60,7 +60,7 @@ What helped:
 - **Borrow the request.** `Call` holds a `view str` and a `[u8]` slice, so the body and the name aren't copied.
 - **Read JSON once with `std.json.Pull`.** It validates and reads in one strict pass. `std.json.Cursor` was convenient but took about 870 ns where `Pull` takes about 330.
 - **`std.Flags<Key>` for "seen once".** A typed set in one word. `insert` says whether the key was new.
-- **Trim once, split with views.** `split_views` instead of `split`, and move the trimmed text into the value.
+- **Trim once, and don't split.** Find the `@` instead of making a list of parts, and move the trimmed text into the value.
 - **`move` when joining.** `akimbo.both` moves the second list of errors into the first instead of cloning both.
 
 Looked at and left out:

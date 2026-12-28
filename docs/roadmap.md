@@ -50,7 +50,7 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 - [x] Agents find out by themselves where to sign in: protected resource metadata (RFC 9728), proven with the official MCP client (prototype)
 - [x] A ready-made `SignIn` for JWTs signed with RS256, ES256 or EdDSA (prototype: `akimbo.Jwt`)
 - [x] Fetch the service's keys, and fetch them again when they change, without anyone waiting (prototype: `akimbo.SignedBy` and `akimbo.serve`)
-- [ ] `insufficient_scope`, so an agent learns which scopes to ask for next
+- [x] `insufficient_scope`, so an agent learns which scopes to ask for next, proven with the official MCP client (prototype: `Caller.scopes`)
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
 - [x] CORS, including preflight for QUERY, proven in a real browser (prototype: `API.open_to(sites)`)
 - [x] `Content-Type` checks on every body, for people and agents (prototype)
@@ -138,7 +138,7 @@ Still to do: a base address for problem types, because the RFC recommends absolu
 
 - **Blood's JSON Schemas go in as they are,** because OpenAPI 3.2 uses the same version. So number limits come along, except those a `where` adds, which Blood leaves out of its schemas.
 - **One response for each status,** listing every problem that has it. `default` is for what nobody promised, such as a 415 or a 500.
-- **An open operation says so,** with an empty `security`.
+- **An open operation says so,** with an empty `security`. A closed one lists the scopes it needs.
 - **Text in a path has a pattern.** Blood's router refuses slashes, control characters, and a dot or a space at the end.
 - **An operation's second address gets a numbered id,** such as `find_room_2`, because every id must differ.
 - **Checked for truth, not only for form.** `./check` makes requests from the document alone and compares each answer with what was promised.

@@ -5,4 +5,4 @@ list_rooms: anyone, by GET /rooms, agents
 search_bookings: anyone, by QUERY /bookings/search, agents
 describe_room: anyone, by GET /rooms/{room}/details
 suggest_room: anyone, by agents
-close_room: Staff, by POST /rooms/{room}/close, agents
+close_room: Staff (staff), by POST /rooms/{room}/close, agents

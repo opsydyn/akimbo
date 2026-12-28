@@ -175,7 +175,7 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
                 let (who, asks) = (parts[0], parts[1])
                 let called = name_of(s, who)
                 arms.push(std.meta.arm(mut b, pat, quote { $target.$case($by::<$who, $asks>($call)?) }))
-                operations.push(quote { $only($describe($answers.operation::<$payload>()), $called) })
+                operations.push(quote { $only::<$who>($describe($answers.operation::<$payload>()), $called) })
             } else {
                 arms.push(std.meta.arm(mut b, pat, quote { $target.$case($argument::<$payload>($call)?) }))
                 operations.push(quote { $describe($answers.operation::<$payload>()) })

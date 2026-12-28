@@ -196,7 +196,7 @@ pub fn access_list(t: Table) -> str {
         let ways: Vec<str> = Vec.new()
         for b in t.bindings { if b.op.name == op.name { ways.push("${b.method.name()} ${b.path.text()}") } }
         if t.contract.tools().any({ each => each.operation().name == op.name }) { ways.push("agents") }
-        let who = match op.access { .Anyone => "anyone", .Only(who) => who.clone() }
+        let who = match op.access { .Anyone => "anyone", .Only { who, scopes } => if scopes.is_empty() { who.clone() } else { "${who} (${std.text.join(scopes.map({ each => each.text().to_owned() }), ", ")})" } }
         out.push("${op.name.text()}: ${who}, by ${std.text.join(ways, ", ")}\n")
     }
     out

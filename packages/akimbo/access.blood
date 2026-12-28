@@ -28,8 +28,36 @@ pub layer Nobody: SignIn {
 
 // Saying who may ask
 
-/// A type of caller the app knows, such as `Customer`. `None` means these claims don't make one.
-pub trait Caller { fn from_claims(claims: Claims) -> Option<Self> }
+/// One permission a token can carry, such as "orders:write". The sign-in service knows it by the same name.
+@derive(Eq, Show)
+pub struct Scope { priv raw: str }
+/// Stops the program, or the build in a `const`, if a header couldn't carry it. RFC 6749 allows no spaces, quotes or backslashes.
+pub fn Scope.of(raw: str) -> Scope {
+    assert is_scope(raw)
+    Scope { raw: raw.clone() }
+}
+priv fn is_scope(raw: str) -> bool {
+    let bytes: [u8] = raw
+    bytes.len() > 0 && !bytes.any({ b => b <= ' ' || b > '~' || b == '"' || b == '\\' })
+}
+pub fn Scope.text(s: Scope) -> view str from { s } { s.raw }
+
+/// A type of caller the app knows, such as `Customer`.
+pub trait Caller {
+    /// What a token needs before we look any further. Akimbo checks it, and tells callers which to ask for.
+    fn scopes() -> Vec<Scope> { [] }
+    /// `None` means these claims don't make one, whatever their scopes.
+    fn from_claims(claims: Claims) -> Option<Self>
+}
+pub fn Claims.cover(c: Claims, scopes: [Scope]) -> bool { !scopes.any({ each => !c.scopes.contains(each.raw) }) }
+priv fn listed(scopes: [Scope]) -> str {
+    let out = ""
+    for each in scopes {
+        if out != "" { out.push(" ") }
+        out.push(each.raw)
+    }
+    out
+}
 
 /// "This operation, asked by one of these." Only Akimbo can make one, after checking.
 pub struct By<Who, Q> { pub who: Who, pub asks: Q, priv checked: Checked }
@@ -37,7 +65,7 @@ priv struct Checked {}
 
 /// Who may ask for an operation. It comes from the union, so it can't be said differently elsewhere.
 @derive(Eq, Show)
-pub enum Access { Anyone, Only(str) }
+pub enum Access { Anyone, Only { who: str, scopes: Vec<Scope> } }
 
 /// Who asked, as far as anyone needed to look.
 @derive(Eq, Show)
@@ -53,13 +81,24 @@ pub fn Described.asker(op: Described, shown: Option<str>) -> Asker needs { SignI
     let .Some(raw) = shown else { return .Silent }
     match SignIn.claims(Token { raw: raw.clone() })? { .Some(claims) => .Known(claims), .None => .BadToken }
 }
-/// Whether to stop here. Asked first, so a stranger learns nothing about the rest of the request.
-pub fn Described.is_shut_to(op: Described, asker: Asker) -> bool { op.access is .Only(_) && !(asker is .Known(_)) }
+/// Whether to stop here, and why. Asked first, so a stranger learns nothing about the rest of the request.
+/// Only for what another token would solve. Someone with the right scopes can still be refused later, by `from_claims`.
+pub fn Described.turns_away(op: Described, asker: Asker) -> Option<Refused> {
+    let .Only { scopes, .. } = op.access else { return .None }
+    let .Known(claims) = asker else { return .Some(.NotSignedIn) }
+    if claims.cover(scopes) { .None } else { .Some(.NotAllowed) }
+}
 
-/// The `WWW-Authenticate` header, in the words of RFC 6750. RFC 9728 adds where to read how to sign in.
-pub fn Asker.challenge(a: Asker, home: Option<Home>, door: str) -> str {
+/// The `WWW-Authenticate` header for someone we turned away, in the words of RFC 6750. RFC 9728 adds where to read how to sign in.
+/// It names every scope the operation needs, not only the missing ones, so one more visit to the sign-in service is enough.
+pub fn Described.challenge(op: Described, asker: Asker, home: Option<Home>, door: str) -> str {
     let said: Vec<str> = Vec.new()
-    if a is .BadToken { said.push("error=\"invalid_token\"") }
+    match asker {
+        .Silent => ()
+        .BadToken => said.push("error=\"invalid_token\"")
+        .Known(_) => said.push("error=\"insufficient_scope\"")
+    }
+    if op.access is .Only { scopes, .. } && !scopes.is_empty() { said.push("scope=\"${listed(scopes)}\"") }
     if home is .Some(h) { said.push("resource_metadata=\"${h.page(door)}\"") }
     if said.is_empty() { "Bearer" } else { "Bearer ${std.text.join(said, ", ")}" }
 }
@@ -68,17 +107,17 @@ pub fn Asker.challenge(a: Asker, home: Option<Home>, door: str) -> str {
 
 /// Where this API lives, and who signs its callers in. Tokens are only good here if they were made for here.
 @derive(Eq, Show)
-pub struct Home { priv api: str, priv issuer: str, priv scopes: Vec<str> }
+pub struct Home { priv api: str, priv issuer: str }
 
 @derive(Eq, Show)
 pub enum BadHome { NotAnAddress(str), NotSecure(str) }
 
 /// `api` is how callers reach us, without a path: "https://api.example.com". In lower case, because clients compare it letter by letter.
 /// `issuer` is the sign-in service, written exactly as its tokens write it. Only localhost may do without https.
-pub fn Home.at(api: str, issuer: str, scopes: Vec<str> = []) -> Home fails { BadHome } {
+pub fn Home.at(api: str, issuer: str) -> Home fails { BadHome } {
     if host_of(api)? != without_scheme(api) || has_capitals(api) { fail BadHome.NotAnAddress(api.clone()) }
     let _ = host_of(issuer)?
-    Home { api: api.clone(), issuer: issuer.clone(), scopes: scopes.clone() }
+    Home { api: api.clone(), issuer: issuer.clone() }
 }
 priv fn has_capitals(text: str) -> bool {
     let bytes: [u8] = text
@@ -118,9 +157,10 @@ pub const WELL_KNOWN: str = "/.well-known/oauth-protected-resource"
 /// Where the page for one of our doors is: "" for people, "/mcp" for agents.
 pub fn Home.page(h: Home, door: str) -> str { "${h.api}${WELL_KNOWN}${door}" }
 /// The page itself. A client refuses it unless `resource` is the address it was calling.
-pub fn Home.describe(h: Home, app: App, door: str) -> str {
-    let scopes = if h.scopes.is_empty() { "" } else { ",\"scopes_supported\":${std.json.encode(h.scopes)}" }
-    "{\"resource\":${std.json.encode("${h.api}${door}")},\"resource_name\":${std.json.encode(app.name)},\"authorization_servers\":[${std.json.encode(h.issuer)}],\"bearer_methods_supported\":[\"header\"]${scopes}}"
+pub fn Home.describe(h: Home, c: Contract, door: str) -> str {
+    let all = c.scopes()
+    let scopes = if all.is_empty() { "" } else { ",\"scopes_supported\":${std.json.encode(all)}" }
+    "{\"resource\":${std.json.encode("${h.api}${door}")},\"resource_name\":${std.json.encode(c.app().name)},\"authorization_servers\":[${std.json.encode(h.issuer)}],\"bearer_methods_supported\":[\"header\"]${scopes}}"
 }
 /// Whether a token made for `audience` was made for us, by either door.
 pub fn Home.is(h: Home, audience: str) -> bool { audience == h.api || audience == "${h.api}/" || audience == "${h.api}/mcp" }
@@ -168,10 +208,12 @@ impl<Who, Q: Answers<Out, Bad>, Out, Bad> Answers<Out, Bad> for By<Who, Q> {}
 
 pub fn x_by<Who: Caller, Q: std.Json>(call: Call) -> By<Who, Q> fails { Refused } {
     let .Known(claims) = call.asker else { fail Refused.NotSignedIn }
+    // The door has checked this too. Here it holds for whoever calls the app without going through one.
+    if !claims.cover(Caller.scopes<Who>()) { fail Refused.NotAllowed }
     let .Some(who) = Caller.from_claims<Who>(claims) else { fail Refused.NotAllowed }
     By<Who, Q> { who, asks: x_argument<Q>(call)?, checked: Checked {} }
 }
-pub fn x_only(move op: Described, who: str) -> Described { op.access = .Only(who.clone()); op }
+pub fn x_only<Who: Caller>(move op: Described, who: str) -> Described { op.access = .Only { who: who.clone(), scopes: Caller.scopes<Who>() }; op }
 
 test "an API's home is an address and nothing more" {
     for good in ["https://api.example.com", "https://api.example.com:8443", "http://localhost:8096", "http://127.0.0.1"] { assert (try Home.at(good, "https://login.example.com/tenant/")).is_ok() }
@@ -180,4 +222,9 @@ test "an API's home is an address and nothing more" {
     }
     for open in ["http://api.example.com", "http://localhost.evil.com", "ftp://localhost"] { assert (try Home.at(open, "https://login.example.com")) is .Err(.NotSecure(_)) }
     assert (try Home.at("https://api.example.com", "http://login.example.com")) is .Err(.NotSecure(_))
+}
+
+test "a scope is one word that a header can carry" {
+    for good in ["staff", "orders:write", "https://a.com/orders.read", "!"] { assert is_scope(good) }
+    for bad in ["", "two words", "a\"b", "a\\b", "a\r\nX: y", "caf\u{e9}", "a\tb"] { assert !is_scope(bad) }
 }

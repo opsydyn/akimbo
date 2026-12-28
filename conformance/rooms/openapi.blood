@@ -19,7 +19,10 @@ impl akimbo.Failure for ReplaceFailed.Case {
 impl akimbo.Answers<Note, akimbo.Never> for Read {}
 impl akimbo.Answers<Note, ReplaceFailed> for Write {}
 struct Editor {}
-impl akimbo.Caller for Editor { fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Editor {}) } }
+impl akimbo.Caller for Editor {
+    fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("notes:read"), akimbo.Scope.of("notes:write")] }
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Editor {}) }
+}
 @derive(akimbo.Routes)
 enum Route { Read(Read), Write(akimbo.By<Editor, Write>) }
 
@@ -61,7 +64,7 @@ test "problems with one status share a response" {
 }
 
 test "who may ask, in the document's own terms" {
-    assert at(["paths", "/notes/{id}", "put", "security"])?.encode() == "[{\"token\":[]}]"
+    assert at(["paths", "/notes/{id}", "put", "security"])?.encode() == "[{\"token\":[\"notes:read\",\"notes:write\"]}]"
     assert at(["paths", "/notes/{id}", "get", "security"])?.len() == 0
 }
 
@@ -80,4 +83,28 @@ layer Nothing: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.
 test "an operation at /docs keeps it, and the server won't start with two" {
     provide { std.sys.Stdio.Null, Nothing, akimbo.Server(TAKEN) } { assert (try http.compile_app()).is_ok() }
     provide { std.sys.Stdio.Null, Nothing, akimbo.Server(TAKEN.documented()) } { assert (try http.compile_app()).is_err() }
+}
+
+test "the access list names every scope" {
+    assert akimbo.access_list(API).contains("write: Editor (notes:read, notes:write), by PUT /notes/{id}\n")
+}
+
+/// What someone hears whose token has only these scopes.
+priv fn heard(scopes: Vec<str>) -> str {
+    for op in API.contract().operations() {
+        let asker = akimbo.Asker.Known(akimbo.Claims { subject: "7", scopes: scopes.clone() })
+        if op.name.text() == "write" { return if op.turns_away(asker) is .Some(_) { op.challenge(asker, .None, "") } else { "come in" } }
+    }
+    "no such operation"
+}
+test "whoever lacks one scope hears of all of them" {
+    let lacking: Vec<Vec<str>> = [[], ["notes:read"], ["notes:write", "NOTES:READ"], ["notes:read notes:write"]]
+    for some in lacking { assert heard(some.clone()) == "Bearer error=\"insufficient_scope\", scope=\"notes:read notes:write\"" }
+    assert heard(["other", "notes:write", "notes:read"]) == "come in"
+}
+
+@derive(akimbo.Routes)
+enum Closed { Read(akimbo.By<Editor, Read>), Write(akimbo.By<Editor, Write>) }
+test "the sign-in page says each scope once" {
+    assert akimbo.table<Closed>(akimbo.App { name: "closed", version: "1" }, [Read.operation().get("/notes/{id}"), Write.operation().put("/notes/{id}")], []).contract().scopes() == ["notes:read", "notes:write"]
 }

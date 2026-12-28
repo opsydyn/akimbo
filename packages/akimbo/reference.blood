@@ -17,7 +17,7 @@ priv const FINGERPRINT: str = "sha384-xe2T/vWpnA8/GyHv6E94/qAF/Ajwj9UzVI2Q5fRon0
 priv const POLICY: str = "default-src 'none'; script-src ${SCALAR}; connect-src 'self'; style-src 'unsafe-inline'; img-src 'self' data:; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
 priv fn reference(t: Table) -> str {
-    let closed = t.contract().operations().any({ op => op.access is .Only(_) })
+    let closed = t.contract().operations().any({ op => op.access is .Only { .. } })
     let sign_in = if closed { ",\"authentication\":{\"preferredSecurityScheme\":\"token\"}" } else { "" }
     // Without these, Scalar offers a chat that sends the document away, and shows its own tools on localhost.
     let settings = "{\"agent\":{\"disabled\":true},\"mcp\":{\"disabled\":true},\"telemetry\":false,\"hideClientButton\":true,\"showDeveloperTools\":\"never\",\"persistAuth\":false${sign_in}}"

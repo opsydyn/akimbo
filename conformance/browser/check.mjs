@@ -66,7 +66,7 @@ try {
   assert.deepEqual(known.query, [200, null, "[2,3]"])
   assert.equal(known.put[0], 200)
   assert.equal(known.remove[0], 200)
-  assert.deepEqual(known.stranger.slice(0, 2), [401, "Bearer"], "a page can read why it was refused")
+  assert.deepEqual(known.stranger.slice(0, 2), [401, 'Bearer scope="staff"'], "a page can read why it was refused")
   assert.equal(known.nowhere[0], 404)
   assert.match(known.agent[2], /"name":"rooms"/)
   assert.deepEqual(known.client, [["blue", "red"], [2, 3], { room: "blue", by: "Ada", why: "a leak" }])

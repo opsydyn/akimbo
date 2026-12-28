@@ -1,4 +1,4 @@
-// The official MCP client meets a closed tool, finds the sign-in service by itself, signs in and comes back.
+// The official MCP client meets a closed tool, finds the sign-in service by itself, signs in and comes back. If its token lacks a scope, it goes back for that.
 // The service is a small stand-in, but its tokens are real: signed here by Node, and checked by Blood.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
@@ -91,13 +91,21 @@ try {
 
       await assert.rejects(client.callTool(closing), "a closed tool sends the client to sign in")
       assert.equal(kept.visit.origin, issuer)
-      assert.equal(kept.visit.searchParams.get("scope"), "staff", "the page says which scopes there are")
+      assert.equal(kept.visit.searchParams.get("scope"), "staff", "we say which scope it needs")
 
       const back = await fetch(kept.visit, { redirect: "manual" })
       await transport.finishAuth(new URL(back.headers.get("location")).searchParams)
+      if (!staff) {
+        // Bob's token came without the scope. The client hears which one it lacks, and goes back for it by itself.
+        kept.visit = undefined
+        await assert.rejects(client.callTool(closing), "a token without the scope sends the client back")
+        assert.equal(kept.visit.searchParams.get("scope"), "staff")
+        generous = true
+        const again = await fetch(kept.visit, { redirect: "manual" })
+        await transport.finishAuth(new URL(again.headers.get("location")).searchParams)
+      }
       const result = await client.callTool(closing)
-      if (staff) assert.deepEqual(result.structuredContent, { room: "blue", by: "Ada", why: "a leak" })
-      else assert.equal(JSON.parse(result.content[0].text).type, "/problems/not-allowed")
+      assert.deepEqual(result.structuredContent, { room: "blue", by: who, why: "a leak" })
       await client.close()
     }
   }
@@ -110,6 +118,7 @@ try {
     const good = token(claims())
     assert.equal(await close(good), 200)
     assert.equal(await close(token(claims({ scope: "" }))), 403)
+    assert.equal(await close(token(claims({ scope: "staffing" }))), 403)
     const past = Math.floor(Date.now() / 1000) - 600
     for (const [why, bad] of Object.entries({
       "another API's": token(claims({ aud: "https://other.example.com" })),

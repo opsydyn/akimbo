@@ -45,7 +45,7 @@ priv const UNEXPECTED: str = "{\"description\":\"Anything else that went wrong\"
 priv struct Told { status: u16, name: str, title: str }
 priv fn Described.told(op: Described) -> Vec<Told> {
     let all: Vec<Told> = [Told { status: Status.of(.Invalid).number(), name: "Invalid", title: INVALID }]
-    if op.access is .Only(_) {
+    if op.access is .Only { .. } {
         all.push(Told { status: Status.of(.NotSignedIn).number(), name: "NotSignedIn", title: NOT_SIGNED_IN })
         all.push(Told { status: Status.of(.Forbidden).number(), name: "NotAllowed", title: NOT_ALLOWED })
     }
@@ -110,7 +110,7 @@ priv fn Binding.document(b: Binding, id: str) -> str {
     let entries: Vec<str> = [entry("operationId", quoted(id)), entry("summary", quoted(lines[0]))]
     if lines.len() > 1 { entries.push(entry("description", quoted(b.op.about))) }
     // Nothing in the list means anyone may ask, and we say so rather than leave it out.
-    entries.push(entry("security", if b.op.access is .Only(_) { "[{\"token\":[]}]" } else { "[]" }))
+    entries.push(entry("security", match b.op.access { .Only { scopes, .. } => "[{\"token\":${std.json.encode(scopes.map({ each => each.text().to_owned() }))}}]", .Anyone => "[]" }))
     let parameters = b.parameters()
     if !parameters.is_empty() { entries.push(entry("parameters", list(parameters))) }
     if b.body() is .Some(body) { entries.push(entry("requestBody", body)) }
@@ -129,7 +129,7 @@ pub fn openapi(t: Table) -> str {
     let addresses: Vec<Address> = Vec.new()
     let schemas: Vec<str> = [entry("Invalid", problem_schema("/problems/invalid", INVALID, 400, [entry("errors", INVALID_ERRORS)], ["errors"]))]
     let seen: Vec<str> = ["Invalid"]
-    let closed = t.contract().operations().any({ op => op.access is .Only(_) })
+    let closed = t.contract().operations().any({ op => op.access is .Only { .. } })
     if closed {
         schemas.push(entry("NotSignedIn", problem_schema("/problems/not-signed-in", NOT_SIGNED_IN, 401, [], [])))
         schemas.push(entry("NotAllowed", problem_schema("/problems/not-allowed", NOT_ALLOWED, 403, [], [])))

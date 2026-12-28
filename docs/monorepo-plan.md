@@ -187,6 +187,8 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **When the service is down, we go on for a day.** After that its old keys count for nothing, because a key it withdrew could still open our doors. With no keys at all, open operations work and closed ones answer 500. We try again every 10 seconds.
 - **Its settings must name the same service.** Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
+- **A kind of caller says which scopes it needs,** in `Caller.scopes`, and nowhere else. The check, the challenge, the sign-in pages, OpenAPI and the access list all read it from there. A `Scope` that a header couldn't carry stops the build.
+- **Two ways to be refused, because only one can be mended.** If a scope is missing, the answer is a 403 with `insufficient_scope`, naming every scope the operation needs. For agents that's a real 403 too, because it's how MCP clients know to go back for more. If the scopes are there but `from_claims` says no, there's no such hint: another token wouldn't help.
 - **Whether it's *your* order is a domain rule,** so it's an ordinary failure such as `NotYours`, with the kind `Forbidden`.
 - **Tokens travel in the `Authorization` header only.** Browsers don't add it by themselves, so another website can't act as a signed-in caller. No cookies.
 - **Success is 200** unless the binding says `.created()`.
@@ -220,6 +222,8 @@ Known limits:
 - **Fetching keys rests on Blood's own HTTPS client,** which hasn't been audited either. It refused a certificate nobody vouched for and took a good one, tried once by hand on 28 December 2026. `./check` uses plain `http` on this machine. It has not been tried against a real sign-in service.
 - `http.Client.Host` won't call a private address, so a sign-in service inside your own network needs an `http.ClientFetch` that may.
 - **Your own web app has to be named too,** even at the same address as the API, because browsers say which page a command comes from. Forget it and its commands get a 403.
+- **No scope includes another.** If `admin` should cover `staff`, the token must list both.
+- An MCP client that isn't told a scope may ask for all of them. That happens for a kind of caller that needs none, in an app where another kind needs some.
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
@@ -266,7 +270,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 6. The Effect client and the official MCP client work against a live server
 7. An account survives `kill -9`, and a second server can't open the same file
 8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
-9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature
+9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
 11. A page in a real browser can use the API from a site it knows, and from no other. `/docs` works and contacts nobody else
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, and the new key works without a restart

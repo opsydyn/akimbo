@@ -59,7 +59,7 @@ pub fn effect_client(t: Table) -> str {
     let shapes = ts_problem("Invalid", "/problems/invalid", INVALID, 400, "errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) }))")
     let seen: Vec<str> = ["Invalid"]
     let ends = ""
-    if t.contract().operations().any({ op => op.access is .Only(_) }) {
+    if t.contract().operations().any({ op => op.access is .Only { .. } }) {
         shapes.push(ts_problem("NotSignedIn", "/problems/not-signed-in", NOT_SIGNED_IN, 401, ""))
         shapes.push(ts_problem("NotAllowed", "/problems/not-allowed", NOT_ALLOWED, 403, ""))
     }
@@ -68,7 +68,7 @@ pub fn effect_client(t: Table) -> str {
         // One operation is one function, at the first address it was given.
         if done.contains(b.op.name) { continue }
         done.push(b.op.name.clone())
-        let errors = if b.op.access is .Only(_) { "InvalidProblem, NotSignedInProblem, NotAllowedProblem" } else { "InvalidProblem" }
+        let errors = if b.op.access is .Only { .. } { "InvalidProblem, NotSignedInProblem, NotAllowedProblem" } else { "InvalidProblem" }
         for each in b.op.known {
             let name = each.type_.name()
             errors.push(", ${name}Problem")

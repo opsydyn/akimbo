@@ -562,7 +562,9 @@
         "summary": "Close a room for repairs. Staff only.",
         "security": [
           {
-            "token": []
+            "token": [
+              "staff"
+            ]
           }
         ],
         "parameters": [

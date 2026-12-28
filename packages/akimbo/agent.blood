@@ -75,7 +75,7 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
     session_response(contract, req)
 }
 
-/// MCP wants a 401 here, not a tool that failed: it's how a client knows to sign its user in.
+/// MCP wants a 401 or a 403 here, not a tool that failed: it's how a client knows to sign its user in, or to ask for more.
 priv struct Stopped { response: http.Response }
 priv fn admitted(op: Described, req: http.Request) -> Asker needs { SignIn, std.sys.Stdio } fails { Stopped } {
     if op.access is .Anyone { return .Silent }
@@ -83,7 +83,10 @@ priv fn admitted(op: Described, req: http.Request) -> Asker needs { SignIn, std.
         std.sys.Stdio.eprintln(op.complaint(why))
         fail Stopped { response: rpc_error(500, -32603, "Internal Server Error") }
     } }
-    if op.is_shut_to(asker) { fail Stopped { response: rpc_error(401, -32000, NOT_SIGNED_IN).with_header("WWW-Authenticate", asker.challenge(SignIn.home(), "/mcp")) } }
+    if op.turns_away(asker) is .Some(why) {
+        let (status, says): (u16, str) = if why is .NotAllowed { (403, NOT_ALLOWED) } else { (401, NOT_SIGNED_IN) }
+        fail Stopped { response: rpc_error(status, -32000, says).with_header("WWW-Authenticate", op.challenge(asker, SignIn.home(), "/mcp")) }
+    }
     asker
 }
 

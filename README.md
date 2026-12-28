@@ -27,10 +27,21 @@ Say it in the union, and the workflow gets a checked `Customer`:
 enum Route { FindOrder(FindOrder), CancelOrder(akimbo.By<Customer, CancelOrder>) }
 ```
 
+If a kind of caller needs scopes, it says which:
+
+```rust
+impl akimbo.Caller for Staff {
+    fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("staff")] }
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Staff { name: claims.subject.clone() }) }
+}
+```
+
+Akimbo checks them, and tells a caller whose token lacks one which to ask for. Agents that support this go back for it by themselves.
+
 With a sign-in service that signs its tokens, that's all but this:
 
 ```rust
-let home = akimbo.Home.at("https://api.example.com", "https://login.example.com", ["orders"])?
+let home = akimbo.Home.at("https://api.example.com", "https://login.example.com")?
 provide { http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
 ```
 

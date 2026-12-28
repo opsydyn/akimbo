@@ -72,6 +72,14 @@ pub fn Contract.of<Route: Routes>(app: App, move tools: Vec<Tool>) -> Contract {
     c.tools = tools
     c
 }
+/// Every scope that some operation needs, each once.
+pub fn Contract.scopes(c: Contract) -> Vec<str> {
+    let out: Vec<str> = Vec.new()
+    for op in c.operations {
+        if op.access is .Only { scopes, .. } { for each in scopes { if !out.contains(each.text()) { out.push(each.text().to_owned()) } } }
+    }
+    out
+}
 /// Who may ask for it, as the union says.
 pub fn Contract.access(c: Contract, name: OperationName) -> Access {
     for op in c.operations { if op.name == name { return op.access.clone() } }

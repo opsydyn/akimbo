@@ -111,6 +111,8 @@ def sealed(kind, reach, packages):
         members = sorted(reach[name])
         wanted = {f"{each.lower()}/{file}": text for each in members for file, text in packages[each].items()}
         wanted["workspace.blood"] = re.sub(r"members: \[.*?\]", "members: [" + ", ".join(f'"{each.lower()}"' for each in members) + "]", (ROOT / "workspace.blood").read_text())
+        # Blood refuses a grant for a package that isn't there.
+        if not any('name: "http"' in packages[each]["package.blood"] for each in members): wanted["workspace.blood"] = re.sub(r"\n +Grant \{ via: \[\"http\".*", "", wanted["workspace.blood"])
         if fill(stage, wanted): blood("pkg", "lock", at=stage)
         made = blood("check", ".", "--all-errors", at=stage)
         return [] if made.returncode == 0 else [f"{name} uses something it may not, or a name another package keeps private:\n{(made.stdout + made.stderr).strip()}"]

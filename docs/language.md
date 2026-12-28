@@ -30,7 +30,9 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Caller | Whoever sent a call. An app gives each kind it knows a type of its own, such as Customer | `Caller` `By` `Asker` |
 | Access | Who may ask for an operation: anyone, or only one kind of caller | `Access` `Refused` |
 | Token | What a caller shows to prove who they are. A secret | `Token` |
-| Claims | What a good token says about its holder | `Claims` `SignIn` `SignInDown` `Nobody` |
+| Claims | What a good token says about its holder | `Claims` `SignIn` `SignInDown` `Nobody` `Jwt` |
+| Home | Where an API lives, and which sign-in service makes tokens for it | `Home` `BadHome` |
+| Keys | The public keys a sign-in service signs with | `Keys` `BadKeys` |
 | Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them | Not built yet |
 | Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` `Never` |
 | Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` |

@@ -78,6 +78,7 @@ layer Badges: akimbo.SignIn {
             _ => .None
         }
     }
+    fn home() -> Option<akimbo.Home> { .None }
 }
 
 @derive(akimbo.Routes)
@@ -181,13 +182,17 @@ priv fn call_tool(name: str, arguments: str, more: str) -> str needs { std.sys.S
     told.replace(" - ", " ")
 }
 priv fn call_tool_as(token: str, name: str, arguments: str, more: str) -> str needs { std.sys.Stdio } {
-    let shown = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
+    let (head, body) = tool_request(token, name, arguments, more)
     provide { Rooms, Badges, akimbo.Guarded(API) } {
-        let head = "${shown}Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: ${name}\r\n${JSON}"
-        let meta = "{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}${more}}"
-        let r = http.call(.Post, "/mcp", head, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"${name}\",\"arguments\":${arguments},\"_meta\":${meta}}}")
+        let r = http.call(.Post, "/mcp", head, body)
         "${r.status} ${r.header("www-authenticate") ?? "-"} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
     }
+}
+priv fn tool_request(token: str, name: str, arguments: str, more: str) -> (str, str) {
+    let shown = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
+    let head = "${shown}Accept: application/json, text/event-stream\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: ${name}\r\n${JSON}"
+    let meta = "{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}${more}}"
+    (head, "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"${name}\",\"arguments\":${arguments},\"_meta\":${meta}}}")
 }
 
 test "an operation can take nothing, never fail, and answer with a list" {
@@ -327,6 +332,33 @@ test "a token is only looked up when someone has to be known" {
     }
 }
 
+priv layer SignedIn: akimbo.SignIn {
+    fn claims(token: akimbo.Token) -> Option<akimbo.Claims> { .None }
+    fn home() -> Option<akimbo.Home> { try { .Some(akimbo.Home.at("https://rooms.example.com", "https://login.example.com", ["staff"])?) } catch { _ => .None } }
+}
+
+priv fn agent_call(more: str) -> str needs { http.App } {
+    let (head, body) = tool_request("", "close_room", "{}", more)
+    http.call(.Post, "/mcp", head, body).header("www-authenticate") ?? "-"
+}
+
+test "a stranger is told where to sign in, at the door they came to" {
+    provide { std.sys.Stdio.Null, Rooms, SignedIn, akimbo.Guarded(API) } {
+        let people = http.call(.Post, "/rooms/blue/close", "", "")
+        assert (people.header("www-authenticate") ?? "") == "Bearer resource_metadata=\"https://rooms.example.com/.well-known/oauth-protected-resource\""
+        let page = http.call(.Get, "/.well-known/oauth-protected-resource", "", "")
+        assert page.status == 200 && (page.header("content-type") ?? "") == "application/json"
+        assert std.text.from_utf8_lossy(page.body.as_bytes()) == "{\"resource\":\"https://rooms.example.com\",\"resource_name\":\"rooms\",\"authorization_servers\":[\"https://login.example.com\"],\"bearer_methods_supported\":[\"header\"],\"scopes_supported\":[\"staff\"]}"
+        let agents = http.call(.Get, "/.well-known/oauth-protected-resource/mcp", "", "")
+        assert std.text.from_utf8_lossy(agents.body.as_bytes()).starts_with("{\"resource\":\"https://rooms.example.com/mcp\",")
+        let bad = http.call(.Post, "/rooms/blue/close", "Authorization: Bearer x\r\n", "")
+        for more in ["", ",\"x.io/other\":1"] { assert agent_call(more) == "Bearer resource_metadata=\"https://rooms.example.com/.well-known/oauth-protected-resource/mcp\"" }
+        assert (bad.header("www-authenticate") ?? "").starts_with("Bearer error=\"invalid_token\", resource_metadata=\"")
+    }
+    // With nowhere to send them, there's no page.
+    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API) } { assert http.call(.Get, "/.well-known/oauth-protected-resource", "", "").status == 404 }
+}
+
 test "who can ask for what is written down" {
     let all = akimbo.access_list(API)
     assert all.contains("close_room: Staff, by POST /rooms/{room}/close, agents\n")
@@ -334,7 +366,14 @@ test "who can ask for what is written down" {
 }
 
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
-pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+/// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`.
+pub fn main() fails { std.sys.IoError, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys } {
+    provide { std.sys.Host } {
+        if std.sys.Env.var("ROOMS_KEYS") is .Some(keys) {
+            let home = akimbo.Home.at("http://127.0.0.1:8096", std.sys.Env.var("ROOMS_ISSUER") ?? "", ["staff"])?
+            provide { Rooms, akimbo.Jwt(home, akimbo.Keys.parse(keys)?), akimbo.Guarded(API) } { return http.serve(8096)? }
+        }
+    }
     provide { std.sys.Host, Rooms, Badges, akimbo.Guarded(API) } {
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }

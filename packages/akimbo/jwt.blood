@@ -1,0 +1,162 @@
+/// A ready-made `SignIn` for signed tokens (JWTs) from a sign-in service.
+/// The checking is done by Blood's `jwt` and `std.crypto`, which nobody has audited yet.
+namespace akimbo
+
+/// The public keys a sign-in service signs with. Only kinds where the maker alone can sign: with a shared secret, whoever can check a token can forge one.
+pub struct Keys { priv all: Vec<SigningKey> }
+priv struct SigningKey { id: Option<str>, check: Check }
+priv enum Check { Ed25519([u8; 32]) }
+
+@derive(Eq, Show)
+pub enum BadKeys { NotKeys, NoneWeCanUse }
+
+/// One key as RFC 7517 writes it. We read only what we use.
+@derive(std.Json)
+priv struct Jwk { kty: str, crv: Option<str>, x: Option<str>, kid: Option<str> }
+@derive(std.Json)
+priv struct Jwks { keys: Vec<Jwk> }
+
+/// Reads the JSON behind the service's `jwks_uri`. Kinds of key we don't know are left out, as the RFC says.
+pub fn Keys.parse(jwks: str) -> Keys fails { BadKeys } {
+    let set = std.json.decode<Jwks>(jwks) catch { _ => fail BadKeys.NotKeys }
+    let all: Vec<SigningKey> = Vec.new()
+    for each in set.keys { if each.check() is .Some(check) { all.push(SigningKey { id: each.kid.clone(), check }) } }
+    if all.is_empty() { fail BadKeys.NoneWeCanUse }
+    Keys { all }
+}
+priv fn Jwk.check(k: Jwk) -> Option<Check> {
+    if k.kty != "OKP" || (k.crv ?? "") != "Ed25519" { return .None }
+    let raw: [u8; 32] = [0u8; 32]
+    if decoded(k.x ?? "", mut raw) != 32 { return .None }
+    .Some(.Ed25519(raw))
+}
+priv fn decoded(text: str, mut out: [u8]) -> u64 {
+    if std.enc.base64_encoded_len(out.len(), .UrlNoPad) != text.len() { return 0 }
+    std.enc.base64_decode_into(text, .UrlNoPad, mut out) catch { _ => 0 }
+}
+
+/// A key works for one kind of signature only, whatever the token claims about itself.
+priv fn Check.algorithm(c: Check) -> str { match c { .Ed25519(_) => "EdDSA" } }
+priv fn Check.accepts(c: Check, signed: [u8], signature: [u8]) -> bool {
+    match c { .Ed25519(key) => std.crypto.ed25519_verify_bytes(key, signed, signature) is .Valid }
+}
+priv fn Keys.accept(k: Keys, header: jwt.RawHeader, signed: [u8], signature: [u8]) -> bool {
+    for each in k.all {
+        let named_another = header.kid is .Some(want) && each.id is .Some(have) && want != have
+        if !named_another && each.check.algorithm() == header.alg && each.check.accepts(signed, signature) { return true }
+    }
+    false
+}
+
+/// Clocks may differ this much, in seconds.
+priv const LEEWAY: u64 = 60
+
+/// What a token says, once we know who made it, that it was made for us, and that it still holds. `now` is in seconds since 1970.
+/// Pure, so it can be tested, and asked why it refuses a token.
+pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims fails { jwt.Error } {
+    let rules = jwt.Validation { allowed_algorithms: jwt.AlgorithmSet.empty(), now, leeway: LEEWAY, issuer: .Some(home.issuer().to_owned()), require_aud: true, require_sub: true }
+    let kinds: Vec<str> = Vec.new()
+    for each in keys.all { kinds.push(each.check.algorithm()) }
+    let read = jwt.verify_with(token, kinds, rules, 512, { header, signed, signature => keys.accept(header, signed, signature) })?
+    let for_us = match read.claims.aud {
+        .Some(.Single(one)) => home.is(one)
+        .Some(.Many(all)) => all.any({ one => home.is(one) })
+        .None => false
+    }
+    if !for_us { fail jwt.Error.InvalidAudience }
+    let subject = read.claims.sub ?? ""
+    if subject == "" { fail jwt.Error.InvalidSubject }
+    Claims { subject, scopes: scopes_in(read.payload_json) }
+}
+
+/// RFC 8693 writes `scope` as words in one text. Some services write `scp`, as text or as a list.
+priv fn scopes_in(payload: str) -> Vec<str> {
+    let body = std.json.Value.parse_bytes(payload) catch { _ => return [] }
+    let out: Vec<str> = Vec.new()
+    for name in ["scope", "scp"] {
+        let .Some(said) = body.get_first_view(name) else { continue }
+        if said.as_str() is .Some(words) { for word in std.text.split(words, " ") { if word != "" { out.push(word.clone()) } } }
+        if said.is_array() { for i in 0..said.len() { if said.at_view(i) is .Some(each) && each.as_str() is .Some(word) { out.push(word) } } }
+    }
+    out
+}
+
+/// Accepts tokens signed with one of `keys`, made by the home's sign-in service, for this home.
+pub layer Jwt(home: Home, keys: Keys): SignIn needs { std.sys.Clock } {
+    fn claims(token: Token) -> Option<Claims> { match try claims_in(token.lent(), home, keys, std.sys.Clock.wall().ns / 1_000_000_000i64) { .Ok(claims) => .Some(claims), .Err(_) => .None } }
+    fn home() -> Option<Home> { .Some(home.clone()) }
+}
+
+// The maker's side, which only the tests need
+
+priv const NOW: i64 = 1_800_000_000
+priv fn maker(seed: u8) -> jwt.SigningKey { jwt.SigningKey.ed25519_from_array([seed; 32]) }
+priv fn published(seed: u8, id: str) -> str {
+    let secret: [u8; 32] = [seed; 32]
+    let x = ""
+    std.enc.push_base64(mut x, std.crypto.ed25519_public_slice(secret), 32, .UrlNoPad)
+    "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"kid\":\"${id}\",\"x\":\"${x}\"}"
+}
+priv fn two_keys() -> Keys fails { BadKeys } { Keys.parse("{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-256\",\"kid\":\"other\"},${published(1, "one")},${published(2, "two")}]}")? }
+priv fn made(seed: u8, id: str, payload: str) -> str fails { jwt.Error } { jwt.sign_raw_payload(jwt.Header.with_kid(.EdDSA, id), payload, maker(seed))? }
+priv fn answer_to(token: str) -> std.Result<Claims, jwt.Error> fails { BadHome, BadKeys } {
+    let home = Home.at("https://api.example.com", "https://login.example.com/")?
+    let keys = two_keys()?
+    try claims_in(token, home, keys, NOW)
+}
+priv const GOOD: str = "\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com/mcp\",\"exp\":1800000300,\"sub\":\"7\""
+
+test "a good token says who it is" {
+    let ada = answer_to(made(1, "one", "{${GOOD},\"scope\":\"staff  read\"}")?)?
+    assert ada is .Ok(who) && who.subject == "7" && who.scopes == ["staff", "read"]
+    // The other key, a list of audiences, and scopes as a list.
+    let bob = answer_to(made(2, "two", "{\"iss\":\"https://login.example.com/\",\"aud\":[\"x\",\"https://api.example.com\"],\"exp\":1800000300,\"sub\":\"8\",\"scp\":[\"staff\",3]}")?)?
+    assert bob is .Ok(who) && who.scopes == ["staff"]
+    assert answer_to(made(1, "one", "{${GOOD}}")?)? is .Ok(who) && who.scopes.is_empty()
+}
+
+test "a token nobody we know has signed is refused" {
+    let good = made(1, "one", "{${GOOD}}")?
+    assert answer_to(made(3, "one", "{${GOOD}}")?)? is .Err(.InvalidSignature)
+    // Signed by a key we know, but claiming to be by the other one.
+    assert answer_to(made(2, "one", "{${GOOD}}")?)? is .Err(.InvalidSignature)
+    let parts = std.text.split(good, ".")
+    let other = std.text.split(made(1, "one", "{${GOOD},\"scope\":\"staff\"}")?, ".")
+    assert answer_to("${parts[0]}.${other[1]}.${parts[2]}")? is .Err(.InvalidSignature)
+    for broken in ["", "a", "a.b.c", "${parts[0]}.${parts[1]}.", "${parts[0]}.${parts[1]}", "${good}.x", " ${good}"] { assert answer_to(broken)? is .Err(_) }
+}
+
+test "a token can't choose how it's checked" {
+    let none = ""
+    std.enc.push_base64(mut none, "{\"alg\":\"none\"}", 14, .UrlNoPad)
+    let payload = std.text.split(made(1, "one", "{${GOOD}}")?, ".")[1].clone()
+    assert answer_to("${none}.${payload}.AAAA")? is .Err(.UnsupportedAlgorithm)
+    // The public key used as a shared secret, which is how such checks have been fooled before.
+    let secret: [u8; 32] = [1; 32]
+    let shared = jwt.SigningKey.hs256(std.crypto.ed25519_public_slice(secret))?
+    assert answer_to(jwt.sign_raw_payload(jwt.Header.with_kid(.HS256, "one"), "{${GOOD}}", shared)?)? is .Err(.UnsupportedAlgorithm)
+}
+
+test "a token for someone else, or for another time, is refused" {
+    let bad: Vec<str> = [
+        "{\"iss\":\"https://login.example.com\",\"aud\":\"https://api.example.com\",\"exp\":1800000300,\"sub\":\"7\"}"
+        "{\"aud\":\"https://api.example.com\",\"exp\":1800000300,\"sub\":\"7\"}"
+        "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com.evil.com\",\"exp\":1800000300,\"sub\":\"7\"}"
+        "{\"iss\":\"https://login.example.com/\",\"aud\":[],\"exp\":1800000300,\"sub\":\"7\"}"
+        "{\"iss\":\"https://login.example.com/\",\"exp\":1800000300,\"sub\":\"7\"}"
+        "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"sub\":\"7\"}"
+        "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1799999900,\"sub\":\"7\"}"
+        "{${GOOD},\"nbf\":1800000100}"
+        "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1800000300}"
+        "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1800000300,\"sub\":\"\"}"
+    ]
+    for payload in bad { assert answer_to(made(1, "one", payload)?)? is .Err(_) }
+    // Our clock and theirs may differ by a minute.
+    assert answer_to(made(1, "one", "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1799999950,\"sub\":\"7\"}")?)? is .Ok(_)
+}
+
+test "keys we can't use are left out, and none at all is a mistake" {
+    assert (try Keys.parse("nonsense")) is .Err(.NotKeys)
+    assert (try Keys.parse("{\"keys\":[]}")) is .Err(.NoneWeCanUse)
+    assert (try Keys.parse("{\"keys\":[{\"kty\":\"oct\",\"k\":\"AAAA\"},{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"short\"}]}")) is .Err(.NoneWeCanUse)
+}

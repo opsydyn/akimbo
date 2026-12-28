@@ -125,6 +125,7 @@ layer TwoSessions: akimbo.SignIn {
             _ => .None
         }
     }
+    fn home() -> Option<akimbo.Home> { .None }
 }
 
 pub fn main() fails { std.sys.IoError, http.RouteConflict } {

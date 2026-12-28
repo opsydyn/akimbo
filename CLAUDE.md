@@ -26,7 +26,7 @@ blood lint
 - **MCP is as important as HTTP.** Nothing is offered to agents unless the table's second list has it: `FindAccount.operation().tool()`.
 - **Every HTTP error we send is an RFC 9457 problem.** Never put internals in one.
 - **Say who may ask.** `By<Customer, CancelOrder>` in the union, and a `Customer` in the workflow's signature. An operation without `By` is open to everyone.
-- **Never print or log a token.**
+- **Never print or log a token.** To see why one is refused, call `akimbo.claims_in` in a test.
 - **Never guess what a body is.** Read it only when `MediaType.of` says JSON.
 - **Opening bracket on the same line.** As in Rust and TypeScript.
 - **One word for each idea.** Use the words in `docs/language.md`.

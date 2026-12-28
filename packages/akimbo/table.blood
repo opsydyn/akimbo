@@ -6,6 +6,13 @@ namespace akimbo
 /// Where agents ask. No binding may take it.
 pub const MCP_PATH: str = "/mcp"
 pub const MCP_ID: u32 = 10_000
+/// The pages that say where to sign in, for people and for agents. Only served by an app with a `Home`, but never free for anything else.
+pub const PEOPLE_PAGE_ID: u32 = 10_001
+pub const AGENTS_PAGE_ID: u32 = 10_002
+pub fn add_pages(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+    b.add(.Get, WELL_KNOWN, PEOPLE_PAGE_ID)?
+    b.add(.Get, "${WELL_KNOWN}${MCP_PATH}", AGENTS_PAGE_ID)?
+}
 
 @derive(Eq, Show)
 pub enum Segment { Fixed(str), Field(str), Malformed(str) }
@@ -191,7 +198,7 @@ pub enum Mistake {
     /// Neither bound to an address nor offered as a tool, so nobody can ask for it.
     Unreachable { operation: OperationName }
     ToolTwice { operation: OperationName }
-    /// Another binding or `/mcp` already answers there, or Blood's router can't read the path.
+    /// Another binding, `/mcp` or a sign-in page already answers there, or Blood's router can't read the path.
     AddressRefused { why: http.RouteConflict }
     MalformedPath { operation: OperationName, path: str }
     PathFieldMissing { operation: OperationName, field: str }
@@ -272,6 +279,7 @@ priv fn refused_address(bindings: [Binding]) -> Option<http.RouteConflict> {
             if !path.segments.any({ each => each is .Malformed(_) }) { b.add(bindings[i].method, path.text(), i.to_u32())? }
         }
         b.add(.Post, MCP_PATH, MCP_ID)?
+        add_pages(mut b)?
         let _ = b.compile()?
         .None
     } catch { why => .Some(why) }

@@ -176,6 +176,8 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **What an answer looks like is a union, `Shape`,** worked out at build time. The client and the checks `match` on it, not on JSON Schema text.
 - **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it. That narrows cross-site requests but doesn't end them: a command sent with no body at all still gets through if anyone may use it. An operation in `By` is safe.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
+- **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
+- **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count, and the key decides which kind, never the token.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
 - **Whether it's *your* order is a domain rule,** so it's an ordinary failure such as `NotYours`, with the kind `Forbidden`.
 - **Tokens travel in the `Authorization` header only.** Browsers don't add it by themselves, so another website can't act as a signed-in caller. No cookies.
@@ -203,6 +205,9 @@ Still to build:
 
 Known limits:
 
+- **Token checking rests on cryptography nobody has audited.** Blood says so of its `jwt`, `tls` and `std.crypto`. Until that changes, let a gateway you trust check tokens for anything that matters.
+- `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart.
+- A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
 - Only one server can use the `accounts` file. Running one per core needs storage that several can share, and it must still decide and save as one step.
@@ -247,6 +252,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 6. The Effect client and the official MCP client work against a live server
 7. An account survives `kill -9`, and a second server can't open the same file
 8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
+9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

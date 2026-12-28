@@ -1,0 +1,121 @@
+// The official MCP client meets a closed tool, finds the sign-in service by itself, signs in and comes back.
+// The service is a small stand-in, but its tokens are real: signed here by Node, and checked by Blood.
+import assert from "node:assert/strict"
+import { spawn } from "node:child_process"
+import { createHash, generateKeyPairSync, sign } from "node:crypto"
+import { once } from "node:events"
+import { createServer } from "node:http"
+import { Client, StreamableHTTPClientTransport } from "@modelcontextprotocol/client"
+
+const API = "http://127.0.0.1:8096"
+const b64 = (value) => Buffer.from(value).toString("base64url")
+const { publicKey, privateKey } = generateKeyPairSync("ed25519")
+const stranger = generateKeyPairSync("ed25519")
+
+const token = (claims, key = privateKey) => {
+  const signed = `${b64(JSON.stringify({ alg: "EdDSA", typ: "at+jwt", kid: "k1" }))}.${b64(JSON.stringify(claims))}`
+  return `${signed}.${b64(sign(null, Buffer.from(signed), key))}`
+}
+
+// The sign-in service. Whoever comes is signed in as `person`, with what they asked for if `generous`.
+let person = "Ada", generous = true
+const codes = new Map()
+const service = createServer(async (req, res) => {
+  const url = new URL(req.url, issuer)
+  const json = (value, status = 200) => res.writeHead(status, { "content-type": "application/json" }).end(JSON.stringify(value))
+  let body = ""
+  for await (const chunk of req) body += chunk
+  if (url.pathname === "/.well-known/oauth-authorization-server") return json({
+    issuer, authorization_endpoint: `${issuer}/authorize`, token_endpoint: `${issuer}/token`, registration_endpoint: `${issuer}/register`,
+    response_types_supported: ["code"], grant_types_supported: ["authorization_code"], code_challenge_methods_supported: ["S256"],
+    token_endpoint_auth_methods_supported: ["none"], authorization_response_iss_parameter_supported: true
+  })
+  if (url.pathname === "/register") return json({ ...JSON.parse(body), client_id: "check" }, 201)
+  if (url.pathname === "/authorize") {
+    const code = `code-${codes.size}`
+    codes.set(code, url.searchParams)
+    const back = new URL(url.searchParams.get("redirect_uri"))
+    back.search = new URLSearchParams({ code, iss: issuer, state: url.searchParams.get("state") ?? "" })
+    return res.writeHead(302, { location: back.href }).end()
+  }
+  if (url.pathname === "/token") {
+    const asked = new URLSearchParams(body), agreed = codes.get(asked.get("code"))
+    assert.equal(createHash("sha256").update(asked.get("code_verifier")).digest("base64url"), agreed.get("code_challenge"))
+    assert.equal(asked.get("resource"), `${API}/mcp`, "the client asks for a token for our agents' door")
+    const scope = generous ? agreed.get("scope") ?? "" : ""
+    return json({ access_token: token(claims({ sub: person, aud: asked.get("resource"), scope })), token_type: "Bearer", expires_in: 300, scope })
+  }
+  json({}, 404)
+})
+service.listen(0, "127.0.0.1")
+await once(service, "listening")
+const issuer = `http://127.0.0.1:${service.address().port}`
+const claims = (more = {}) => ({ iss: issuer, aud: API, exp: Math.floor(Date.now() / 1000) + 300, sub: "Ada", scope: "staff", ...more })
+
+const keys = JSON.stringify({ keys: [{ ...publicKey.export({ format: "jwk" }), kid: "k1", use: "sig", alg: "EdDSA" }] })
+const rooms = spawn("../../build/rooms", { env: { ...process.env, ROOMS_KEYS: keys, ROOMS_ISSUER: issuer }, stdio: "inherit" })
+
+try {
+  for (let tries = 0; ; tries++) {
+    try { await fetch(`${API}/rooms`); break } catch (why) { if (tries > 50) throw why; await new Promise((go) => setTimeout(go, 100)) }
+  }
+
+  const closing = { name: "close_room", arguments: { room: "blue", why: "a leak" } }
+  for (const options of [undefined, { versionNegotiation: { mode: "auto" } }]) {
+    for (const [who, staff] of [["Ada", true], ["Bob", false]]) {
+      person = who
+      generous = staff
+      const kept = {}
+      const provider = {
+        redirectUrl: "http://127.0.0.1/back",
+        clientMetadata: { client_name: "check", redirect_uris: ["http://127.0.0.1/back"], token_endpoint_auth_method: "none" },
+        clientInformation: () => kept.client, saveClientInformation: (it) => { kept.client = it },
+        tokens: () => kept.tokens, saveTokens: (it) => { kept.tokens = it },
+        codeVerifier: () => kept.verifier, saveCodeVerifier: (it) => { kept.verifier = it },
+        discoveryState: () => kept.discovery, saveDiscoveryState: (it) => { kept.discovery = it },
+        redirectToAuthorization: (it) => { kept.visit = it }
+      }
+      const client = new Client({ name: "check", version: "1" }, options)
+      const transport = new StreamableHTTPClientTransport(new URL(`${API}/mcp`), { authProvider: provider })
+      await client.connect(transport)
+
+      // Open tools need nobody to sign in.
+      assert.ok((await client.listTools()).tools.some((tool) => tool.name === "close_room"))
+      assert.equal(kept.visit, undefined)
+
+      await assert.rejects(client.callTool(closing), "a closed tool sends the client to sign in")
+      assert.equal(kept.visit.origin, issuer)
+      assert.equal(kept.visit.searchParams.get("scope"), "staff", "the page says which scopes there are")
+
+      const back = await fetch(kept.visit, { redirect: "manual" })
+      await transport.finishAuth(new URL(back.headers.get("location")).searchParams)
+      const result = await client.callTool(closing)
+      if (staff) assert.deepEqual(result.structuredContent, { room: "blue", by: "Ada", why: "a leak" })
+      else assert.equal(JSON.parse(result.content[0].text).type, "/problems/not-allowed")
+      await client.close()
+    }
+  }
+
+  // The same tokens over plain HTTP, and the ones that must not work.
+  const close = async (shown) => (await fetch(`${API}/rooms/blue/close`, {
+    method: "POST", body: JSON.stringify({ why: "a leak" }), headers: { "content-type": "application/json", authorization: `Bearer ${shown}` }
+  })).status
+  const good = token(claims())
+  assert.equal(await close(good), 200)
+  assert.equal(await close(token(claims({ scope: "" }))), 403)
+  const past = Math.floor(Date.now() / 1000) - 600
+  for (const [why, bad] of Object.entries({
+    "another API's": token(claims({ aud: "https://other.example.com" })),
+    "another service's": token(claims({ iss: "https://login.example.com" })),
+    "too old": token(claims({ exp: past })),
+    "never ending": token(claims({ exp: undefined })),
+    "signed by a stranger": token(claims(), stranger.privateKey),
+    "changed on the way": good.replace(/\.[^.]+\./, `.${b64(JSON.stringify(claims({ sub: "Eve" })))}.`)
+  })) assert.equal(await close(bad), 401, why)
+
+  console.log("Sign-in: ok, by the official MCP client, old and new")
+} finally {
+  rooms.kill()
+  service.close()
+  service.closeAllConnections()
+}

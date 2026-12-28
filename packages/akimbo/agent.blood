@@ -80,7 +80,7 @@ priv fn admitted(op: Described, req: http.Request) -> Asker needs { SignIn, std.
         std.sys.Stdio.eprintln(op.complaint(why))
         fail Stopped { response: rpc_error(500, -32603, "Internal Server Error") }
     } }
-    if op.is_shut_to(asker) { fail Stopped { response: rpc_error(401, -32000, NOT_SIGNED_IN).with_header("WWW-Authenticate", asker.challenge()) } }
+    if op.is_shut_to(asker) { fail Stopped { response: rpc_error(401, -32000, NOT_SIGNED_IN).with_header("WWW-Authenticate", asker.challenge(SignIn.home(), "/mcp")) } }
     asker
 }
 

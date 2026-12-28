@@ -49,7 +49,7 @@ pub fn serve(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn
 priv fn admit(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     if b.op.access is .Anyone { return read(b, .Silent, req) }
     let asker = b.op.asker(req.bearer()) catch { SignInDown { why } => return broken(b.op, why) }
-    if b.op.is_shut_to(asker) { return problem_response(Refused.NotSignedIn.explain()).with_header("WWW-Authenticate", asker.challenge()) }
+    if b.op.is_shut_to(asker) { return problem_response(Refused.NotSignedIn.explain()).with_header("WWW-Authenticate", asker.challenge(SignIn.home(), "")) }
     read(b, move asker, req)
 }
 

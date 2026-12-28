@@ -19,6 +19,23 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 
 The first list is for people over HTTP, the second for agents over MCP. An operation can be in either, or both.
 
+## Who may ask
+
+Say it in the union, and the workflow gets a checked `Customer`:
+
+```rust
+enum Route { FindOrder(FindOrder), CancelOrder(akimbo.By<Customer, CancelOrder>) }
+```
+
+With a sign-in service that signs its tokens, that's all but this:
+
+```rust
+let home = akimbo.Home.at("https://api.example.com", "https://login.example.com", ["orders"])?
+provide { ..., akimbo.Jwt(home, akimbo.Keys.parse(jwks)?), akimbo.Guarded(API) } { http.serve(8096)? }
+```
+
+Agents then find out by themselves where to sign in. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
+
 ## Try it
 
 You need Clang 16 or newer, Node 22.18 or newer, and Python 3.

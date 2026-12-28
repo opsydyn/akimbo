@@ -69,4 +69,7 @@ serve build/rooms
 (cd clients/effect && node rooms.ts)
 stop
 
+step "Signing in, by the official MCP client"
+(cd conformance/mcp && node sign_in.mjs)
+
 printf '\nAll checks passed.\n'

@@ -15,9 +15,16 @@ pub struct Claims { pub subject: str, pub scopes: Vec<str> }
 pub struct SignInDown { pub why: str }
 
 /// The app's way of checking a token. `None` means it's no good: made up, expired, or meant for someone else.
-pub service SignIn { fn claims(token: Token) -> Option<Claims> fails { SignInDown } }
+pub service SignIn {
+    fn claims(token: Token) -> Option<Claims> fails { SignInDown }
+    /// Where a caller can get a token by themselves. `None` when they can't, as with keys you hand out.
+    fn home() -> Option<Home>
+}
 /// Knows nobody.
-pub layer Nobody: SignIn { fn claims(token: Token) -> Option<Claims> { .None } }
+pub layer Nobody: SignIn {
+    fn claims(token: Token) -> Option<Claims> { .None }
+    fn home() -> Option<Home> { .None }
+}
 
 // Saying who may ask
 
@@ -49,10 +56,63 @@ pub fn Described.asker(op: Described, shown: Option<str>) -> Asker needs { SignI
 /// Whether to stop here. Asked first, so a stranger learns nothing about the rest of the request.
 pub fn Described.is_shut_to(op: Described, asker: Asker) -> bool { op.access is .Only(_) && !(asker is .Known(_)) }
 
-/// The `WWW-Authenticate` header, in the words of RFC 6750.
-pub fn Asker.challenge(a: Asker) -> str {
-    match a { .Silent | .Known(_) => "Bearer", .BadToken => "Bearer error=\"invalid_token\"" }
+/// The `WWW-Authenticate` header, in the words of RFC 6750. RFC 9728 adds where to read how to sign in.
+pub fn Asker.challenge(a: Asker, home: Option<Home>, door: str) -> str {
+    let said: Vec<str> = Vec.new()
+    if a is .BadToken { said.push("error=\"invalid_token\"") }
+    if home is .Some(h) { said.push("resource_metadata=\"${h.page(door)}\"") }
+    if said.is_empty() { "Bearer" } else { "Bearer ${std.text.join(said, ", ")}" }
 }
+
+// Telling callers where to sign in
+
+/// Where this API lives, and who signs its callers in. Tokens are only good here if they were made for here.
+@derive(Eq, Show)
+pub struct Home { priv api: str, priv issuer: str, priv scopes: Vec<str> }
+
+@derive(Eq, Show)
+pub enum BadHome { NotAnAddress(str), NotSecure(str) }
+
+/// `api` is how callers reach us, without a path: "https://api.example.com". In lower case, because clients compare it letter by letter.
+/// `issuer` is the sign-in service, written exactly as its tokens write it. Only localhost may do without https.
+pub fn Home.at(api: str, issuer: str, scopes: Vec<str> = []) -> Home fails { BadHome } {
+    if host_of(api)? != without_scheme(api) || has_capitals(api) { fail BadHome.NotAnAddress(api.clone()) }
+    let _ = host_of(issuer)?
+    Home { api: api.clone(), issuer: issuer.clone(), scopes: scopes.clone() }
+}
+priv fn has_capitals(text: str) -> bool {
+    let bytes: [u8] = text
+    for b in bytes { if b >= 'A' && b <= 'Z' { return true } }
+    false
+}
+priv fn without_scheme(address: str) -> str {
+    let at = address.find("://") ?? { return "" }
+    address[at + 3..address.len()].clone()
+}
+/// Refuses anything that could end a quoted header early, too.
+priv fn host_of(address: str) -> str fails { BadHome } {
+    let bytes: [u8] = address
+    for b in bytes { if b <= ' ' || b > '~' || b == '"' || b == '\\' || b == '?' || b == '#' || b == '@' || b == ',' { fail BadHome.NotAnAddress(address.clone()) } }
+    let rest = without_scheme(address)
+    let host = std.text.split(rest, "/")[0].clone()
+    if host == "" { fail BadHome.NotAnAddress(address.clone()) }
+    if address.starts_with("https://") { return host }
+    let here = host == "localhost" || host == "127.0.0.1" || host.starts_with("localhost:") || host.starts_with("127.0.0.1:")
+    if address.starts_with("http://") && here { return host }
+    fail BadHome.NotSecure(address.clone())
+}
+pub fn Home.issuer(h: Home) -> view str from { h } { h.issuer }
+
+pub const WELL_KNOWN: str = "/.well-known/oauth-protected-resource"
+/// Where the page for one of our doors is: "" for people, "/mcp" for agents.
+pub fn Home.page(h: Home, door: str) -> str { "${h.api}${WELL_KNOWN}${door}" }
+/// The page itself. A client refuses it unless `resource` is the address it was calling.
+pub fn Home.describe(h: Home, app: App, door: str) -> str {
+    let scopes = if h.scopes.is_empty() { "" } else { ",\"scopes_supported\":${std.json.encode(h.scopes)}" }
+    "{\"resource\":${std.json.encode("${h.api}${door}")},\"resource_name\":${std.json.encode(app.name)},\"authorization_servers\":[${std.json.encode(h.issuer)}],\"bearer_methods_supported\":[\"header\"]${scopes}}"
+}
+/// Whether a token made for `audience` was made for us, by either door.
+pub fn Home.is(h: Home, audience: str) -> bool { audience == h.api || audience == "${h.api}/" || audience == "${h.api}/mcp" }
 
 // To everyone but its caller, an operation in `By` is the same operation
 
@@ -69,3 +129,12 @@ pub fn x_by<Who: Caller, Q: std.Json>(call: Call) -> By<Who, Q> fails { Refused 
     By<Who, Q> { who, asks: x_argument<Q>(call)?, checked: Checked {} }
 }
 pub fn x_only(move op: Described, who: str) -> Described { op.access = .Only(who.clone()); op }
+
+test "an API's home is an address and nothing more" {
+    for good in ["https://api.example.com", "https://api.example.com:8443", "http://localhost:8096", "http://127.0.0.1"] { assert (try Home.at(good, "https://login.example.com/tenant/")).is_ok() }
+    for bad in ["", "api.example.com", "https://", "https://api.example.com/", "https://api.example.com/v1", "https://API.example.com", "https://a.com?x", "https://a.com\"", "https://a.com, b", "https://me@a.com"] {
+        assert (try Home.at(bad, "https://login.example.com")).is_err()
+    }
+    for open in ["http://api.example.com", "http://localhost.evil.com", "ftp://localhost"] { assert (try Home.at(open, "https://login.example.com")) is .Err(.NotSecure(_)) }
+    assert (try Home.at("https://api.example.com", "http://login.example.com")) is .Err(.NotSecure(_))
+}

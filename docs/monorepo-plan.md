@@ -191,6 +191,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Our own page is let in on `localhost` only.** A name anyone could point at us, such as `evil.com`, would look like "the same site" too. That trick can't be played with `localhost`.
 - **What a known site may do isn't configured.** The router knows which methods an address takes, and a trusted page may send any header. Being known isn't being signed in.
 - **`/docs` is ours unless the app says `.Scalar`.** Both come from one call, `API.documented(by)`. Ours is made from the table when the server starts, so it can't fall behind. Its style and code are ordinary files in `explorer/`, packed into Blood by `tools/explorer.py`, because Blood can't put a file in a program.
+- **An app's own pages sit beside `/docs`.** `API.showing(pages)` adds to what the table shows already, so the order doesn't matter. Two at one address stop the server from starting: neither quietly takes the other's place.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
@@ -240,6 +241,7 @@ Known limits:
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
+- **One tool that MCP can't describe stops all of them.** MCP wants a tool to take an object, and an enum without data is only a word. `akimbo.mistakes` doesn't notice yet, so agents get a 500, and our log names the tool.
 - Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
 - **A save holds up everyone else on the same server,** because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores.
 - **On a Mac, one of several servers probably gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. Not tried, see `handoff.md`.

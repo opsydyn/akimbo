@@ -6,8 +6,13 @@ pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
     for each in c.tools() {
         let op = each.operation()
         let hints = mcp.Tool.Annotations { read_only_hint: .Some(op.purpose is .Query) }
-        let tool = mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(as_object(op.input))?).with_annotations(hints)
-        out.push(if op.answers_object() { tool.with_output_schema(mcp.Schema.from_value(op.output)?) } else { tool })
+        try {
+            let tool = mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(as_object(op.input))?).with_annotations(hints)
+            out.push(if op.answers_object() { tool.with_output_schema(mcp.Schema.from_value(op.output)?) } else { tool })
+        } catch {
+            // One bad tool stops all of them, so say which it is.
+            mcp.Error { kind, message } => fail mcp.Error { kind, message: op.complaint(message) }
+        }
     }
     out
 }
@@ -36,6 +41,12 @@ priv fn text_at(v: std.json.Value, path: [str]) -> str {
     let cur = v.clone()
     for key in path { cur = get(cur, key) ?? .Null }
     match cur.as_str() { .Some(s) => s.clone(), .None => "" }
+}
+
+/// Something broke on our side. The log says what, and the agent only hears that it did.
+priv fn our_fault(why: str) -> http.Response needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(why)
+    rpc_error(500, -32603, "Internal Server Error")
 }
 
 /// The spec makes servers refuse requests whose routing headers disagree with the body.
@@ -79,10 +90,7 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
 priv struct Stopped { response: http.Response }
 priv fn admitted(op: Described, req: http.Request) -> Asker needs { SignIn, std.sys.Stdio } fails { Stopped } {
     if op.access is .Anyone { return .Silent }
-    let asker = op.asker(req.bearer()) catch { SignInDown { why } => {
-        std.sys.Stdio.eprintln(op.complaint(why))
-        fail Stopped { response: rpc_error(500, -32603, "Internal Server Error") }
-    } }
+    let asker = op.asker(req.bearer()) catch { SignInDown { why } => fail Stopped { response: our_fault(op.complaint(why)) } }
     if op.turns_away(asker) is .Some(why) {
         let (status, says): (u16, str) = if why is .NotAllowed { (403, NOT_ALLOWED) } else { (401, NOT_SIGNED_IN) }
         fail Stopped { response: rpc_error(status, -32000, says).with_header("WWW-Authenticate", op.challenge(asker, SignIn.home(), "/mcp")) }
@@ -165,5 +173,5 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
             return rpc_response(status, json)
         }
         http.Response.status(202)
-    } catch { mcp.Error { message, .. } => rpc_error(500, -32603, message) }
+    } catch { mcp.Error { message, .. } => our_fault("akimbo: couldn't answer an agent: ${message}") }
 }

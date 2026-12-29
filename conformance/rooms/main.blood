@@ -271,6 +271,36 @@ test "agents must send JSON, and hear the app's own name" {
     }
 }
 
+/// What was printed for whoever runs the server.
+shareable service Log { fn said() -> str }
+layer Listening: std.sys.Stdio, Log {
+    let lines: std.sync.Shared<std.sync.Mutex<str>> = nothing_said()
+    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
+    fn write_out(bytes: [u8]) fails { std.sys.IoError } {}
+    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } {}
+    fn eprintln(s: str) { lines.with_mutex { mut all => all.push("${s}\n") } }
+    fn is_tty(fd: i32) -> bool { false }
+    fn said() -> str { lines.with_mutex { mut all => all.clone() } }
+}
+priv fn nothing_said() -> std.sync.Shared<std.sync.Mutex<str>> { std.sync.Shared.new_mutex("") }
+
+/// Say how busy the rooms were. It takes a single word, and MCP wants an object.
+@derive(Copy, akimbo.Query)
+enum HowBusy { Today, ThisWeek }
+impl akimbo.Answers<Vec<str>, akimbo.Never> for HowBusy {}
+@derive(akimbo.Routes)
+enum WithOneBad { ListRooms(ListRooms), HowBusy(HowBusy) }
+const ONE_BAD: akimbo.Table = akimbo.table<WithOneBad>(ME, [], [ListRooms.operation().tool(), HowBusy.operation().tool()])
+
+test "when the agents' side breaks, our log says where and why, and the agent isn't told" {
+    let (head, body) = tool_request("", "list_rooms", "{}", ",\"x.io/other\":1")
+    provide { Listening } {
+        let r = provide { Rooms, akimbo.Server(ONE_BAD) } { http.call(.Post, "/mcp", head, body) }
+        assert r.status == 500 && std.text.from_utf8_lossy(r.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"}}"
+        assert Log.said() == "akimbo: couldn't answer an agent: how_busy is broken: schema must declare top-level \"type\": \"object\"\n"
+    }
+}
+
 priv fn close(token: str, head: str, body: str) -> str needs { std.sys.Stdio } {
     let shown = if token == "" { "" } else { "Authorization: ${token}\r\n" }
     provide { Rooms, Badges, akimbo.Guarded(API) } {
@@ -445,6 +475,22 @@ test "documenting and opening up go together, in either order" {
         provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } {
             assert visit(OURS, .Delete, "/bookings/1", "") == "200 ${OURS} - - Origin" && visit(OURS, .Get, "/docs", "").starts_with("200 ")
         }
+    }
+}
+
+/// A page of an app's own, that only says where it is.
+priv fn own_page(path: str) -> akimbo.Page { akimbo.Page { path: path.clone(), media: "text/plain; charset=utf-8", text: "This is ${path}", policy: "default-src 'none'" } }
+
+test "an app's own pages stay beside the docs, in any order" {
+    for table in [API.showing([own_page("/privacy"), own_page("/terms")]).documented(), API.documented().showing([own_page("/privacy"), own_page("/terms")]), API.showing([own_page("/terms")]).documented().showing([own_page("/privacy")])] {
+        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } {
+            for path in ["/privacy", "/terms"] { assert std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) == "This is ${path}" }
+            for path in ["/docs", "/docs.js", "/docs.css", "/openapi.json"] { assert http.call(.Get, path, "", "").status == 200 }
+        }
+    }
+    // Two can't share an address, and neither quietly takes the other's place.
+    for table in [API.documented().showing([own_page("/docs")]), API.showing([own_page("/docs")]).documented(), API.documented().documented(.Scalar)] {
+        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } { assert (try http.compile_app()).is_err() }
     }
 }
 

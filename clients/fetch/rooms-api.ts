@@ -96,7 +96,7 @@ const fits = (value: unknown, shape: Shape): boolean => {
   return Object.entries(shape.has).every(([name, inner]) => fits((value as Record<string, unknown>)[name], inner))
 }
 
-const call = async (to: Connection, op: Operation, ask: Record<string, unknown>, options?: Options): Promise<Result<any, any>> => {
+const call = async (to: Connection, op: Operation, ask: any, options?: Options): Promise<Result<any, any>> => {
   const lost = (why: Lost["why"], more: object = {}) => ({ ok: false as const, problem: { _tag: "lost" as const, why, ...more } })
   const parts = op.path.split(/[{}]/)
   // Text and names take turns: "/rooms/", "room", "/details".

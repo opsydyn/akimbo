@@ -73,12 +73,12 @@ const shell = (text) => "'" + text.replaceAll("'", "'\\''") + "'"
 const examples = {
   request: () => plainly(now.dataset.path ? overHttp() : asAgent()),
   fetch: () => {
-    const ask = whole() ? toJson(everything()) : object(fields().filter((each) => each.value !== ""))
+    const ask = whole() ? literal(everything(), whole()) : object(fields().filter((each) => each.value !== ""))
     return [...careful(), `const got = await api.${now.id}(${ask})`, "", "match(got, {", "  ok: (value) => value,", ...rows().map((row) => `  ${row.dataset.problem}: (problem) => problem,`), "  lost: ({ why }) => why", "})"].join("\n")
   },
   effect: () => {
     const part = (name, where) => { const some = fields().filter((each) => each.dataset.in === where && each.value !== ""); return some.length ? [`${name}: ${object(some, ".make")}`] : [] }
-    const ask = whole() ? [`payload: ${toJson(everything())}`] : [...part("params", "path"), ...part("query", "query"), ...part("payload", "body")]
+    const ask = whole() ? [`payload: ${literal(everything(), whole(), ".make")}`] : [...part("params", "path"), ...part("query", "query"), ...part("payload", "body")]
     return [...careful(), `const value = yield* client.api.${now.id}(${ask.length ? `{ ${ask.join(", ")} }` : ""})`].join("\n")
   },
   curl: () => {

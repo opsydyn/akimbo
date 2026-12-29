@@ -1,0 +1,81 @@
+/// Inputs without fields of their own, such as a bare word or a map. Each travels whole, in the body, and everything we publish has to say so.
+namespace rooms.whole
+
+const API: akimbo.Table = akimbo.table<rooms.mistakes.Asking>(akimbo.App { name: "whole", version: "1" }, [
+    rooms.mistakes.HowBusy.operation().query("/busy"),
+    rooms.mistakes.FindThings.operation().query("/found"),
+    rooms.mistakes.FollowThing.operation().post("/followed"),
+    rooms.mistakes.SortThings.operation().query("/sorted"),
+    rooms.mistakes.LabelThings.operation().put("/labels"),
+    rooms.mistakes.KeepThing.operation().patch("/kept"),
+    rooms.mistakes.PutThing.operation().put("/place"),
+])
+
+/// Answers with a number that depends on what arrived.
+layer Counts: akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused, akimbo.Invalid } {
+        match rooms.mistakes.Asking.parse(call)? {
+            .HowBusy(q) => akimbo.always(q, rooms.mistakes.Done { id: match q { .Today => 1, .ThisWeek => 7 } })
+            .FindThings(q) => akimbo.always(q, rooms.mistakes.Done { id: match q { .All => 0, .Near { place } => place.len() } })
+            .FollowThing(c) => akimbo.always(c, rooms.mistakes.Done { id: c.thing.id })
+            .SortThings(q) => akimbo.always(q, rooms.mistakes.Done { id: match q { .Name => 0, .Distance { place } => place.len() } })
+            .LabelThings(c) => akimbo.always(c, rooms.mistakes.Done { id: c.labels.len() })
+            .KeepThing(c) => akimbo.always(c, rooms.mistakes.Done { id: c.it.len() })
+            .PutThing(c) => akimbo.always(c, rooms.mistakes.Done { id: match c.place { .Some(at) => at.id, .None => 0 } })
+        }
+    }
+}
+priv fn heard(method: http.Method, path: str, body: str) -> str needs { std.sys.Stdio } {
+    provide { Counts, akimbo.Server(API.documented()) } { std.text.from_utf8_lossy(http.call(method, path, "Content-Type: application/json\r\n", body).body.as_bytes()) }
+}
+
+test "each arrives as it was sent" {
+    provide { std.sys.Stdio.Null } {
+        assert heard(.Query, "/busy", "\"ThisWeek\"") == "{\"id\":7}"
+        assert heard(.Query, "/found", "\"All\"") == "{\"id\":0}" && heard(.Query, "/found", "{\"Near\":{\"place\":\"Rome\"}}") == "{\"id\":4}"
+        assert heard(.Post, "/followed", "12") == "{\"id\":12}"
+        assert heard(.Query, "/sorted", "{\"by\":\"Distance\",\"place\":\"Rome\"}") == "{\"id\":4}"
+        assert heard(.Put, "/labels", "{\"a\":\"b\",\"c\":\"d\"}") == "{\"id\":2}"
+        assert heard(.Patch, "/kept", "[1,2,3]") == "{\"id\":3}"
+        assert heard(.Put, "/place", "{\"id\":5}") == "{\"id\":5}" && heard(.Put, "/place", "null") == "{\"id\":0}"
+    }
+}
+
+test "the OpenAPI document asks for all of it" {
+    let paths = std.json.Value.parse(akimbo.openapi(API))?.get("paths")?
+    for b in API.bindings() {
+        let at = paths.get(b.path.text())?
+        let body = at.get(akimbo.keys(at)[0])?.get("requestBody")?
+        assert body.get("required")?.as_bool() == .Some(true)
+        assert body.get("content")?.get("application/json")?.get("schema")?.encode() == b.op.input.encode()
+    }
+}
+
+test "both clients take all of it, and send it as it is" {
+    let (plain, typed) = (akimbo.fetch_client(API), akimbo.effect_client(API))
+    for (name, in_plain, in_typed) in [
+        ("how_busy", "\"Today\" | \"ThisWeek\"", "Schema.Literals([\"Today\", \"ThisWeek\"])")
+        ("find_things", "\"All\" | { readonly Near: { readonly place: string } }", "Schema.Union([Schema.Literals([\"All\"]), Schema.Struct({ Near: Schema.Struct({ place: Schema.String }) })])")
+        ("follow_thing", "ThingId", "ThingId")
+        ("label_things", "{ readonly [key: string]: string }", "Schema.Record(Schema.String, Schema.String)")
+        ("keep_thing", "unknown", "Schema.Unknown")
+        ("put_thing", "{ readonly id: number } | null", "Schema.NullOr(Schema.Struct({ id: Schema.Int }))")
+    ] {
+        assert plain.contains("  ${name}(ask: ${in_plain}, options?: Options)")
+        let at = typed.find("(\"${name}\", ")?
+        assert typed[at..typed.len()].find("      payload: ${in_typed},\n")? < typed[at..typed.len()].find("success:")?
+    }
+    assert std.text.split(plain, "body: \"all\", closed").len() == API.bindings().len() + 1
+}
+
+test "our page has one box for it, and offers what there is to pick from" {
+    provide { std.sys.Stdio.Null } {
+        let page = heard(.Get, "/docs", "")
+        for line in [
+            "<select data-fills=\"how_busy-all\"><option value=\"&quot;Today&quot;\">&quot;Today&quot;</option><option value=\"&quot;ThisWeek&quot;\">&quot;ThisWeek&quot;</option></select>"
+            "<textarea id=\"how_busy-all\" data-in=\"all\" data-kind=\"json\" rows=\"2\" required>&quot;Today&quot;</textarea>"
+            "<label>As JSON <small>{ [key: string]: string }, in the body</small><textarea id=\"label_things-all\""
+            "<label>As JSON <small>ThingId, in the body</small><textarea id=\"follow_thing-all\" data-in=\"all\" data-kind=\"json\" data-brand=\"ThingId\" rows=\"2\" required>0</textarea>"
+        ] { assert page.contains(line) }
+    }
+}

@@ -78,7 +78,7 @@ priv fn is_figure(b: u8) -> bool { b >= '0' && b <= '9' }
 /// What a caller gives. All of it in one place: which part of the request a field goes to is our business.
 priv fn Binding.plain_ask(b: Binding) -> str {
     let whole = Shape.of(b.op.input)
-    if whole is .OneOf(_) { return plain_type(whole) }
+    if !whole.has_fields() { return plain_type(whole) }
     let asks: Vec<ShapeField> = Vec.new()
     for each in shape_fields(b.op.input) {
         // A URL can leave a value out, but can't say `null`.
@@ -101,7 +101,7 @@ priv fn Binding.plain_operation(b: Binding) -> str {
     let problems = plain_known("Invalid", "/problems/invalid", 400, invalid_fields())
     if closed { problems.push("${plain_known("NotSignedIn", "/problems/not-signed-in", 401, [])}${plain_known("NotAllowed", "/problems/not-allowed", 403, [])}") }
     for each in b.op.known { problems.push(plain_known(each.type_.name(), each.type_.text(), Status.of(each.problem.kind()).number(), shape_fields(b.op.fields_of(each)))) }
-    let body = if Shape.of(b.op.input) is .OneOf(_) { "\"all\"" } else if b.slots.any({ each => each.from() is .Body }) { b.plain_slots(.Body) } else { "\"none\"" }
+    let body = if !Shape.of(b.op.input).has_fields() { "\"all\"" } else if b.slots.any({ each => each.from() is .Body }) { b.plain_slots(.Body) } else { "\"none\"" }
     "  ${b.op.name.text()}: {\n    method: \"${b.method.name()}\", path: ${std.json.encode(b.path.text())}, query: ${b.plain_slots(.Query)}, body: ${body}, closed: ${closed},\n    success: ${b.success.number()}, answer: ${plain_check(b.op.answer)},\n    problems: {\n${problems}    }\n  },\n"
 }
 priv fn Binding.plain_slots(b: Binding, source: Source) -> str {
@@ -195,7 +195,7 @@ const fits = (value: unknown, shape: Shape): boolean => {
   return Object.entries(shape.has).every(([name, inner]) => fits((value as Record<string, unknown>)[name], inner))
 }
 
-const call = async (to: Connection, op: Operation, ask: Record<string, unknown>, options?: Options): Promise<Result<any, any>> => {
+const call = async (to: Connection, op: Operation, ask: any, options?: Options): Promise<Result<any, any>> => {
   const lost = (why: Lost["why"], more: object = {}) => ({ ok: false as const, problem: { _tag: "lost" as const, why, ...more } })
   const parts = op.path.split(/[{}]/)
   // Text and names take turns: "/rooms/", "room", "/details".

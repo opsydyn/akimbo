@@ -127,7 +127,10 @@ const RECEIPTS: akimbo.Table = akimbo.table<Receipts>(akimbo.App { name: "receip
 test "a newtype around text is still text in a path" {
     assert akimbo.openapi(RECEIPTS).contains("\"in\":\"path\",\"required\":true,\"schema\":{\"type\":\"string\",\"pattern\":")
 }
-test "a newtype around an object is still an object to agents" { assert RECEIPTS.contract().operations()[0].answer.is_object() }
+test "a newtype around an object is still an object, with fields" {
+    let receipt = RECEIPTS.contract().operations()[0].answer.clone()
+    assert receipt is .Newtype { .. } && receipt.is_object() && receipt.has_fields()
+}
 test "the client's own names stay its own, and what travels has no brand" {
     let client = akimbo.effect_client(RECEIPTS)
     assert client.contains("export const Schema_ = Schema.String.pipe(Schema.brand(\"Schema\"))") && client.contains("Schema.Struct({ by: Schema_, \"paid-at\": Schema.String })")

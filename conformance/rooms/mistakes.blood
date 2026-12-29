@@ -124,25 +124,36 @@ impl akimbo.Answers<Done, akimbo.Never> for LabelThings {}
 @std.Json(transparent)
 struct KeepThing { it: std.json.Value }
 impl akimbo.Answers<Done, akimbo.Never> for KeepThing {}
+@derive(Copy, akimbo.Value)
+struct Place { id: u64 }
+/// Put something in a place, or in none. That's `null`, which has no fields.
+@derive(Copy, akimbo.Command)
+@std.Json(transparent)
+struct PutThing { place: Option<Place> }
+impl akimbo.Answers<Done, akimbo.Never> for PutThing {}
 @derive(akimbo.Routes)
-enum Asking { HowBusy(HowBusy), FindThings(FindThings), FollowThing(FollowThing), SortThings(SortThings), LabelThings(LabelThings), KeepThing(KeepThing) }
+enum Asking { HowBusy(HowBusy), FindThings(FindThings), FollowThing(FollowThing), SortThings(SortThings), LabelThings(LabelThings), KeepThing(KeepThing), PutThing(PutThing) }
 
 test "agents can only send an object, so a tool takes nothing else" {
     let none: Vec<akimbo.Binding> = []
-    let found = akimbo.mistakes(akimbo.draft<Asking>(ME, none, [HowBusy.operation().tool(), FindThings.operation().tool(), FollowThing.operation().tool(), SortThings.operation().tool(), LabelThings.operation().tool(), KeepThing.operation().tool()]))
+    let found = akimbo.mistakes(akimbo.draft<Asking>(ME, none, [HowBusy.operation().tool(), FindThings.operation().tool(), FollowThing.operation().tool(), SortThings.operation().tool(), LabelThings.operation().tool(), KeepThing.operation().tool(), PutThing.operation().tool()]))
     let refused: Vec<str> = Vec.new()
     for each in found { if each is .ToolInputNotObject { operation } { refused.push(operation.text()) } }
-    assert refused == ["how_busy", "find_things", "follow_thing"] && found.len() == 3
+    assert refused == ["how_busy", "find_things", "follow_thing", "put_thing"] && found.len() == 4
     // Blood's own `mcp` takes the others. With one bare word among them it would refuse them all.
     assert (try akimbo.tools(akimbo.Contract.of<Asking>(ME, [SortThings.operation().tool(), LabelThings.operation().tool(), KeepThing.operation().tool()]))).is_ok()
     assert (try akimbo.tools(akimbo.Contract.of<Asking>(ME, [SortThings.operation().tool(), HowBusy.operation().tool()]))).is_err()
 }
 
-@derive(akimbo.Routes)
-enum Finding { FindThings(FindThings) }
-
-test "people can still send a bare word, in a body" {
-    assert akimbo.mistakes(akimbo.draft<Finding>(ME, [FindThings.operation().query("/things")])) == []
+// `whole.blood` sends each of these in a body.
+test "a URL can only carry fields, so an input without any needs a body" {
+    let found = akimbo.mistakes(akimbo.draft<Asking>(ME, [HowBusy.operation().get("/busy"), FindThings.operation().get("/found"), FollowThing.operation().delete("/followed"), SortThings.operation().get("/sorted"), LabelThings.operation().delete("/labels"), KeepThing.operation().delete("/kept"), PutThing.operation().delete("/place")]))
+    let refused: Vec<str> = Vec.new()
+    for each in found { if each is .NotForUrls { operation, field: "the whole input" } { refused.push(operation.text()) } }
+    assert refused == ["how_busy", "find_things", "follow_thing", "sort_things", "label_things", "keep_thing", "put_thing"] && found.len() == 7
+    // The path can't take a field from one either, because there may be none.
+    let split = akimbo.mistakes(akimbo.draft<Asking>(ME, [PutThing.operation().put("/places/{id}")])).filter({ each => !(each is .Unreachable { .. }) })
+    assert split.len() == 1 && split[0] is .PathFieldMissing { field: "id", .. }
 }
 
 test "a QUERY has something to send" {

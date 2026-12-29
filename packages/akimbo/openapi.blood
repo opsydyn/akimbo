@@ -89,7 +89,7 @@ priv fn Binding.parameters(b: Binding) -> Vec<str> {
 }
 
 priv fn Binding.body(b: Binding) -> Option<str> {
-    if Shape.of(b.op.input) is .OneOf(_) { return .Some(body_of(true, b.op.input.encode())) }
+    if !Shape.of(b.op.input).has_fields() { return .Some(body_of(true, b.op.input.encode())) }
     let fields: Vec<str> = Vec.new()
     let needed: Vec<str> = Vec.new()
     for each in b.slots {

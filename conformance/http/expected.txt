@@ -190,3 +190,6 @@
 ## type charset 
  HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
  {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}
+## type two-byte letter 
+ HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
+ {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}

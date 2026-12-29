@@ -52,6 +52,7 @@ blood lint
 - `blood check` accepts code that crosses layers inside `packages/akimbo`. Only `./check`, or `python3 tools/design.py`, catches it.
 - A path or table mistake stops the build without saying why. In a test, `dbg(akimbo.mistakes(akimbo.draft<Route>(app, [...])))` shows the reason.
 - Overflow, a failed `assert` or a bad index in a workflow stops the whole server. Give incoming numbers a range with `where`.
+- So does cutting text in the middle of a letter: `s[0..8]` stops the server if a two-byte letter sits across byte 8. Cut text from outside with `s.get_view(0, 8)`, which gives `.None` instead.
 - `blood test` can say `failed=0` when tests never ran. Look for `refused=0` too.
 - Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.

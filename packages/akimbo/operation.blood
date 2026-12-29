@@ -122,7 +122,8 @@ pub fn MediaType.of(said: Option<str>) -> MediaType {
         if first {
             if !word.eq_ignore_ascii_case(JSON) { return .Other }
             first = false
-        } else if word.len() >= 8 && word[0..8].eq_ignore_ascii_case("charset=") {
+        } else if word.get_view(0, 8) is .Some(name) && name.eq_ignore_ascii_case("charset=") {
+            // `word[0..8]` would stop the server if a letter sat across the cut, and anyone can send one.
             // JSON is UTF-8. Any other charset contradicts it.
             let charset = word[8..word.len()]
             if !charset.eq_ignore_ascii_case("utf-8") && !charset.eq_ignore_ascii_case("\"utf-8\"") { return .Other }
@@ -135,6 +136,12 @@ test "only JSON is JSON" {
     for good in ["application/json", "Application/JSON", " application/json ; charset=UTF-8", "application/json;charset=\"utf-8\"", "application/json; v=1"] { assert MediaType.of(.Some(good.clone())) is .Json }
     for bad in ["text/plain", "application/x-www-form-urlencoded", "application/jsonp", "application/json, text/plain", "text/plain; application/json", "application/json; charset=utf-16", "application/problem+json", "json", ";"] { assert MediaType.of(.Some(bad.clone())) is .Other }
     assert MediaType.of(.None) is .Unsaid && MediaType.of(.Some(" ")) is .Unsaid
+}
+
+test "a letter that sits where \"charset=\" would end is never cut in two" {
+    for odd in ["application/json; aaaaaaaé", "application/json; charset€", "application/json; aaaaa😀"] { assert MediaType.of(.Some(odd.clone())) is .Json }
+    // What comes after it still counts.
+    assert MediaType.of(.Some("application/json; aaaaaaaé; charset=utf-16")) is .Other
 }
 
 /// What an operation gave back. Only `answer`, `always` and `Reply.broken` can make one, so its JSON is always real.

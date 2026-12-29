@@ -448,6 +448,22 @@ test "documenting and opening up go together, in either order" {
     }
 }
 
+/// A page of an app's own, that only says where it is.
+priv fn own_page(path: str) -> akimbo.Page { akimbo.Page { path: path.clone(), media: "text/plain; charset=utf-8", text: "This is ${path}", policy: "default-src 'none'" } }
+
+test "an app's own pages stay beside the docs, in any order" {
+    for table in [API.showing([own_page("/privacy"), own_page("/terms")]).documented(), API.documented().showing([own_page("/privacy"), own_page("/terms")]), API.showing([own_page("/terms")]).documented().showing([own_page("/privacy")])] {
+        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } {
+            for path in ["/privacy", "/terms"] { assert std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) == "This is ${path}" }
+            for path in ["/docs", "/docs.js", "/docs.css", "/openapi.json"] { assert http.call(.Get, path, "", "").status == 200 }
+        }
+    }
+    // Two can't share an address, and neither quietly takes the other's place.
+    for table in [API.documented().showing([own_page("/docs")]), API.showing([own_page("/docs")]).documented(), API.documented().documented(.Scalar)] {
+        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } { assert (try http.compile_app()).is_err() }
+    }
+}
+
 test "our own page may try things out, but only on this machine" {
     provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API.documented()) } {
         assert visit("http://localhost:8096", .Delete, "/bookings/1", "Host: localhost:8096\r\n").starts_with("200 ")

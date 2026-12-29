@@ -163,8 +163,12 @@ pub const FIRST_PAGE_ID: u32 = 10_100
 pub struct Table { priv contract: Contract, priv bindings: Vec<Binding>, priv sites: Sites, priv pages: Vec<Page> }
 /// The same table, open to web pages from these sites. Without this, a page can't use it at all. They still have to sign in where anyone else would.
 pub fn Table.open_to(t: Table, sites: Sites) -> Table { Table { contract: t.contract.clone(), bindings: t.bindings.clone(), sites: sites.clone(), pages: t.pages.clone() } }
-/// The same table, showing these too. If an operation already lives at one of their paths, the server won't start.
-pub fn Table.showing(t: Table, pages: Vec<Page>) -> Table { Table { contract: t.contract.clone(), bindings: t.bindings.clone(), sites: t.sites.clone(), pages: pages.clone() } }
+/// The same table, showing these too. If an operation or another page already lives at one of their paths, the server won't start.
+pub fn Table.showing(t: Table, pages: Vec<Page>) -> Table {
+    let all = t.pages.clone()
+    for each in pages { all.push(each.clone()) }
+    Table { contract: t.contract.clone(), bindings: t.bindings.clone(), sites: t.sites.clone(), pages: all }
+}
 pub fn Table.pages(t: Table) -> [Page] from { t } { t.pages }
 pub fn Table.sites(t: Table) -> view Sites from { t } { t.sites }
 pub fn Table.contract(t: Table) -> view Contract from { t } { t.contract }

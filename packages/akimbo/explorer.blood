@@ -68,7 +68,7 @@ priv fn Described.section(op: Described, t: Table, address: Option<Binding>) -> 
     let (method, path, also) = match address { .Some(b) => (b.method.name(), b.path.text(), t.other_addresses(b)), .None => ("", "", "") }
     let shown = if path == "" { "Only agents can ask this. It has no address." } else { "<b>${method}</b> ${in_html(path)}" }
     let fails = ""
-    for each in told_by(op) { fails.push("<tr data-problem=\"${in_html(each.name)}\"><td>${each.status}</td><td><code>${in_html(each.name)}</code></td><td>${in_html(each.title)}</td></tr>\n") }
+    for each in told_by(op) { fails.push("<tr data-problem=\"${in_html(each.name)}\" data-type=\"${in_html(each.type_)}\"><td>${each.status}</td><td><code>${in_html(each.name)}</code></td><td>${in_html(each.title)}</td></tr>\n") }
     "<section id=\"${name}\" data-method=\"${method}\" data-path=\"${in_html(path)}\" data-locked=\"${op.access is .Only { .. }}\" data-scopes=\"${in_html(scopes)}\" data-tool=\"${tool}\" data-command=\"${op.purpose is .Command}\">\n<h2>${in_html(first_line(op.about))}</h2>\n${the_rest(op.about)}<p class=\"address\">${shown}</p>\n${also}<p class=\"who\">${who}</p>\n<form>\n${if fields == "" { "<p>Nothing to fill in.</p>\n" } else { fields }}</form>\n<h3>What it answers</h3>\n<pre class=\"type\" tabindex=\"0\">${in_html(pretty(op.answer, ""))}</pre>\n<h3>How it can fail</h3>\n<table><thead><tr><th>Status</th><th>Name</th><th>What it says</th></tr></thead><tbody>\n${fails}</tbody></table>\n</section>\n"
 }
 priv fn Table.other_addresses(t: Table, first: Binding) -> str {
@@ -92,7 +92,7 @@ priv fn field_input(op: str, f: ShapeField, place: str) -> str {
     let given = f.shape.present()
     let brand = brand_of(given)
     let id = "${op}-${f.name}"
-    let about = "${in_html(f.name)} <small>${one_line(given)}, in the ${place}${if f.required { "" } else { ", may be left out" }}</small>"
+    let about = "${in_html(f.name)} <small>${in_html(one_line(given))}, in the ${place}${if f.required { "" } else { ", may be left out" }}</small>"
     let common = "id=\"${in_html(id)}\" name=\"${in_html(f.name)}\" data-in=\"${place}\"${brand}${if f.required { " required" } else { "" }}"
     let blank = if f.required { "" } else { "<option value=\"\">Leave out</option>" }
     let input = match given.plainly() {

@@ -194,7 +194,8 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
-- **Nobody waits for the sign-in service.** `akimbo.serve` fetches its keys in the background, starting from only its name, and `akimbo.SignedBy` checks tokens with whatever is there. When to ask is a pure function, `Ring.is_due`: every hour, or 30 seconds after the last time if a token names a key we lack. Made-up keys can't make us ask more often than that.
+- **Nobody waits for the sign-in service.** `akimbo.serve` fetches its keys in the background, starting from only its name, and `akimbo.SignedBy` checks tokens with whatever is there. When to ask is a pure function, `Ring.is_due`: every hour, or 30 seconds after the last time if a token names a key we lack. Made-up keys can't make us ask more often than that. Several servers share one set of keys inside `akimbo.with_fresh_keys`, so the service is still asked once.
+- **A `SignIn` can be shared by threads.** Decided on 29 December 2026, so several servers can use one. Blood refuses an app's own `SignIn` if it holds something threads can't share. Signatures are checked outside the lock on the keys: under it, four servers were slower than one. See `performance.md`.
 - **When the service is down, we go on for a day.** After that its old keys count for nothing, because a key it withdrew could still open our doors. With no keys at all, open operations work and closed ones answer 500. We try again every 10 seconds.
 - **Its settings must name the same service.** Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
@@ -241,7 +242,6 @@ Known limits:
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
 - Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
 - **A save holds up everyone else on the same server,** because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores.
-- `akimbo.serve`, which keeps the keys of `SignedBy` fresh, still runs one server.
 - **On a Mac, one of several servers probably gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. Not tried, see `handoff.md`.
 - **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
@@ -290,7 +290,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
 11. A page in a real browser can use the API from a site it knows, and from no other. Our own `/docs` asks with either hand and with both, keeps a token to itself and contacts nobody else. So does Scalar's
-12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, and the new key works without a restart
+12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
 

@@ -78,6 +78,16 @@ This spreads the work on Linux. A Mac will probably send every caller to one of 
 
 The servers share the capabilities you provide around them, here the storage, and nothing else. Declare those as `pub shareable service`, and Blood refuses any that threads can't safely share. If one server stops, they all do. See `examples/accounts`.
 
+With `akimbo.SignedBy`, share its keys too, and wrap the servers in something that keeps them fresh:
+
+```rust
+provide { http.Client.Host, ..., akimbo.SignedBy(home) } {
+    akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door)))?
+}
+```
+
+However many servers there are, the sign-in service is asked once.
+
 ## Describe it
 
 ```rust

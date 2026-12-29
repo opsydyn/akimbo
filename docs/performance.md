@@ -160,6 +160,18 @@ Measured on 29 December 2026, on a disk slowed down to 5 ms a save, while four p
 - **The shared lock is cheap.** Reading an account takes 54 ns alone, and 357 ns when two threads do nothing else.
 - **We can't show the gain from more cores.** This machine has two, and the load generator needs one. Do it on a bigger one.
 
+## Several servers, one set of keys
+
+Measured on 29 December 2026. Each request carried a signed token, over 32 connections. Two rounds, on two cores, one of them shared with the load generator.
+
+| | ES256, requests/s | RS256, requests/s |
+|---|---|---|
+| One server | 9,600 to 10,000 | 21,500 to 21,900 |
+| Four servers, signature checked while holding the lock | 8,000 to 8,400 | 15,400 to 16,300 |
+| Four servers, signature checked after letting go | 17,600 to 18,600 | 33,600 to 37,300 |
+
+Checking a signature is by far the slowest part of such a request. Done under the shared lock, four servers were slower than one. So each request now copies the keys, lets go, and then checks.
+
 The other numbers on this page are for one server.
 
 ## Next, by what it buys

@@ -19,8 +19,11 @@ pub fn signed_in(subject: str, scopes: Vec<str> = []) -> Asker { .Known(Claims {
 /// Goes the way every call goes, through `Api`, so the rules about who may ask are the real ones.
 /// Only the network, the token and the address are left out.
 pub fn probe<Q: Answers<Out, Bad> + Named + std.Json, Out: std.Json, Bad: std.Json>(q: Q, asker: Asker) -> Probed<Out, Bad> needs { Api } {
-    let name = Named.operation_name<Q>()
-    let reply = Api.call(Call { name: name.lent(), arguments: std.json.encode<Q>(q), asker: asker.clone() }) catch {
+    x_try<Out, Bad>(Named.operation_name<Q>(), std.json.encode<Q>(q), asker)
+}
+/// Shared with `replay`, which has the arguments as JSON already.
+pub fn x_try<Out: std.Json, Bad: std.Json>(name: OperationName, arguments: str, asker: Asker) -> Probed<Out, Bad> needs { Api } {
+    let reply = Api.call(Call { name: name.lent(), arguments, asker: asker.clone() }) catch {
         Invalid { errors } => return .Refused(.Unreadable(Invalid { errors }))
         why => return .Refused(why)
     }

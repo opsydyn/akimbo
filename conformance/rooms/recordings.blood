@@ -1,0 +1,156 @@
+/// Recordings of the awkward kinds: capabilities that fail, answer nothing, or change their mind.
+namespace rooms.recordings
+
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct Owner { id: u64 }
+@derive(akimbo.Value, Eq, Show)
+struct Note { by: Owner, text: str, likes: u32 }
+@derive(akimbo.Value, Eq, Show)
+enum CantSave { DiskFull, Locked { by: str } }
+
+@derive(akimbo.Recordable)
+service Notes {
+    fn latest(by: Owner, tag: str) -> Option<Note>
+    fn save(note: Note) fails { CantSave }
+    fn count() -> u64 fails { CantSave }
+    fn ring()
+}
+
+/// Add a like to somebody's latest note.
+@derive(akimbo.Command)
+struct Like { by: Owner, tag: str }
+@derive(akimbo.Problems, Eq, Show)
+enum LikeFailed { NoNote, Busy { by: str } }
+impl akimbo.Failure for LikeFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .NoNote => .NotFound("No note"), .Busy => .Conflict("Busy") } } }
+impl akimbo.Answers<Note, LikeFailed> for Like {}
+struct Reader { name: str }
+impl akimbo.Caller for Reader {
+    fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("notes")] }
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Reader { name: claims.subject.clone() }) }
+}
+@derive(akimbo.Routes)
+enum Route { Like(akimbo.By<Reader, Like>) }
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "notes", version: "1" }, [Like.operation().post("/like")], [])
+
+/// Asks twice, so a recording has to know which answer came first.
+fn like(l: Like) -> Note needs { Notes } fails { LikeFailed } {
+    let .Some(note) = Notes.latest(l.by, l.tag) else { fail LikeFailed.NoNote }
+    let more = Note { likes: note.likes + 1, ..note.clone() }
+    Notes.save(more) catch { CantSave.DiskFull => return note, CantSave.Locked { by } => fail LikeFailed.Busy { by } }
+    Notes.ring()
+    let all = Notes.count() catch { _ => 0 }
+    if all > 1000 { return note }
+    Notes.latest(l.by, l.tag) ?? note
+}
+fn run(call: akimbo.Call) -> akimbo.Reply needs { Notes } fails { akimbo.Refused } {
+    let .Like(c) = Route.parse(call)?
+    akimbo.answer(c, try like(c.asks))
+}
+layer Plain: akimbo.Api needs { Notes } { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } { run(call)? } }
+layer Recorded: akimbo.Api needs { Notes, akimbo.Shelf } {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } {
+        provide { akimbo.Taping, Notes.Recorded } { akimbo.recorded(API.contract(), call, run(call)?) }
+    }
+}
+
+/// Remembers one note. A tag says how it behaves.
+layer OneNote: Notes {
+    let likes: std.sync.Shared<std.sync.Mutex<u32>> = none_yet()
+    fn latest(by: Owner, tag: str) -> Option<Note> { if tag == "none" { .None } else { .Some(Note { by, text: "Ada's diary, page 12", likes: likes.with_mutex { mut n => n } }) } }
+    fn save(note: Note) fails { CantSave } {
+        if note.text == "" || note.by.id == 1815 { fail CantSave.Locked { by: "Mr Babbage" } }
+        if note.by.id == 1843 { fail CantSave.DiskFull }
+        likes.with_mutex { mut n => n = note.likes }
+    }
+    fn count() -> u64 fails { CantSave } { if (likes.with_mutex { mut n => n }) > 5 { fail CantSave.DiskFull }; 12 }
+    fn ring() {}
+}
+priv fn none_yet() -> std.sync.Shared<std.sync.Mutex<u32>> { std.sync.Shared.new_mutex(3) }
+
+/// Holds the last recording, to look at.
+shareable service Hand { fn text() -> str }
+layer InHand: akimbo.Shelf, Hand {
+    let last: std.sync.Shared<std.sync.Mutex<str>> = nothing_yet()
+    fn put(recording: akimbo.Recording) { last.with_mutex { mut t => t = recording.text() } }
+    fn lost(operation: str) { last.with_mutex { mut t => t = "lost ${operation}" } }
+    fn text() -> str { last.with_mutex { mut t => t.clone() } }
+}
+priv fn nothing_yet() -> std.sync.Shared<std.sync.Mutex<str>> { std.sync.Shared.new_mutex("") }
+
+/// What the caller got, and the recording it left.
+priv fn record(ask: Like) -> (str, str) {
+    provide { OneNote, InHand } { provide { Recorded } {
+        let got = akimbo.probe(ask, akimbo.signed_in("Charles Babbage", ["notes", "tenant:babbage"]))
+        (Hand.text(), "$got")
+    } }
+}
+priv fn play(text: str) -> (str, bool) fails { akimbo.NotARecording } {
+    provide { akimbo.Player(text) } { provide { Notes.Replayed } { provide { Plain } { ("${akimbo.replay(Like.operation())}", akimbo.ends_as_recorded()) } } }
+}
+
+test "a recording holds nobody, and still ends the same way" {
+    let cases: Vec<(u64, str, str)> = [(48213, "diary", "Answered"), (48213, "none", "NoNote"), (1815, "diary", "Busy"), (1843, "diary", "Answered")]
+    for (id, tag, ending) in cases {
+        let (text, got) = record(Like { by: Owner { id }, tag: tag.clone() })
+        for real in ["Ada", "diary", "Babbage", "babbage", "Charles", "48213", "1815", "1843", "page"] { assert !text.contains(real) }
+        assert akimbo.Recording.read(text)?.ended == ending
+        let (again, alike) = play(text)?
+        assert alike && got.contains(ending) && again.contains(if ending == "Answered" { "Answered" } else { ending })
+        // The likes are a plain number, so they're the real ones. The file says so.
+        if ending == "Answered" { assert again.contains("likes: ${if id == 1843 { 3u32 } else { 4u32 }}") && text.contains("Notes.latest's answer #/likes") }
+    }
+}
+
+test "asking twice gives each answer in its turn" {
+    let (text, _) = record(Like { by: Owner { id: 48213 }, tag: "diary" })
+    assert text.contains("\"likes\":3") && text.contains("\"likes\":4")
+    // The same story again, from the start.
+    let first = play(text)?
+    assert first == play(text)?
+}
+
+test "the app's own scopes stay, and a scope that could name somebody goes" {
+    let (text, _) = record(Like { by: Owner { id: 7 }, tag: "none" })
+    assert text.contains("\"notes\"") && !text.contains("tenant")
+}
+
+test "a recording can't be replayed as another operation, or read from something else" {
+    let (text, _) = record(Like { by: Owner { id: 7 }, tag: "none" })
+    assert play(text.replace("\"operation\": \"like\"", "\"operation\": \"hug\""))?.0.contains("this is a recording of hug, not of like")
+    for bad in ["", "{}", "[1]"] { assert (try akimbo.Recording.read(bad)) is .Err(_) }
+}
+
+test "a call nobody could read isn't recorded" {
+    provide { OneNote, InHand } { provide { Recorded } {
+        let call = akimbo.Call { name: "like", arguments: "{\"by\":\"Ada\"}", asker: akimbo.signed_in("Ada", ["notes"]) }
+        let got: Option<akimbo.Reply> = try akimbo.Api.call(call)
+        assert got is .None
+        assert akimbo.probe(Like { by: Owner { id: 7 }, tag: "none" }, akimbo.signed_in("Ada")) == .Refused(.NotAllowed)
+        assert Hand.text() == ""
+    } }
+}
+
+test "too many short names to hide, so nothing is kept" {
+    provide { OneNote, InHand } { provide { akimbo.Taping, Notes.Recorded } {
+        // One letter has only 26 others.
+        for i in 0..26 { let _ = Notes.latest(Owner { id: 7 }, std.text.from_utf8_lossy(['a' + i.to_u8()])) }
+        for more in ["é", "ø"] { let _ = Notes.latest(Owner { id: 7 }, more) }
+        let call = akimbo.Call { name: "like", arguments: "{\"by\":7,\"tag\":\"x\"}", asker: .Silent }
+        let _ = akimbo.recorded(API.contract(), call, akimbo.Reply.broken("Ada's disk"))
+        assert Hand.text() == "lost like"
+    } }
+}
+
+test "a folder gets one file for each story" {
+    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+        provide { OneNote, akimbo.Folder("/kept/here") } { provide { Recorded } {
+            for tag in ["none", "none", "nobody"] { let _ = akimbo.probe(Like { by: Owner { id: 1843 }, tag: tag.clone() }, akimbo.signed_in("Ada", ["notes"])) }
+        } }
+        let files = std.sys.Fs.list("/kept/here")?
+        assert files.len() == 2
+        for each in files {
+            assert each.name.starts_with("like-") && each.name.ends_with(".json")
+            assert akimbo.Recording.read(std.sys.Fs.read_text("/kept/here/${each.name}")?)?.operation == "like"
+        }
+    }
+}

@@ -76,6 +76,31 @@ assert akimbo.probe(cancel, .Silent) is .Refused(.NotSignedIn)
 
 No server and no token, but the real rules. The answer comes in the operation's own types, so expecting a failure it can't have won't compile. See `examples/orders/main_tests.blood`.
 
+## Turn a failed request into a test
+
+```rust
+@derive(akimbo.Recordable)
+service LoadOrder { fn by_id(id: OrderId) -> Option<Placed> }
+```
+
+That writes `LoadOrder.Recorded`, which keeps every answer, and `LoadOrder.Replayed`, which gives them again without a database. A recording holds no names, texts or ids, only made-up ones that match where the real ones did. It lists every plain number and word it left as it was, so read that before you share it.
+
+```sh
+RECORD_TO=recordings build/orders
+```
+
+Then paste the file into a test:
+
+```rust
+provide { akimbo.Player(NOT_HIS) } {
+    provide { LoadOrder.Replayed } {
+        provide { Orders } { assert akimbo.replay(CancelOrder.operation()) is .Failed(.NotYours { .. }) }
+    }
+}
+```
+
+See `RecordedOrders` in `examples/orders/main.blood`, and `recordings_tests.blood` beside it.
+
 ## Change it safely
 
 ```rust

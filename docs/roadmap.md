@@ -65,7 +65,7 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 
 ### 4. Easy to trust
 
-- [ ] Record and replay: turn a request into a test that needs no database (pattern tested in v0.0.23)
+- [x] Record and replay: turn a request into a test that needs no database (prototype: `akimbo.Recordable`)
 - [x] Probe: try an operation as different callers without starting a server (prototype: `akimbo.probe`)
 - [x] Contract comparison: show which changes would break existing clients, and run it in CI (prototype: `akimbo.changes`)
 
@@ -195,11 +195,30 @@ To check: whether Azure Functions and common proxies pass QUERY through. If not,
 
 ## Design: record and replay
 
-A recording layer wraps each capability and keeps its answers. Replaying uses those answers alone, so a failed request can become a test.
+`@derive(akimbo.Recordable)` on a capability `X` writes two layers. `X.Recorded` asks the real one and keeps what it said. `X.Replayed` says it again, with nothing behind it. A recording is pasted into a test, and `akimbo.replay` runs the workflow on it.
 
-- **Privacy first.** Recordings can hold personal data. Recording is off by default, and values must be scrubbed before anything is saved.
-- **Less boilerplate.** Today the two layers are written by hand for each capability. Find out whether a Blood derive can generate them.
-- **No silent gaps.** Replaying should fail if the workflow asks something the recording doesn't have. The first test quietly answered `false` instead.
+**Who is in it**
+
+- **Nothing is recorded unless the app provides a recording layer.** Tokens are never in one: they stop at the door.
+- **Every text and every newtype is swapped** for a made-up one with the same length, capitals and punctuation, before it's kept. So are map keys, and anything whose shape we don't know. The same value always gets the same swap, and so do a number and its text, because a token says "7" where the domain says 7.
+- **Plain numbers, words from a list, and true or false stay,** decided on 29 December 2026: without them a rule such as "over 100" would end differently. Every place where one stayed is listed in the file and in the log. To hide a number, make it a newtype.
+- **The API's own scopes stay.** Any other is swapped, because it could name somebody.
+- **If we run out of made-up values, nothing is saved.** One letter has only 26 others.
+- **What can't be read isn't recorded,** because we couldn't tell what in it is private.
+
+**Does it still tell the same story?**
+
+- **`akimbo.ends_as_recorded()` says so, in the test.** Not while recording: a workflow that asks something the recording doesn't have must be stopped, and a stop would take the whole server with it.
+- **Each answer is used once, in its turn,** so asking twice can give two answers.
+- **A gap stops the test and names the question.** It never makes up an answer.
+
+**Limits**
+
+- What a capability takes and gives needs JSON. The `accounts` domain has none on purpose, so it isn't recorded.
+- A made-up value keeps the length and the punctuation of the real one.
+- A rule about a value itself, such as a check digit, a date in a text or a newtype with a narrow range, can end differently afterwards.
+- A capability may fail with one type, and may not take `mut` or `move`.
+- Blood can't read a file into a test without a grant, so recordings are pasted. They hold nothing that needs escaping.
 
 ## Design: what breaks callers
 

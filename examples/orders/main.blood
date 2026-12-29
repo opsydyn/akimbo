@@ -12,9 +12,10 @@ enum Status { Packing, Shipped, Cancelled }
 struct Order { id: OrderId, status: Status }
 
 /// Whoever placed an order.
-@derive(Copy, Eq, Show)
+@derive(Copy, akimbo.Newtype, Eq, Show)
 struct Customer { id: u64 }
 
+@derive(akimbo.Value)
 struct Placed { order: Order, by: Customer }
 
 // What people and agents can ask for
@@ -38,6 +39,7 @@ impl akimbo.Answers<Order, CancelOrderFailed> for CancelOrder {}
 
 // The workflows
 
+@derive(akimbo.Recordable)
 service LoadOrder { fn by_id(id: OrderId) -> Option<Placed> }
 
 fn find(q: FindOrder) -> Order needs { LoadOrder } fails { FindOrderFailed } {
@@ -103,6 +105,13 @@ layer Orders: akimbo.Api needs { LoadOrder } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } { run(Route.parse(call)?) }
 }
 
+/// The same, but each call leaves a recording with the people taken out. For finding out what went wrong, not for every day.
+layer RecordedOrders: akimbo.Api needs { LoadOrder, akimbo.Shelf } {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } {
+        provide { akimbo.Taping, LoadOrder.Recorded } { akimbo.recorded(API.contract(), call, run(Route.parse(call)?)) }
+    }
+}
+
 // Stand-ins for a real database, and for real sessions
 
 layer TwoOrders: LoadOrder {
@@ -127,7 +136,13 @@ layer TwoSessions: akimbo.SignIn {
     fn home() -> Option<akimbo.Home> { .None }
 }
 
+/// Set `RECORD_TO` to a folder, and every answered call is recorded there.
 pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict } {
+    provide { std.sys.Host, TwoOrders, TwoSessions } {
+        if std.sys.Env.var("RECORD_TO") is .Some(folder) {
+            provide { akimbo.Folder(folder), RecordedOrders, akimbo.Guarded(API.documented()) } { return http.serve(8096)? }
+        }
+    }
     provide { std.sys.Host, TwoOrders, TwoSessions, Orders, akimbo.Guarded(API.documented()) } {
         if std.sys.Env.var("PRINT_OPENAPI") is .Some(_) { return std.sys.Stdio.write_out(akimbo.openapi(API))? }
         if std.sys.Env.var("PRINT_PROMISES") is .Some(_) { return std.sys.Stdio.write_out(akimbo.promises(API))? }

@@ -1,0 +1,272 @@
+/// Keeps what a workflow heard from its capabilities, so it can run again without them.
+namespace akimbo
+
+/// Writes two layers for a capability `X`. `X.Recorded` asks the real one and keeps what it said. `X.Replayed` says it again, with nothing behind it.
+@deriver(akimbo.derive_recordable, outputs: ["layer {T}.Recorded", "layer {T}.Replayed"], uses: [akimbo.Tape, akimbo.Playback, akimbo.x_seen, akimbo.x_kept, akimbo.x_kept_nothing, akimbo.x_kept_failure, akimbo.x_replayed, akimbo.x_replayed_nothing, akimbo.x_replayed_or_failed, akimbo.x_replayed_nothing_or_failed])
+pub trait Recordable {}
+
+/// One call and all it took to answer it, with the people taken out. It's safe to keep only as far as `kept` is: read that first.
+@derive(std.Json)
+pub struct Recording {
+    pub operation: str
+    /// "Answered", "Broken", or the name of the failure.
+    pub ended: str
+    /// Every place where a real value was left in: numbers, words from a list, and true or false.
+    pub kept: Vec<str>
+    priv arguments: std.json.Value
+    priv asker: RecordedAsker
+    priv heard: Vec<Heard>
+}
+@derive(std.Json)
+priv enum RecordedAsker { Silent, BadToken, Known { subject: str, scopes: Vec<str> } }
+/// One answer from a capability.
+@derive(std.Json)
+priv struct Heard { from: str, asked: Vec<std.json.Value>, failed: bool, said: std.json.Value }
+
+/// The text isn't a recording.
+@derive(Eq, Show)
+pub struct NotARecording { pub why: str }
+pub fn Recording.read(text: str) -> Recording fails { NotARecording } { std.json.decode<Recording>(text) catch { bad => fail NotARecording { why: bad.format() } } }
+
+/// One line for each answer, to be read by a person and pasted into a test.
+pub fn Recording.text(r: Recording) -> str {
+    let heard = std.text.join(r.heard.map({ each => "\n    ${std.json.encode(each)}" }), ",")
+    let end = if r.heard.is_empty() { "" } else { "\n  " }
+    "{\n  \"operation\": ${std.json.encode(r.operation)},\n  \"ended\": ${std.json.encode(r.ended)},\n  \"kept\": ${std.json.encode(r.kept)},\n  \"arguments\": ${r.arguments.encode()},\n  \"asker\": ${std.json.encode(r.asker)},\n  \"heard\": [${heard}${end}]\n}\n"
+}
+
+// Recording
+
+/// Where one call's answers gather. Values are masked as they arrive, so the real ones are never kept with them.
+pub shareable service Tape {
+    fn hear(from: str, asked: Vec<(std.json.Value, Shape)>, failed: bool, said: std.json.Value, shape: Shape)
+    fn finish(op: Described, scopes: Vec<str>, arguments: str, asker: Asker, ended: str) -> Option<Recording>
+}
+priv struct Reel { mask: Mask, heard: Vec<Heard> }
+priv fn new_reel() -> std.sync.Shared<std.sync.Mutex<Reel>> { std.sync.Shared.new_mutex(Reel { mask: Mask.new(), heard: [] }) }
+
+/// A tape for one call. Provide it inside `Api.call`, or the answers of different callers get mixed up.
+pub layer Taping: Tape {
+    let reel: std.sync.Shared<std.sync.Mutex<Reel>> = new_reel()
+    fn hear(from: str, asked: Vec<(std.json.Value, Shape)>, failed: bool, said: std.json.Value, shape: Shape) { reel.with_mutex { mut r => r.hear(from, asked, failed, said, shape) } }
+    fn finish(op: Described, scopes: Vec<str>, arguments: str, asker: Asker, ended: str) -> Option<Recording> { reel.with_mutex { mut r => r.finish(op, scopes, arguments, asker, ended) } }
+}
+priv fn Reel.hear(mut r: Reel, from: str, asked: Vec<(std.json.Value, Shape)>, failed: bool, said: std.json.Value, shape: Shape) {
+    let safe: Vec<std.json.Value> = Vec.new()
+    for i in 0..asked.len() { safe.push(r.mask.value(asked[i].0, asked[i].1, "${from}'s input #/${i}")) }
+    let said = r.mask.value(said, shape, "${from}'s ${if failed { "failure" } else { "answer" }} #")
+    r.heard.push(Heard { from: from.clone(), asked: safe, failed, said })
+}
+priv fn Reel.finish(mut r: Reel, op: Described, scopes: Vec<str>, arguments: str, asker: Asker, ended: str) -> Option<Recording> {
+    let sent: Option<std.json.Value> = try std.json.Value.parse(arguments)
+    let arguments = r.mask.value(sent?, Shape.of(op.input), "${op.name.text()}'s input #")
+    let asker: RecordedAsker = match asker {
+        .Silent => .Silent
+        .BadToken => .BadToken
+        .Known(claims) => {
+            // The API's own scopes are no secret. Any other might name somebody.
+            let known: Vec<str> = Vec.new()
+            for each in claims.scopes { known.push(if scopes.contains(each) { each.clone() } else { r.mask.text(each) }) }
+            .Known { subject: r.mask.text(claims.subject), scopes: known }
+        }
+    }
+    if r.mask.lost { return .None }
+    .Some(Recording { operation: op.name.text(), ended: ended.clone(), kept: r.mask.kept.clone(), arguments, asker, heard: r.heard.clone() })
+}
+
+/// Where finished recordings go.
+pub service Shelf {
+    fn put(recording: Recording)
+    /// We couldn't make up enough values, so nothing was kept.
+    fn lost(operation: str)
+}
+
+/// Records one call. Give it the reply, and it gives the same one back.
+/// A call that can't be read is never recorded, because we couldn't tell what in it is private.
+pub fn recorded(c: Contract, call: Call, move reply: Reply) -> Reply needs { Tape, Shelf } {
+    for op in c.operations() {
+        if op.name.lent() != call.name { continue }
+        match Tape.finish(op, c.scopes(), std.text.from_utf8_lossy(call.arguments), call.asker, reply.ending()) {
+            .Some(recording) => Shelf.put(recording)
+            .None => Shelf.lost(op.name.text())
+        }
+    }
+    reply
+}
+
+/// Saves each recording as a file, named after the operation, how it ended and what's in it. So the same story is saved once.
+/// It stops after a hundred files, because a busy server could fill a disk.
+pub layer Folder(path: str): Shelf needs { std.sys.Fs, std.sys.Stdio } {
+    let names: std.sync.Shared<std.sync.Mutex<Vec<str>>> = no_names()
+    fn put(recording: Recording) {
+        let text = recording.text()
+        let name = "${recording.operation}-${recording.ended}-${fingerprint(text)}.json"
+        let is_new = names.with_mutex { mut n => if n.contains(name) || n.len() >= MOST { false } else { n.push(name.clone()); true } }
+        if !is_new { return }
+        let at = "${path}/${name}"
+        match try save(path, at, text) {
+            .Ok(_) => std.sys.Stdio.eprintln("akimbo: recorded ${at}. Left as they were: ${if recording.kept.is_empty() { "nothing" } else { std.text.join(recording.kept, ", ") }}")
+            .Err(_) => std.sys.Stdio.eprintln("akimbo: couldn't write ${at}")
+        }
+    }
+    fn lost(operation: str) { std.sys.Stdio.eprintln("akimbo: didn't record ${operation}, because it holds too many short values to hide them all") }
+}
+priv const MOST: u64 = 100
+priv fn no_names() -> std.sync.Shared<std.sync.Mutex<Vec<str>>> { std.sync.Shared.new_mutex([]) }
+priv fn save(folder: str, at: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder)?
+    std.sys.Fs.write(at, text.clone().into_bytes().into_vec())?
+}
+/// Not a secret, only a short name. FNV-1a, 32 bits.
+priv fn fingerprint(text: str) -> str {
+    let bytes: [u8] = text
+    let sum = 2166136261u64
+    for b in bytes { sum = ((sum ^ b.to_u64()) * 16777619u64) & 4294967295u64 }
+    "${sum}"
+}
+
+// Replaying
+
+/// A recording that is being played back.
+pub shareable service Playback {
+    fn start() -> Recording
+    /// What this capability said, the next time it was asked this.
+    fn next(from: str, asked: Vec<std.json.Value>) -> Option<(bool, std.json.Value)>
+}
+priv struct Playing { recording: Recording, used: Vec<bool> }
+priv fn player_of(text: str) -> std.sync.Shared<std.sync.Mutex<Playing>> fails { NotARecording } { std.sync.Shared.new_mutex(Playing { recording: Recording.read(text)?, used: [] }) }
+
+/// Plays a recording back, from its text.
+pub layer Player(text: str): Playback fails { NotARecording } {
+    let player: std.sync.Shared<std.sync.Mutex<Playing>> = player_of(text)?
+    fn start() -> Recording { player.with_mutex { mut p => p.used = p.recording.heard.map({ _ => false }); p.recording.clone() } }
+    fn next(from: str, asked: Vec<std.json.Value>) -> Option<(bool, std.json.Value)> { player.with_mutex { mut p => p.next(from, asked) } }
+}
+priv fn Playing.next(mut p: Playing, from: str, asked: Vec<std.json.Value>) -> Option<(bool, std.json.Value)> {
+    let question = std.json.encode(asked)
+    for i in 0..p.used.len() {
+        let each = p.recording.heard[i]
+        if p.used[i] || each.from != from || std.json.encode(each.asked) != question { continue }
+        // Once each, so asking twice can give two answers, as it did then.
+        p.used[i] = true
+        return .Some((each.failed, each.said.clone()))
+    }
+    .None
+}
+
+/// Runs the recorded call again. It gives what the workflow makes of it now, in the operation's own types.
+pub fn replay<Q: Answers<Out, Bad> + Named, Out: std.Json, Bad: std.Json>(op: Operation<Q, Out, Bad>) -> Probed<Out, Bad> needs { Api, Playback } {
+    let recording = Playback.start()
+    let name = Named.operation_name<Q>()
+    if recording.operation != name.text() { return .Broken { why: "this is a recording of ${recording.operation}, not of ${name.text()}" } }
+    x_try<Out, Bad>(name, recording.arguments.encode(), recording.asker.back())
+}
+priv fn RecordedAsker.back(a: RecordedAsker) -> Asker {
+    match a { .Silent => .Silent, .BadToken => .BadToken, .Known { subject, scopes } => .Known(Claims { subject: subject.clone(), scopes: scopes.clone() }) }
+}
+
+/// Whether it still ends the way it did. If not, either the workflow has changed since, or it depended on a value that was made up.
+pub fn ends_as_recorded() -> bool needs { Api, Playback } {
+    let recording = Playback.start()
+    let sent = recording.arguments.encode()
+    let reply = Api.call(Call { name: recording.operation, arguments: sent, asker: recording.asker.back() }) catch { _ => return false }
+    reply.ending() == recording.ended
+}
+
+// What the derive writes
+
+@budget(max_steps: 4000000)
+pub fn derive_recordable(s: std.meta.Schema) -> std.meta.DerivePlan {
+    try {
+        let info = std.meta.def_info(s, s.target)
+        let .Service { ops, .. } = info.shape else { fail std.meta.Refused { field: "", reason: "only a service can be recorded" } }
+        let (seen, kept, kept_nothing) = (std.meta.declared_use(s, "akimbo.x_seen")?, std.meta.declared_use(s, "akimbo.x_kept")?, std.meta.declared_use(s, "akimbo.x_kept_nothing")?)
+        let kept_failure = std.meta.declared_use(s, "akimbo.x_kept_failure")?
+        let (plain, nothing) = (std.meta.declared_use(s, "akimbo.x_replayed")?, std.meta.declared_use(s, "akimbo.x_replayed_nothing")?)
+        let (or_failed, nothing_or_failed) = (std.meta.declared_use(s, "akimbo.x_replayed_or_failed")?, std.meta.declared_use(s, "akimbo.x_replayed_nothing_or_failed")?)
+        let b = std.meta.builder(s)
+        let itself = std.meta.named_ty(mut b, s.target)
+        let tape = std.meta.named_ty(mut b, std.meta.declared_use(s, "akimbo.Tape")?)
+        let playback = std.meta.named_ty(mut b, std.meta.declared_use(s, "akimbo.Playback")?)
+        let recorded: Vec<std.meta.ImplFn> = Vec.new()
+        let replayed: Vec<std.meta.ImplFn> = Vec.new()
+        for op in ops {
+            let from = "${info.name}.${op.sig.name}"
+            let asked: Vec<std.meta.Expr> = Vec.new()
+            let args: Vec<std.meta.CallArg> = Vec.new()
+            for p in op.sig.params {
+                if !(p.convention is .Read) { fail std.meta.Refused { field: op.sig.name.clone(), reason: "`${p.name}` is `mut` or `move`, and a recording can only repeat what a capability answers" } }
+                let (ty, x) = (p.ty, std.meta.local(mut b, p.name))
+                asked.push(quote { $seen::<$ty>($x) })
+                args.push(std.meta.CallArg { convention: std.meta.Convention.Read, value: std.meta.local(mut b, p.name) })
+            }
+            let ask = std.meta.push_expr(mut b, std.meta.ExprNode.Call { callee: s.target, has_member: true, member: op.sig.name.clone(), type_args: [], args })
+            let out = op.sig.return_type
+            let is_nothing = std.meta.ty_node(s, out) is .Unit
+            if op.sig.fails.len() > 1 { fail std.meta.Refused { field: op.sig.name.clone(), reason: "it can fail with several types: give the capability one of its own" } }
+            if op.sig.fails.is_empty() {
+                recorded.push(layer_fn(op.sig.name, if is_nothing { quote { { $ask; $kept_nothing($from, [..$asked]) } } } else { quote { $kept::<$out>($from, [..$asked], $ask) } }))
+                replayed.push(layer_fn(op.sig.name, if is_nothing { quote { $nothing($from, [..$asked]) } } else { quote { $plain::<$out>($from, [..$asked]) } }))
+                continue
+            }
+            let bad = std.meta.named_ty(mut b, op.sig.fails[0])
+            // `try { keep(ask?) } catch { why => fail keep_failure(why) }`, which `quote` can't write yet.
+            let asks = std.meta.push_expr(mut b, std.meta.ExprNode.Propagate { value: ask })
+            let why = std.meta.local(mut b, "why")
+            let refused = std.meta.MatchArm {
+                pat: std.meta.push_pat(mut b, .Bind { name: "why" }), has_guard: false, guard: std.meta.push_expr(mut b, .Bool { value: true })
+                body: quote { fail $kept_failure::<$bad>($from, [..$asked], $why) }
+            }
+            let body = if is_nothing { quote { { $asks; $kept_nothing($from, [..$asked]) } } } else { quote { $kept::<$out>($from, [..$asked], $asks) } }
+            recorded.push(layer_fn(op.sig.name, std.meta.push_expr(mut b, std.meta.ExprNode.Try { body, arms: [refused], pass_on: false })))
+            replayed.push(layer_fn(op.sig.name, if is_nothing { quote { $nothing_or_failed::<$bad>($from, [..$asked])? } } else { quote { $or_failed::<$out, $bad>($from, [..$asked])? } }))
+        }
+        std.meta.items(b, [
+            std.meta.Item.Layer { name: "${info.name}.Recorded", params: [], needs: [itself, tape], ops: recorded },
+            std.meta.Item.Layer { name: "${info.name}.Replayed", params: [], needs: [playback], ops: replayed },
+        ])
+    } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
+}
+
+priv fn layer_fn(name: str, body: std.meta.Expr) -> std.meta.ImplFn { std.meta.ImplFn { name: name.clone(), overflow: std.meta.OverflowMode.Default, body } }
+
+pub fn x_seen<T: std.Json + std.JsonSchema>(t: T) -> (std.json.Value, Shape) { (json_of(t), Shape.of(std.JsonSchema.json_schema<T>())) }
+priv fn json_of<T: std.Json>(t: T) -> std.json.Value { std.json.Value.parse(std.json.encode<T>(t)) ?? .Null }
+
+pub fn x_kept<Out: std.Json + std.JsonSchema>(from: str, asked: Vec<(std.json.Value, Shape)>, move said: Out) -> Out needs { Tape } {
+    Tape.hear(from, asked, false, json_of<Out>(said), Shape.of(std.JsonSchema.json_schema<Out>()))
+    said
+}
+pub fn x_kept_nothing(from: str, asked: Vec<(std.json.Value, Shape)>) needs { Tape } { Tape.hear(from, asked, false, .Null, .Anything) }
+pub fn x_kept_failure<Bad: std.Json + std.JsonSchema>(from: str, asked: Vec<(std.json.Value, Shape)>, move why: Bad) -> Bad needs { Tape } {
+    Tape.hear(from, asked, true, json_of<Bad>(why), Shape.of(std.JsonSchema.json_schema<Bad>()))
+    why
+}
+
+pub fn x_replayed<Out: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> Out needs { Playback } {
+    let (failed, said) = said_before(from, asked)
+    if failed { stop<Out>("${from} failed when this was recorded, and it can't fail any more") } else { read_back<Out>(from, said) }
+}
+pub fn x_replayed_nothing(from: str, asked: Vec<(std.json.Value, Shape)>) needs { Playback } { let _ = said_before(from, asked) }
+pub fn x_replayed_or_failed<Out: std.Json, Bad: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> std.Result<Out, Bad> needs { Playback } {
+    let (failed, said) = said_before(from, asked)
+    if failed { .Err(read_back<Bad>(from, said)) } else { .Ok(read_back<Out>(from, said)) }
+}
+pub fn x_replayed_nothing_or_failed<Bad: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> std.Result<(), Bad> needs { Playback } {
+    let (failed, said) = said_before(from, asked)
+    if failed { .Err(read_back<Bad>(from, said)) } else { .Ok(()) }
+}
+priv fn said_before(from: str, asked: Vec<(std.json.Value, Shape)>) -> (bool, std.json.Value) needs { Playback } {
+    let question = asked.map({ each => each.0.clone() })
+    match Playback.next(from, question) {
+        .Some(answer) => answer
+        .None => stop<(bool, std.json.Value)>("${from} was asked ${std.json.encode(question)}, and the recording has no answer to that")
+    }
+}
+priv fn read_back<T: std.Json>(from: str, said: std.json.Value) -> T { std.json.decode<T>(said.encode()) catch { bad => return stop<T>("what ${from} said can't be read any more: ${bad.format()}") } }
+/// A capability has no way to say "I don't know", and making something up would hide the gap. Only a test gets here.
+priv fn stop<T>(why: str) -> T {
+    let _ = dbg(why.clone())
+    assert why == ""
+    stop<T>(why)
+}

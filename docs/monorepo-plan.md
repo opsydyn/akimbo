@@ -119,7 +119,7 @@ enum Route { FindOrder(FindOrder), CancelOrder(akimbo.By<Customer, CancelOrder>)
 ```
 
   Tested in v0.0.25: calling `cancel` without a customer, making a `By` or a `Token` by hand, and naming a type that isn't a `Caller` are all compile errors. An app's own code can still build a `Customer` itself, as storage must. To rule that out elsewhere, seal the type in the domain package.
-- **Workflows can be recorded and replayed.** Tested in v0.0.23: one layer wraps the real capability and writes down each answer, another replays them with no database, and the workflow doesn't change.
+- **Workflows can be recorded and replayed.** `@derive(akimbo.Recordable)` writes both layers: one keeps each answer of the real capability with the people taken out, the other gives them again with no database, and the workflow doesn't change. See `roadmap.md`.
 
 Where Blood differs from F#: `needs` replaces passing dependencies as function parameters, method chaining or `let` steps replace `|>`, and ownership means some explicit `.clone()` calls.
 
@@ -249,6 +249,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 | File in `packages/akimbo` | Goes to |
 |---|---|
 | `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood`, `probe.blood` | `contract` |
+| `mask.blood`, `recording.blood` | `recording`, for apps that want it |
 | `jwt.blood`, `ring.blood`, `keyring.blood` | `jwt`, for apps that want it |
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |
@@ -278,6 +279,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 11. A page in a real browser can use the API from a site it knows, and from no other. `/docs` works and contacts nobody else
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, and the new key works without a restart
 13. Nothing breaks callers of the last release, unless the version says so. A client generated earlier agrees about what would
+14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
 
 Later: a weekly run against the latest Blood, allowed to fail.
 

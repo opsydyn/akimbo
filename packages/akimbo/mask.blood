@@ -1,0 +1,196 @@
+/// Takes the people out of a recording, and leaves it able to end the same way.
+namespace akimbo
+
+/// Swaps every text and every newtype for a made-up one. The same value always gets the same one, so what was equal stays equal.
+/// It lives as long as one recording does, and is thrown away with the real values in it.
+pub struct Mask {
+    priv seen: Vec<Swap>
+    /// Where something was left as it was. The places only, never the values.
+    pub kept: Vec<str> = []
+    /// We ran out of made-up values, so nothing from this recording may be saved.
+    pub lost: bool = false
+}
+priv struct Swap { real: str, made_up: str }
+pub fn Mask.new() -> Mask { Mask { seen: [] } }
+
+/// Keeps the length, the capitals and the punctuation, so an email address or a phone number still looks like one.
+pub fn Mask.text(mut m: Mask, real: str) -> str {
+    for each in m.seen { if each.real == real { return each.made_up.clone() } }
+    if !has_letters(real) { return real.clone() }
+    let from = m.seen.len()
+    for n in from..from + 1000 {
+        let made_up = disguise(real, n)
+        if made_up == real || m.seen.any({ each => each.made_up == made_up }) { continue }
+        m.seen.push(Swap { real: real.clone(), made_up: made_up.clone() })
+        return made_up
+    }
+    m.lost = true
+    ""
+}
+
+/// The value with everything replaced that its shape doesn't show to be harmless. `at` is what we call this place in `kept`.
+pub fn Mask.value(mut m: Mask, v: std.json.Value, shape: Shape, at: str) -> std.json.Value { m.walk(v, shape, at, false) }
+
+/// `own` is set inside a newtype, where numbers go too: they may be somebody's.
+priv fn Mask.walk(mut m: Mask, v: std.json.Value, shape: Shape, at: str, own: bool) -> std.json.Value {
+    match shape {
+        .Whole { .. } | .Fraction => if own { m.number(v) } else { m.keep(v, at) }
+        .Truth => m.keep(v, at)
+        .Choice(words) => if v.as_str() is .Some(word) && words.contains(word) { m.keep(v, at) } else { m.anything(v) }
+        .Newtype { holds, .. } => m.walk(v, holds[0], at, true)
+        .OrNull(inner) => if v is .Null { v.clone() } else { m.walk(v, inner[0], at, own) }
+        .List(each) => {
+            let out = std.buf.new<std.json.Value>()
+            for one in parts_of(v) { out.push(m.walk(one, each[0], "${at}/*", own)) }
+            .List { items: out }
+        }
+        .Named(each) => {
+            let out = std.json.object()
+            for key in keys(v) { out.push(m.text(key), m.walk(get(v, key) ?? .Null, each[0], "${at}/*", own)) }
+            out.finish()
+        }
+        .Fields(all) => {
+            let out = std.json.object()
+            for key in keys(v) {
+                let inner = get(v, key) ?? .Null
+                let safe: Option<std.json.Value> = .None
+                for each in all { if each.name == key { safe = .Some(m.walk(inner, each.shape, "${at}/${key}", own)) } }
+                match move safe { .Some(value) => out.push(key, value), .None => out.push(m.text(key), m.anything(inner)) }
+            }
+            out.finish()
+        }
+        .OneOf(all) => {
+            for each in all { if is_case(v, each) { return m.walk(v, each, at, own) } }
+            m.anything(v)
+        }
+        .Text | .Anything => m.anything(v)
+    }
+}
+priv fn Mask.keep(mut m: Mask, v: std.json.Value, at: str) -> std.json.Value { if !m.kept.contains(at) { m.kept.push(at.clone()) }; v.clone() }
+
+/// For what we know nothing about: all of it goes.
+priv fn Mask.anything(mut m: Mask, v: std.json.Value) -> std.json.Value {
+    match v {
+        .Null | .Bool { .. } => v.clone()
+        .Str { value } => .Str { value: m.text(value) }
+        .Number { .. } => m.number(v)
+        _ => {
+            if keys(v).is_empty() {
+                let out = std.buf.new<std.json.Value>()
+                for one in parts_of(v) { out.push(m.anything(one)) }
+                return .List { items: out }
+            }
+            let out = std.json.object()
+            for key in keys(v) { out.push(m.text(key), m.anything(get(v, key) ?? .Null)) }
+            out.finish()
+        }
+    }
+}
+/// A number and the text of that number get the same swap: a token says "7" where the domain says 7.
+priv fn Mask.number(mut m: Mask, v: std.json.Value) -> std.json.Value {
+    let made_up = m.text(v.encode())
+    std.json.Value.parse(made_up) catch { _ => { m.lost = true; .Null } }
+}
+
+priv fn parts_of(list: std.json.Value) -> Vec<std.json.Value> {
+    let out: Vec<std.json.Value> = Vec.new()
+    for i in 0..list.len() { if (try list.at(i)) is .Ok(each) { out.push(each) } }
+    out
+}
+
+/// Whether a value is this case of a union, as Blood writes them.
+priv fn is_case(v: std.json.Value, case: Shape) -> bool {
+    match case {
+        .Choice(words) => v.as_str() is .Some(word) && words.contains(word)
+        .Fields(all) => {
+            for each in all { if each.shape is .Choice(words) && words.len() == 1 { return get(v, each.name) is .Some(tag) && tag.as_str() is .Some(word) && word == words[0] } }
+            let there = keys(v)
+            all.len() == 1 && there.len() == 1 && there[0] == all[0].name
+        }
+        _ => false
+    }
+}
+
+priv fn has_letters(raw: str) -> bool { let bytes: [u8] = raw; bytes.any({ b => is_digit(b) || is_small(b) || is_big(b) || b >= 128 }) }
+priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
+priv fn is_small(b: u8) -> bool { b >= 'a' && b <= 'z' }
+priv fn is_big(b: u8) -> bool { b >= 'A' && b <= 'Z' }
+/// A number as JSON writes it, without a sign or a fraction.
+priv fn is_number(raw: str) -> bool { let bytes: [u8] = raw; bytes.len() > 0 && bytes.len() < 19 && !bytes.any({ b => !is_digit(b) }) && (bytes[0] != '0' || bytes.len() == 1) }
+
+/// The nth made-up value for this one.
+priv fn disguise(real: str, n: u64) -> str {
+    if real.starts_with("-") && is_number(real[1..real.len()]) { return "-${disguise(real[1..real.len()], n)}" }
+    if is_number(real) {
+        // As long as the real one, and never starting with 0, so it's still a number.
+        let least = 1u64
+        for _ in 1..real.len() { least = least * 10 }
+        return "${least + n}"
+    }
+    // Counts from the right, in letters where there were letters and digits where there were digits.
+    let bytes: [u8] = real
+    let left = n
+    let backwards: Vec<u8> = Vec.new()
+    for i in 0..bytes.len() {
+        let b = bytes[bytes.len() - 1 - i]
+        if is_digit(b) { backwards.push('0' + (left % 10).to_u8()); left = left / 10 }
+        else if is_big(b) { backwards.push('A' + (left % 26).to_u8()); left = left / 26 }
+        // A letter from another alphabet takes several bytes, and only its first one counts.
+        else if is_small(b) || b >= 192 { backwards.push('a' + (left % 26).to_u8()); left = left / 26 }
+        else if b < 128 { backwards.push(plain_mark(b)) }
+    }
+    let out: Vec<u8> = Vec.new()
+    for i in 0..backwards.len() { out.push(backwards[backwards.len() - 1 - i]) }
+    std.text.from_utf8_lossy(out)
+}
+/// What would need escaping in Blood or JSON becomes its nearest neighbour, so a recording can be pasted into a test.
+priv fn plain_mark(b: u8) -> u8 { match b { '"' => '\'', '\\' => '/', '$' => '-', _ => if b < 32 { ' ' } else { b } } }
+
+test "made-up texts look like the real ones, and stay apart" {
+    let m = Mask.new()
+    let ada = m.text("Ada.Lovelace@x.io")
+    assert ada == "Aaa.Aaaaaaaa@a.aa"
+    assert m.text("bob@x.io") == "aaa@a.ab" && m.text("Ada.Lovelace@x.io") == ada
+    assert m.text("0791 123") == "0000 002" && m.text("Zoë") == "Aad"
+    assert m.text("say \"$$5\"\\\n") == "aaa '-4'/ "
+    // Nothing to hide, nothing to swap.
+    assert m.text("") == "" && m.text(" - ") == " - " && !m.lost
+}
+
+test "a number and its text get the same swap" {
+    let m = Mask.new()
+    assert m.text("48213") == "10000"
+    let same = m.value(std.json.Value.parse("48213")?, .Newtype { name: "Id", holds: [.Whole { least: .None, most: .None }] }, "#")
+    assert same.encode() == "10000" && m.text("7") == "2" && m.text("-7") == "-3"
+    assert m.kept == []
+}
+
+test "a value is never its own swap, and two never share one" {
+    let m = Mask.new()
+    let given: Vec<str> = Vec.new()
+    for i in 0..300 { let made_up = m.text("aa${i}"); assert made_up != "aa${i}" && !given.contains(made_up); given.push(made_up) }
+    assert !m.lost
+    // One letter has only so many others. Then we give up, and don't pretend.
+    let small = Mask.new()
+    for each in ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z", "é"] { let _ = small.text(each) }
+    assert small.lost
+}
+
+test "what isn't clearly harmless goes" {
+    let m = Mask.new()
+    let word = Shape.Choice(["Red", "Blue"])
+    let shape = Shape.Fields([
+        ShapeField { name: "total", required: true, shape: .Whole { least: .None, most: .None } }
+        ShapeField { name: "hue", required: true, shape: word.clone() }
+        ShapeField { name: "by", required: true, shape: .Named([.OrNull([.Text])]) }
+        ShapeField { name: "all", required: true, shape: .List([.OneOf([word.clone(), .Fields([ShapeField { name: "Pay", required: true, shape: .Fields([ShapeField { name: "note", required: true, shape: .Text }]) }])])]) }
+        ShapeField { name: "extra", required: true, shape: .Anything }
+    ])
+    let real = "{\"total\":120,\"hue\":\"Red\",\"by\":{\"Ada\":\"Bob\",\"Eve\":null},\"all\":[\"Blue\",{\"Pay\":{\"note\":\"Ada\"}},{\"Odd\":\"Ada\"}],\"extra\":{\"Ada\":[1815,true]},\"stray\":\"Bob\"}"
+    let safe = m.value(std.json.Value.parse(real)?, shape, "it #").encode()
+    for each in ["Ada", "Bob", "Eve", "Odd", "1815", "stray"] { assert !safe.contains(each) }
+    assert safe.contains("\"total\":120,\"hue\":\"Red\"") && safe.contains("\"Blue\",{\"Pay\":{\"note\":")
+    assert m.kept == ["it #/total", "it #/hue", "it #/all/*"]
+    // A word that isn't on the list is a text like any other.
+    assert m.value(.Str { value: "Ada" }, word, "it").encode() != "\"Ada\""
+}

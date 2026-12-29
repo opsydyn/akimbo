@@ -1,0 +1,27 @@
+/// Real calls that went wrong, with the people taken out. Each came from a server with `RECORD_TO` set.
+namespace orders
+
+/// Bob tried to cancel Ada's order.
+const NOT_HIS: str = """
+{
+  "operation": "cancel_order",
+  "ended": "NotYours",
+  "kept": ["LoadOrder.by_id's answer #/order/status"],
+  "arguments": {"id":2},
+  "asker": {"Known":{"subject":"4","scopes":[]}},
+  "heard": [
+    {"from":"LoadOrder.by_id","asked":[2],"failed":false,"said":{"order":{"id":2,"status":"Packing"},"by":3}}
+  ]
+}
+"""
+
+test "somebody else's order can't be cancelled" {
+    provide { akimbo.Player(NOT_HIS) } {
+        provide { LoadOrder.Replayed } {
+            provide { Orders } {
+                assert akimbo.replay(CancelOrder.operation()) is .Failed(.NotYours { .. })
+                assert akimbo.ends_as_recorded()
+            }
+        }
+    }
+}

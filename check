@@ -74,12 +74,12 @@ step "Real clients against the live server"
 (cd clients/effect && node check.ts)
 (cd conformance/mcp && node client.mjs)
 
-step "Recordings hold nobody"
-python3 conformance/recordings.py build/orders
-
 step "Accounts survive a crash"
 stop
 python3 conformance/crash.py "$APP"
+
+step "Recordings hold nobody"
+python3 conformance/recordings.py build/orders
 
 step "Awkward types, read by a real client"
 serve build/rooms

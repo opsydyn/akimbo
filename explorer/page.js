@@ -47,8 +47,7 @@ const askOne = async ({ method, url, headers, body }) => {
 // What an answer means, whichever hand it came from
 
 const rows = () => [...now.querySelectorAll("tr[data-problem]")]
-const kebab = (name) => name.replace(/(?<=[a-z0-9])(?=[A-Z])/g, "-").toLowerCase()
-const byType = (type) => rows().find((row) => "/problems/" + kebab(row.dataset.problem) === type)?.dataset.problem
+const byType = (type) => rows().find((row) => row.dataset.type === type)?.dataset.problem
 const read = (hand, { status, said }) => {
   if (!status) return { failed: "No answer", value: said }
   if (hand === "http") return status < 400 ? { value: said } : { failed: byType(said?.type) ?? "Unexpected", value: said }

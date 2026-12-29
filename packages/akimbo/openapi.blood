@@ -42,14 +42,14 @@ priv const INVALID_ERRORS: str = "{\"type\":\"array\",\"items\":{\"type\":\"obje
 priv const UNEXPECTED: str = "{\"description\":\"Anything else that went wrong\",\"content\":{\"application/problem+json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"title\",\"status\"]}}}}"
 
 /// Every problem an operation can answer with, and the status that goes with it.
-struct Told { status: u16, name: str, title: str }
+struct Told { status: u16, name: str, type_: str, title: str }
 fn told_by(op: Described) -> Vec<Told> {
-    let all: Vec<Told> = [Told { status: Status.of(.Invalid).number(), name: "Invalid", title: INVALID }]
+    let all: Vec<Told> = [Told { status: Status.of(.Invalid).number(), name: "Invalid", type_: "/problems/invalid", title: INVALID }]
     if op.access is .Only { .. } {
-        all.push(Told { status: Status.of(.NotSignedIn).number(), name: "NotSignedIn", title: NOT_SIGNED_IN })
-        all.push(Told { status: Status.of(.Forbidden).number(), name: "NotAllowed", title: NOT_ALLOWED })
+        all.push(Told { status: Status.of(.NotSignedIn).number(), name: "NotSignedIn", type_: "/problems/not-signed-in", title: NOT_SIGNED_IN })
+        all.push(Told { status: Status.of(.Forbidden).number(), name: "NotAllowed", type_: "/problems/not-allowed", title: NOT_ALLOWED })
     }
-    for each in op.known { all.push(Told { status: Status.of(each.problem.kind()).number(), name: each.type_.name(), title: each.problem.title().text() }) }
+    for each in op.known { all.push(Told { status: Status.of(each.problem.kind()).number(), name: each.type_.name(), type_: each.type_.text(), title: each.problem.title().text() }) }
     all
 }
 /// One response for each status, because that's how OpenAPI files them.

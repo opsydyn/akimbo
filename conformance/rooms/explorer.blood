@@ -10,8 +10,8 @@ struct Odd { page: Option<bool>, half: f64, id: rooms.newtypes.Id }
 @derive(akimbo.Command)
 struct Whisper { words: Vec<str> }
 @derive(akimbo.Problems)
-enum WhisperFailed { TooLoud { by: u32 } }
-impl akimbo.Failure for WhisperFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .TooLoud => .Conflict("Too <loud>") } } }
+enum WhisperFailed { TooLoud { by: u32 }, OnTV }
+impl akimbo.Failure for WhisperFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .TooLoud => .Conflict("Too <loud>"), .OnTV => .Conflict("Everyone saw it") } } }
 impl akimbo.Answers<Vec<str>, akimbo.Never> for Odd {}
 impl akimbo.Answers<rooms.Booking, WhisperFailed> for Whisper {}
 struct Friend {}
@@ -58,9 +58,12 @@ test "our page says everything the table knows, safely" {
             "Your token needs <code>secrets:hear secrets:tell</code>."
             "data-path=\"/sugar\" data-locked=\"true\" data-scopes=\"\""
             "<p class=\"who\">Locked. You need a token.</p>"
+            "words <small>Array&lt;string&gt;, in the body</small><textarea id=\"whisper-words\""
             "rows=\"2\">[&quot;&quot;]</textarea>"
             "<pre class=\"type\" tabindex=\"0\">{\n  id: BookingId\n  slot: {\n    from: number\n    to: number\n  }\n}</pre>"
             "<td>409</td><td><code>TooLoud</code></td><td>Too &lt;loud&gt;</td>"
+            "<tr data-problem=\"OnTV\" data-type=\"/problems/on-t-v\">"
+            "<tr data-problem=\"NotSignedIn\" data-type=\"/problems/not-signed-in\">"
         ] { assert page.contains(line) }
         assert !page.contains("<b>one") && !page.contains("Too <loud>")
     }

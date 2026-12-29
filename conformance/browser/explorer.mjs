@@ -74,6 +74,8 @@ try {
   assert.match(await page.locator("#search_bookings-all + .told").textContent(), /nothing was sent/)
   await pick("suggest_room", { people: "4" }); assert.deepEqual(await ask(), ["200", "Agent: it worked"]); assert(await http.isDisabled(), "it has no address")
   await pick("cancel_booking", { id: "404" }); assert.deepEqual(await ask(), ["404", "HTTP: NoSuchBooking"]); assert(await agent.isDisabled(), "agents aren't offered it")
+  const row = await page.locator("#cancel_booking tr[data-problem=NoSuchBooking]").elementHandle(), rename = (name) => row.evaluate((it, name) => { it.dataset.problem = name }, name)
+  await rename("SKUTaken"); assert.deepEqual(await ask(), ["404", "HTTP: SKUTaken"], "a failure is known by its type, whatever its name"); await rename("NoSuchBooking")
   await pick("cancel_booking", { id: "7", reason: "ill & tired?" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
   await pick("find_room", { room: "blue", people: "x" }); assert.deepEqual((await ask()).slice(0, 2), ["400", "HTTP: Invalid"])
   await pick("find_room", { people: "4" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])

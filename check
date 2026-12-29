@@ -102,6 +102,9 @@ step "OpenAPI: valid, and true of the live server"
 step "Web pages, in a real browser"
 (cd conformance/browser && node check.mjs && node explorer.mjs)
 stop
+serve build/orders
+(cd conformance/browser && node orders.mjs)
+stop
 DOCS=scalar serve build/rooms
 (cd conformance/browser && node scalar.mjs)
 stop

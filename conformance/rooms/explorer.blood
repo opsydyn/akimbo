@@ -19,11 +19,20 @@ impl akimbo.Caller for Friend {
     fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("secrets:hear"), akimbo.Scope.of("secrets:tell")] }
     fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Friend {}) }
 }
+/// Borrow some sugar.
+@derive(Copy, akimbo.Command)
+struct Borrow { spoons: u32 }
+impl akimbo.Answers<u32, akimbo.Never> for Borrow {}
+/// Someone we know. That's enough, so no scopes.
+@derive(Copy)
+struct Neighbour {}
+impl akimbo.Caller for Neighbour { fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Neighbour {}) } }
 @derive(akimbo.Routes)
-enum Route { Odd(Odd), Whisper(akimbo.By<Friend, Whisper>) }
+enum Route { Odd(Odd), Whisper(akimbo.By<Friend, Whisper>), Borrow(akimbo.By<Neighbour, Borrow>) }
 const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "a<b", version: "1" }, [
     Odd.operation().get("/odd/{id}"),
     Odd.operation().query("/odd/{id}"),
+    Borrow.operation().post("/sugar"),
 ], [Whisper.operation().tool()])
 
 layer Quiet: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("nothing here") } }
@@ -44,7 +53,11 @@ test "our page says everything the table knows, safely" {
             "<option value=\"\">Leave out</option><option>true</option><option>false</option>"
             "id <small>Id, in the path</small><input id=\"odd-id\" name=\"id\" data-in=\"path\" data-brand=\"Id\" required"
             "Only agents can ask this. It has no address."
+            "data-path=\"/odd/{id}\" data-locked=\"false\" data-scopes=\"\""
+            "data-locked=\"true\" data-scopes=\"secrets:hear secrets:tell\""
             "Your token needs <code>secrets:hear secrets:tell</code>."
+            "data-path=\"/sugar\" data-locked=\"true\" data-scopes=\"\""
+            "<p class=\"who\">Locked. You need a token.</p>"
             "rows=\"2\">[&quot;&quot;]</textarea>"
             "<pre class=\"type\" tabindex=\"0\">{\n  id: BookingId\n  slot: {\n    from: number\n    to: number\n  }\n}</pre>"
             "<td>409</td><td><code>TooLoud</code></td><td>Too &lt;loud&gt;</td>"

@@ -5,10 +5,17 @@ const still = matchMedia("(prefers-reduced-motion: reduce)")
 const hands = { http: true, agent: false }, seen = new Map(), log = []
 let now, tab = "request", calm = false, asking = false
 
+// JavaScript rounds whole numbers above 2^53, and a rounded id is somebody else's. Here a big one keeps every digit, as a BigInt.
+// Firefox before 135 and Safari before 18.4 can't do this, and still round.
+const fromJson = (text) => JSON.parse(text, (_, value, { source } = {}) => typeof value === "number" && !Number.isSafeInteger(value) && /^-?\d+$/.test(source) ? BigInt(source) : value)
+const toJson = (value, indent) => JSON.stringify(value, (_, each) => typeof each === "bigint" ? JSON.rawJSON(each) : each, indent)
+
 // Asking
 
+// Someone may need a token and no scopes, so having no scopes doesn't mean it's open.
+const locked = () => now.dataset.locked === "true"
 const fields = () => [...now.querySelectorAll("[data-in]")]
-const valueOf = (field) => { if (field.dataset.kind !== "json") return field.value; try { return JSON.parse(field.value) } catch { return field.value } }
+const valueOf = (field) => { if (field.dataset.kind !== "json") return field.value; try { return fromJson(field.value) } catch { return field.value } }
 const given = (where) => fields().filter((each) => each.value !== "" && (!where || each.dataset.in === where)).map((each) => [each.name, valueOf(each)])
 const whole = () => now.querySelector("[data-in=all]")
 const everything = () => whole() ? valueOf(whole()) : Object.fromEntries(given())
@@ -29,10 +36,10 @@ const token = make("input", { id: "akimbo--token", type: "password", autocomplet
 const askOne = async ({ method, url, headers, body }) => {
   const began = performance.now()
   try {
-    const got = await fetch(url, { method, headers: token.value && now.dataset.scopes ? { ...headers, Authorization: "Bearer " + token.value } : headers, body: body === undefined ? null : JSON.stringify(body) })
+    const got = await fetch(url, { method, headers: token.value && locked() ? { ...headers, Authorization: "Bearer " + token.value } : headers, body: body === undefined ? null : toJson(body) })
     const text = await got.text()
     let said = text
-    try { said = JSON.parse(text) } catch { }
+    try { said = fromJson(text) } catch { }
     return { status: got.status, said, ms: Math.max(1, Math.round(performance.now() - began)) }
   } catch (error) { return { status: 0, said: error.message, ms: Math.max(1, Math.round(performance.now() - began)) } }
 }
@@ -48,36 +55,39 @@ const read = (hand, { status, said }) => {
   if (said?.error) return { failed: rows().find((row) => row.cells[2].textContent === said.error.message)?.dataset.problem ?? "Unexpected", value: said.error }
   const text = said?.result?.content?.[0]?.text
   let value = said?.result?.structuredContent
-  if (value === undefined) try { value = JSON.parse(text) } catch { value = text ?? said }
+  if (value === undefined) try { value = fromJson(text) } catch { value = text ?? said }
   return said?.result?.isError ? { failed: byType(value?.type) ?? "Unexpected", value } : { value }
 }
 const sorted = (value) => Array.isArray(value) ? value.map(sorted) : value && typeof value === "object" ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, sorted(value[key])])) : value
 // Agents get no status, and hear of a closed door in fewer words, so a failure counts as the same if its name is.
-const same = (a, b) => a.failed || b.failed ? a.failed === b.failed : JSON.stringify(sorted(a.value)) === JSON.stringify(sorted(b.value))
+const same = (a, b) => a.failed || b.failed ? a.failed === b.failed : toJson(sorted(a.value)) === toJson(sorted(b.value))
 
 // Examples to copy
 
-const literal = (value, field, make = "") => (field?.dataset.brand ? `${field.dataset.brand}${make}(${JSON.stringify(value)})` : JSON.stringify(value))
+const literal = (value, field, make = "") => (field?.dataset.brand ? `${field.dataset.brand}${make}(${toJson(value)})` : toJson(value))
 const object = (names, make) => names.length ? `{ ${names.map((field) => `${field.name}: ${literal(valueOf(field), field, make)}`).join(", ")} }` : ""
+const tooBig = (value) => typeof value === "bigint" || typeof value === "object" && value !== null && Object.values(value).some(tooBig)
+// Both clients hold numbers as JavaScript does, so there the digits would be lost after all.
+const careful = () => tooBig(everything()) ? ["// Careful: JavaScript rounds whole numbers above 2^53, so this sends another one."] : []
 const shell = (text) => "'" + text.replaceAll("'", "'\\''") + "'"
 const examples = {
   request: () => plainly(now.dataset.path ? overHttp() : asAgent()),
   fetch: () => {
-    const ask = whole() ? JSON.stringify(everything()) : object(fields().filter((each) => each.value !== ""))
-    return [`const got = await api.${now.id}(${ask})`, "", "match(got, {", "  ok: (value) => value,", ...rows().map((row) => `  ${row.dataset.problem}: (problem) => problem,`), "  lost: ({ why }) => why", "})"].join("\n")
+    const ask = whole() ? toJson(everything()) : object(fields().filter((each) => each.value !== ""))
+    return [...careful(), `const got = await api.${now.id}(${ask})`, "", "match(got, {", "  ok: (value) => value,", ...rows().map((row) => `  ${row.dataset.problem}: (problem) => problem,`), "  lost: ({ why }) => why", "})"].join("\n")
   },
   effect: () => {
     const part = (name, where) => { const some = fields().filter((each) => each.dataset.in === where && each.value !== ""); return some.length ? [`${name}: ${object(some, ".make")}`] : [] }
-    const ask = whole() ? [`payload: ${JSON.stringify(everything())}`] : [...part("params", "path"), ...part("query", "query"), ...part("payload", "body")]
-    return `const value = yield* client.api.${now.id}(${ask.length ? `{ ${ask.join(", ")} }` : ""})`
+    const ask = whole() ? [`payload: ${toJson(everything())}`] : [...part("params", "path"), ...part("query", "query"), ...part("payload", "body")]
+    return [...careful(), `const value = yield* client.api.${now.id}(${ask.length ? `{ ${ask.join(", ")} }` : ""})`].join("\n")
   },
   curl: () => {
     const { method, url, headers, body } = overHttp()
-    return [`curl -X ${method} ${shell(location.origin + url)}`, ...Object.entries(headers).map(([name, value]) => `  -H ${shell(`${name}: ${value}`)}`), ...(now.dataset.scopes ? [`  -H "Authorization: Bearer $TOKEN"`] : []), ...(body === undefined ? [] : [`  -d ${shell(JSON.stringify(body))}`])].join(" \\\n")
+    return [`curl -X ${method} ${shell(location.origin + url)}`, ...Object.entries(headers).map(([name, value]) => `  -H ${shell(`${name}: ${value}`)}`), ...(locked() ? [`  -H "Authorization: Bearer $TOKEN"`] : []), ...(body === undefined ? [] : [`  -d ${shell(toJson(body))}`])].join(" \\\n")
   },
   agent: () => plainly(asAgent())
 }
-const plainly = ({ method, url, headers, body }) => [`${method} ${url}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), ...(now.dataset.scopes ? ["Authorization: Bearer ..."] : []), ...(body === undefined ? [] : ["", JSON.stringify(body, null, 2)])].join("\n")
+const plainly = ({ method, url, headers, body }) => [`${method} ${url}`, ...Object.entries(headers).map(([name, value]) => `${name}: ${value}`), ...(locked() ? ["Authorization: Bearer ..."] : []), ...(body === undefined ? [] : ["", toJson(body, 2)])].join("\n")
 const names = { request: "HTTP", fetch: "fetch", effect: "Effect", curl: "curl", agent: "Agent" }
 
 // The parts of the page that move from operation to operation
@@ -102,7 +112,7 @@ const status = cell("status", "Status"), time = cell("time", "ms"), tally = cell
 const face = make("canvas", { width: 19, height: 19 }); face.style.cssText = "width:76px;height:76px"; face.setAttribute("aria-hidden", "true")
 const lock = make("button", { type: "button", className: "cell key" }), bar = make("div", { id: "akimbo--bar" }, status.it, time.it, buttons.http, send, buttons.agent, make("div", { className: "cell face" }, face), tally.it, lock)
 bar.setAttribute("role", "group"); bar.setAttribute("aria-label", "Ask")
-lock.onclick = () => { if (now.dataset.scopes) { token.focus(); token.scrollIntoView({ block: "center" }) } }
+lock.onclick = () => { if (locked()) { token.focus(); token.scrollIntoView({ block: "center" }) } }
 
 const can = (name) => name === "http" ? !!now.dataset.path : now.dataset.tool === "true"
 const using = () => ["http", "agent"].filter((name) => can(name) && (hands[name] || !can(name === "http" ? "agent" : "http")))
@@ -117,10 +127,10 @@ const refresh = () => {
   tabs.replaceChildren(...open.map((name) => { const it = make("button", { type: "button", textContent: names[name] }); it.setAttribute("aria-pressed", name === tab); it.onclick = () => { tab = name; refresh(); tabs.querySelector("[aria-pressed=true]").focus() }; return it }))
   code.textContent = examples[tab]()
   const { scopes } = now.dataset
-  lock.replaceChildren(make("strong", { textContent: scopes ? token.value ? "Held" : "None" : "Open" }), make("span", { textContent: scopes ? "Key: " + scopes : "No key" }))
+  lock.replaceChildren(make("strong", { textContent: !locked() ? "Open" : token.value ? "Held" : "None" }), make("span", { textContent: !locked() ? "No key" : scopes ? "Key: " + scopes : "Key" }))
   tally.value.textContent = `${seen.get(now.id)?.size ?? 0}/${rows().length}`
   for (const row of rows()) if (seen.get(now.id)?.has(row.dataset.problem) && !row.querySelector(".seen")) row.cells[1].append(make("span", { className: "seen", textContent: "Seen" }))
-  if (!stage.busy) { stage.locked = !!scopes && !token.value; paint() }
+  if (!stage.busy) { stage.locked = locked() && !token.value; paint() }
 }
 
 const show = (id, { focus = false } = {}) => {
@@ -140,7 +150,7 @@ const show = (id, { focus = false } = {}) => {
     now.append(make("div", { className: "left" }, head, ask), make("div", { className: "right" }, got))
   }
   now.querySelector(".right").prepend(scene)
-  if (now.dataset.scopes) now.querySelector(".head").append(key)
+  if (locked()) now.querySelector(".head").append(key)
   now.querySelector(".ask").append(twice, tabs, sample)
   now.querySelector(".got").prepend(told); now.querySelector(".got").append(lately)
   verdict.textContent = "Nothing asked yet. The answer lands here."; verdict.hidden = false; answers.replaceChildren(); clearWrong(); rows().forEach((row) => row.classList.remove("now"))
@@ -188,8 +198,8 @@ const tell = (got) => {
   verdict.textContent = got.length < 2 ? "" : same(got[0], got[1]) ? "Both barrels, one answer: HTTP and agents agree." : now.dataset.command === "true" ? "The answers differ. That can be right for something that changes each time." : "The answers differ. HTTP and agents should agree here, so this is worth a look."
   verdict.hidden = got.length < 2
   answers.replaceChildren(...got.map(({ name, raw, failed, value }) => {
-    const it = make("div", { className: "answer" + (failed ? " bad" : "") }, make("h3", {}, make("span", { textContent: `${name === "http" ? "HTTP" : "Agent"}: ${failed ?? "it worked"}` }), make("small", { textContent: `${raw.status || "no status"}, ${raw.ms} ms` })), make("pre", { tabIndex: 0, textContent: typeof value === "string" ? value : JSON.stringify(value, null, 2) }))
-    if (name === "agent") it.append(make("details", {}, make("summary", { textContent: "The whole message" }), make("pre", { textContent: JSON.stringify(raw.said, null, 2) })))
+    const it = make("div", { className: "answer" + (failed ? " bad" : "") }, make("h3", {}, make("span", { textContent: `${name === "http" ? "HTTP" : "Agent"}: ${failed ?? "it worked"}` }), make("small", { textContent: `${raw.status || "no status"}, ${raw.ms} ms` })), make("pre", { tabIndex: 0, textContent: typeof value === "string" ? value : toJson(value, 2) }))
+    if (name === "agent") it.append(make("details", {}, make("summary", { textContent: "The whole message" }), make("pre", { textContent: toJson(raw.said, 2) })))
     return it
   }))
   status.value.textContent = worst.raw.status || "none"; time.value.textContent = worst.raw.ms; status.it.classList.toggle("bad", !!worst.failed)

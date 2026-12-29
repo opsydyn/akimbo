@@ -17,10 +17,10 @@ pub fn Mask.new() -> Mask { Mask { seen: [] } }
 pub fn Mask.text(mut m: Mask, real: str) -> str {
     for each in m.seen { if each.real == real { return each.made_up.clone() } }
     if !has_letters(real) { return real.clone() }
-    let from = m.seen.len()
+    let (from, number) = (m.seen.len(), is_number(real))
     for n in from..from + 1000 {
-        let made_up = disguise(real, n)
-        if made_up == real || m.seen.any({ each => each.made_up == made_up }) { continue }
+        let made_up = if number { nth_number(real, n) } else { disguise(real, n) }
+        if made_up == real || (number && !is_number(made_up)) || m.seen.any({ each => each.made_up == made_up }) { continue }
         m.seen.push(Swap { real: real.clone(), made_up: made_up.clone() })
         return made_up
     }
@@ -34,7 +34,8 @@ pub fn Mask.value(mut m: Mask, v: std.json.Value, shape: Shape, at: str) -> std.
 /// `own` is set inside a newtype, where numbers go too: they may be somebody's.
 priv fn Mask.walk(mut m: Mask, v: std.json.Value, shape: Shape, at: str, own: bool) -> std.json.Value {
     match shape {
-        .Whole { .. } | .Fraction => if own { m.number(v) } else { m.keep(v, at) }
+        .Whole { .. } => if own { m.number(.Some(v.encode())) } else { m.keep(v, at) }
+        .Fraction => if own { m.number(as_fraction(v.encode())) } else { m.keep(v, at) }
         .Truth => m.keep(v, at)
         .Choice(words) => if v.as_str() is .Some(word) && words.contains(word) { m.keep(v, at) } else { m.anything(v) }
         .Newtype { holds, .. } => m.walk(v, holds[0], at, true)
@@ -73,7 +74,7 @@ priv fn Mask.anything(mut m: Mask, v: std.json.Value) -> std.json.Value {
     match v {
         .Null | .Bool { .. } => v.clone()
         .Str { value } => .Str { value: m.text(value) }
-        .Number { .. } => m.number(v)
+        .Number { value } => m.number(if is_whole(value.text) { .Some(value.text.clone()) } else { as_fraction(value.text) })
         _ => {
             if keys(v).is_empty() {
                 let out = std.buf.new<std.json.Value>()
@@ -87,9 +88,10 @@ priv fn Mask.anything(mut m: Mask, v: std.json.Value) -> std.json.Value {
     }
 }
 /// A number and the text of that number get the same swap: a token says "7" where the domain says 7.
-priv fn Mask.number(mut m: Mask, v: std.json.Value) -> std.json.Value {
-    let made_up = m.text(v.encode())
-    std.json.Value.parse(made_up) catch { _ => { m.lost = true; .Null } }
+/// Give it the number as Blood writes it, or nothing if Blood can't hold it: then no workflow has read it either, and it becomes `null`.
+priv fn Mask.number(mut m: Mask, written: Option<str>) -> std.json.Value {
+    let .Some(real) = written else { return .Null }
+    std.json.Value.parse(m.text(real)) ?? .Null
 }
 
 priv fn parts_of(list: std.json.Value) -> Vec<std.json.Value> {
@@ -115,18 +117,51 @@ priv fn has_letters(raw: str) -> bool { let bytes: [u8] = raw; bytes.any({ b => 
 priv fn is_digit(b: u8) -> bool { b >= '0' && b <= '9' }
 priv fn is_small(b: u8) -> bool { b >= 'a' && b <= 'z' }
 priv fn is_big(b: u8) -> bool { b >= 'A' && b <= 'Z' }
-/// A number as JSON writes it, without a sign or a fraction.
-priv fn is_number(raw: str) -> bool { let bytes: [u8] = raw; bytes.len() > 0 && bytes.len() < 19 && !bytes.any({ b => !is_digit(b) }) && (bytes[0] != '0' || bytes.len() == 1) }
+/// A whole number of any length, as JSON writes it.
+priv fn is_whole(raw: str) -> bool {
+    let bytes: [u8] = if raw.starts_with("-") { raw[1..raw.len()] } else { raw }
+    bytes.len() > 0 && !bytes.any({ b => !is_digit(b) }) && (bytes[0] != '0' || bytes.len() == 1)
+}
+/// How Blood writes a number that needn't be whole: 5, 5.00 and 5e0 are all 5.0. `None` if it's no number, or too large for Blood.
+priv fn as_fraction(raw: str) -> Option<str> {
+    let read: Option<f64> = try std.num.parse_f64(raw)
+    let number = read?
+    if std.f64.is_finite(number) { .Some(std.json.encode(number)) } else { .None }
+}
+/// A number exactly as Blood writes it, so 5.0 but not 5.00. A replay finds a question by its text, and wouldn't know one that came back in another form.
+priv fn is_number(raw: str) -> bool { is_whole(raw) || as_fraction(raw) == .Some(raw.clone()) }
 
-/// The nth made-up value for this one.
-priv fn disguise(real: str, n: u64) -> str {
-    if real.starts_with("-") && is_number(real[1..real.len()]) { return "-${disguise(real[1..real.len()], n)}" }
-    if is_number(real) {
-        // As long as the real one, and never starting with 0, so it's still a number.
-        let least = 1u64
-        for _ in 1..real.len() { least = least * 10 }
-        return "${least + n}"
+/// The nth number that looks like this one: the same sign, as many digits, and the point in the same place.
+priv fn nth_number(real: str, n: u64) -> str {
+    if real.starts_with("-") { return "-${nth_number(real[1..real.len()], n)}" }
+    // Too large or too small to be written out. Its size goes too.
+    if real.contains("e") { return "1.${n}1" }
+    let point = real.find(".") catch { std.NotFound => return nth_whole(real.len(), n) }
+    // A whole amount stays whole.
+    if real.ends_with(".0") { return "${nth_whole(point, n)}.0" }
+    let after = real.len() - point - 1
+    if real.starts_with("0.") {
+        // Zeros after the point only say how small it is, so they stay while they can. With digits in all their places, it could be more than Blood can hold.
+        let zeros = 0u64
+        while zeros + 1 < after && real.byte(point + 1 + zeros) == '0' { zeros = zeros + 1 }
+        let digits = nth_whole(after - zeros, n)
+        return "0.${std.text.repeat("0", if digits.len() < after { after - digits.len() } else { 0 })}${digits}"
     }
+    let digits = nth_whole(point + after, n)
+    let end = digits.len() - after
+    "${digits[0..end]}.${digits[end..digits.len()]}"
+}
+/// The nth number with this many digits, starting at 1, 10 or 100. After the last one they get longer.
+priv fn nth_whole(length: u64, n: u64) -> str {
+    let count = "${n}"
+    if count.len() < length { return "1${std.text.repeat("0", length - count.len() - 1)}${count}" }
+    let least = 1u64
+    for _ in 1..length { least = least * 10 }
+    "${least + n}"
+}
+
+/// The nth made-up text for this one.
+priv fn disguise(real: str, n: u64) -> str {
     // Counts from the right, in letters where there were letters and digits where there were digits.
     let bytes: [u8] = real
     let left = n
@@ -163,6 +198,35 @@ test "a number and its text get the same swap" {
     let same = m.value(std.json.Value.parse("48213")?, .Newtype { name: "Id", holds: [.Whole { least: .None, most: .None }] }, "#")
     assert same.encode() == "10000" && m.text("7") == "2" && m.text("-7") == "-3"
     assert m.kept == []
+}
+
+test "a number's swap is a number too, as long as the real one" {
+    let m = Mask.new()
+    // The longest that a u64 and an i64 can hold, and one that neither can.
+    assert m.text("18446744073709551615") == "10000000000000000000" && m.text("-9223372036854775808") == "-1000000000000000001"
+    assert m.text("170141183460469231731687303715884105727") == "100000000000000000000000000000000000002"
+    assert m.text("51.507351") == "10.000003" && m.text("-0.1278") == "-0.1004" && m.text("250.0") == "105.0"
+    for i in 0..3 { let _ = m.text("filler ${i}") }
+    // There's no 1.0010 between these: Blood writes it as 1.001.
+    assert m.text("2.7182") == "1.0009" && m.text("3.1415") == "1.0011"
+    // As many digits as Blood can hold, the largest and the smallest it writes out, and some that it doesn't.
+    for real in ["0.029682669986165363", "0.30000000000000004", "9007199254740992.0", "8400000000000.0", "0.00001", "0.5", "-0.0", "1.5e-7", "1.8446744073709552e+19"] {
+        let made_up = m.text(real)
+        assert made_up != real && as_fraction(made_up) == .Some(made_up.clone())
+    }
+    assert !m.lost
+    // Money is often sent as text. It keeps its two decimals, whether or not Blood would write it so.
+    for real in ["123.45", "123.50", "0.05"] { let made_up = m.text(real); assert made_up.len() == real.len() && made_up.find(".")? == real.find(".")? }
+}
+
+test "a number gets the same swap however a caller writes it" {
+    let m = Mask.new()
+    let price = Shape.Newtype { name: "Price", holds: [.Fraction] }
+    let as_asked = m.value(std.json.Value.parse("5.0")?, price, "#").encode()
+    for sent in ["5", "5.00", "5e0", "0.5E1"] { assert m.value(std.json.Value.parse(sent)?, price, "#").encode() == as_asked }
+    // Where we know nothing about the shape, too. The last is too large for Blood.
+    for (sent, hidden) in [("5.00", as_asked.clone()), ("5e0", as_asked.clone()), ("1e999", "null")] { assert m.value(std.json.Value.parse(sent)?, .Anything, "#").encode() == hidden }
+    assert m.kept == [] && !m.lost
 }
 
 test "a value is never its own swap, and two never share one" {

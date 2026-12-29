@@ -237,6 +237,7 @@ To check: whether Azure Functions and common proxies pass QUERY through. If not,
 
 - **Nothing is recorded unless the app provides a recording layer.** Tokens are never in one: they stop at the door.
 - **Every text and every newtype is swapped** for a made-up one with the same length, capitals and punctuation, before it's kept. So are map keys, and anything whose shape we don't know. The same value always gets the same swap, and so do a number and its text, because a token says "7" where the domain says 7.
+- **A number's swap is a number too,** with as many digits, and written the way Blood writes it. So a 19-digit id still fits its type, and a replay knows a price again whether the caller sent 5, 5.0 or 5e0.
 - **Plain numbers, words from a list, and true or false stay,** decided on 29 December 2026: without them a rule such as "over 100" would end differently. Every place where one stayed is listed in the file and in the log. To hide a number, make it a newtype.
 - **The API's own scopes stay.** Any other is swapped, because it could name somebody.
 - **If we run out of made-up values, nothing is saved.** One letter has only 26 others.
@@ -253,6 +254,7 @@ To check: whether Azure Functions and common proxies pass QUERY through. If not,
 - What a capability takes and gives needs JSON. The `accounts` domain has none on purpose, so it isn't recorded.
 - A made-up value keeps the length and the punctuation of the real one.
 - A rule about a value itself, such as a check digit, a date in a text or a newtype with a narrow range, can end differently afterwards.
+- An `f32` in a newtype may come back as another one if it has more than seven digits. Then the replay stops and names the question. An `f64` always comes back.
 - A capability may fail with one type, and may not take `mut` or `move`.
 - Blood can't read a file into a test without a grant, so recordings are pasted. They hold nothing that needs escaping.
 

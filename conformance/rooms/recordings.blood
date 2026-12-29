@@ -3,8 +3,10 @@ namespace rooms.recordings
 
 @derive(Copy, akimbo.Newtype, Eq, Show)
 struct Owner { id: u64 }
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct Stars { given: f64 }
 @derive(akimbo.Value, Eq, Show)
-struct Note { by: Owner, text: str, likes: u32 }
+struct Note { by: Owner, text: str, likes: u32, stars: Stars }
 @derive(akimbo.Value, Eq, Show)
 enum CantSave { DiskFull, Locked { by: str } }
 
@@ -16,9 +18,9 @@ service Notes {
     fn ring()
 }
 
-/// Add a like to somebody's latest note.
+/// Add a like to somebody's latest note, and give it stars.
 @derive(akimbo.Command)
-struct Like { by: Owner, tag: str }
+struct Like { by: Owner, tag: str, stars: Stars = Stars { given: 4.5 } }
 @derive(akimbo.Problems, Eq, Show)
 enum LikeFailed { NoNote, Busy { by: str } }
 impl akimbo.Failure for LikeFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .NoNote => .NotFound("No note"), .Busy => .Conflict("Busy") } } }
@@ -35,7 +37,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "notes", versio
 /// Asks twice, so a recording has to know which answer came first.
 fn like(l: Like) -> Note needs { Notes } fails { LikeFailed } {
     let .Some(note) = Notes.latest(l.by, l.tag) else { fail LikeFailed.NoNote }
-    let more = Note { likes: note.likes + 1, ..note.clone() }
+    let more = Note { likes: note.likes + 1, stars: l.stars, ..note.clone() }
     Notes.save(more) catch { CantSave.DiskFull => return note, CantSave.Locked { by } => fail LikeFailed.Busy { by } }
     Notes.ring()
     let all = Notes.count() catch { _ => 0 }
@@ -56,7 +58,7 @@ layer Recorded: akimbo.Api needs { Notes, akimbo.Shelf } {
 /// Remembers one note. A tag says how it behaves.
 layer OneNote: Notes {
     let likes: std.sync.Shared<std.sync.Mutex<u32>> = none_yet()
-    fn latest(by: Owner, tag: str) -> Option<Note> { if tag == "none" { .None } else { .Some(Note { by, text: "Ada's diary, page 12", likes: likes.with_mutex { mut n => n } }) } }
+    fn latest(by: Owner, tag: str) -> Option<Note> { if tag == "none" { .None } else { .Some(Note { by, text: "Ada's diary, page 12", likes: likes.with_mutex { mut n => n }, stars: Stars { given: 3.75 } }) } }
     fn save(note: Note) fails { CantSave } {
         if note.text == "" || note.by.id == 1815 { fail CantSave.Locked { by: "Mr Babbage" } }
         if note.by.id == 1843 { fail CantSave.DiskFull }
@@ -92,12 +94,39 @@ test "a recording holds nobody, and still ends the same way" {
     let cases: Vec<(u64, str, str)> = [(48213, "diary", "Answered"), (48213, "none", "NoNote"), (1815, "diary", "Busy"), (1843, "diary", "Answered")]
     for (id, tag, ending) in cases {
         let (text, got) = record(Like { by: Owner { id }, tag: tag.clone() })
-        for real in ["Ada", "diary", "Babbage", "babbage", "Charles", "48213", "1815", "1843", "page"] { assert !text.contains(real) }
+        for real in ["Ada", "diary", "Babbage", "babbage", "Charles", "48213", "1815", "1843", "page", "4.5", "3.75"] { assert !text.contains(real) }
         assert akimbo.Recording.read(text)?.ended == ending
         let (again, alike) = play(text)?
         assert alike && got.contains(ending) && again.contains(if ending == "Answered" { "Answered" } else { ending })
         // The likes are a plain number, so they're the real ones. The file says so.
         if ending == "Answered" { assert again.contains("likes: ${if id == 1843 { 3u32 } else { 4u32 }}") && text.contains("Notes.latest's answer #/likes") }
+    }
+}
+
+test "a long id is hidden too, and its swap fits where it did" {
+    // The longest a u64 can be, and one digit less, as some services number everything.
+    for id in [18446744073709551615u64, 1234567890123456789u64] {
+        let (text, _) = record(Like { by: Owner { id }, tag: "diary" })
+        assert text.contains("\"ended\": \"Answered\"") && !text.contains("${id}")
+        assert play(text)?.1
+    }
+}
+
+/// The recording of a call as somebody sent it.
+priv fn record_sent(arguments: str) -> str {
+    provide { OneNote, InHand } { provide { Recorded } {
+        let got: Option<akimbo.Reply> = try akimbo.Api.call(akimbo.Call { name: "like", arguments: arguments.clone(), asker: akimbo.signed_in("Ada", ["notes"]) })
+        assert got is .Some(_)
+        Hand.text()
+    } }
+}
+
+test "a decimal can be sent in more than one way, and still be the one we asked about" {
+    // JavaScript writes 5.0 as 5.
+    for stars in ["5", "5.0", "5.00", "5e0", "0.5", "-12.25", "1e-9", "3E20"] {
+        let text = record_sent("{\"by\":7,\"tag\":\"diary\",\"stars\":${stars}}")
+        assert text.contains("\"ended\": \"Answered\"") && !text.contains("\"stars\":${stars}")
+        assert play(text)?.1
     }
 }
 

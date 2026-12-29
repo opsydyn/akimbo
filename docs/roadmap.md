@@ -268,7 +268,7 @@ And the useful parts:
 - **A mistake shows at its field,** if the server names one.
 - **Code to copy** for `fetch`, Effect and curl, with what you've filled in.
 - **A token stays in the page's memory.** It's never saved or shown, and the browser lets the page talk to our server and nobody else.
-- **Nothing comes from outside.** It's about 45 KB zipped, and Scalar's script about 1.4 MB. The lettering is Jersey 10, under the Open Font License.
+- **Nothing comes from outside.** It's 83 KB, and Scalar's script 4.9 MB. Our server doesn't zip what it sends. If a proxy does, it's 44 KB, and Scalar's 1.4 MB. The lettering is Jersey 10, under the Open Font License.
 
 Limits: tested in Chromium only. It keeps the last eight calls, until you reload. There's no light version. Commands from the page work on `localhost`; on a real address, name it in `open_to`, as with Scalar.
 

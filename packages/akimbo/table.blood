@@ -250,6 +250,9 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
             let case = each.type_.name()
             if is_ours(case) { out.push(.FailureNameTaken { operation: op.name.clone(), case: case.clone() }) }
             if !op.writes(each) { out.push(.FailureRenamed { operation: op.name.clone(), case: case.clone() }) }
+            for field in keys(get(op.fields_of(each), "properties") ?? .Null) {
+                if is_standard(field) { out.push(.ReservedProblemField { operation: op.name.clone(), field: field.clone() }) }
+            }
             let means = "${each.problem.kind()} ${each.problem.title().text()} ${op.fields_of(each).encode()}"
             match meanings.get_view(case) {
                 .Some(other) => if other.1 != means { out.push(.FailureMeansTwoThings { first: other.0.clone(), second: op.name.clone(), case: case.clone() }) }
@@ -285,13 +288,6 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
         if whole && !has_body(b.method) { out.push(.NotForUrls { operation: operation.clone(), field: "the whole input" }) }
         for each in b.slots {
             if each.takes is .Nested && !(each.source is .Body) { out.push(.NotForUrls { operation: operation.clone(), field: each.name.clone() }) }
-        }
-    }
-    for b in t.bindings {
-        for each in b.op.known {
-            for field in keys(get(b.op.fields_of(each), "properties") ?? .Null) {
-                if is_standard(field) { out.push(.ReservedProblemField { operation: b.op.name.clone(), field: field.clone() }) }
-            }
         }
     }
     for op in t.contract.operations() {

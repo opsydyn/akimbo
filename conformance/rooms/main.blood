@@ -461,21 +461,29 @@ test "our own page may try things out, but only on this machine" {
     provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } { assert visit("http://localhost:8096", .Delete, "/bookings/1", "Host: localhost:8096\r\n").starts_with("403 ") }
 }
 
+fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { akimbo.SignIn, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    provide { Rooms, akimbo.Guarded(API) } { door.serve() }
+}
+
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 /// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`. With `ROOMS_FOLLOWS` it fetches that service's keys itself.
-pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys } {
+pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys, akimbo.DoorsClosed } {
     // How an app follows a real service.
     provide { http.Client.Host } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) && issuer.starts_with("https://") {
             let home = akimbo.Home.at("http://127.0.0.1:8096", issuer)?
-            provide { Rooms, akimbo.SignedBy(home), akimbo.Guarded(API) } { return akimbo.serve(8096)? }
+            provide { akimbo.SignedBy(home) } { return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door)))? }
         }
     }
     // The service in `conformance/mcp/keys.mjs` runs on this machine without https. `http.Client.Host` won't call one like that.
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) {
             let home = akimbo.Home.at("http://127.0.0.1:8096", issuer)?
-            provide { Rooms, akimbo.SignedBy(home), akimbo.Guarded(API) } { return akimbo.serve(8096)? }
+            provide { akimbo.SignedBy(home) } {
+                if std.sys.Env.var("ROOMS_ALONE") is .Some(_) { provide { Rooms, akimbo.Guarded(API) } { return akimbo.serve(8096)? } }
+                // One set of keys for all four.
+                return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door)))?
+            }
         }
     }
     provide { std.sys.Host } {

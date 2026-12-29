@@ -28,7 +28,7 @@ Working in the prototype:
 - Every wrong field in a request reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
 - Several servers on one port that share one storage, proven with a race and `kill -9`
-- Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed
+- Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed, once for however many servers
 - Tests without a server: probe an operation as anyone, or replay a recorded call with the people taken out
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
@@ -49,14 +49,13 @@ Another agent has these since 29 December 2026:
 
 In this order, unless the review says otherwise:
 
-1. **Several servers for apps that use `SignedBy`.** `akimbo.serve` keeps their keys fresh but runs only one server, and these are the apps most likely to be used for real.
-2. **A real sign-in service.** Try `SignedBy` against one, over `https`.
-3. **Several servers on a Mac,** if it's confirmed that one gets all the callers.
-4. **Messages in our own words** for JSON we can't read, with a pointer to the field.
-5. **Save several events at once,** so a slow disk limits us less.
-6. **A base address for problem types,** because the RFC recommends absolute URIs.
-7. **Safari and Firefox** for the explorer.
-8. **A guide for newcomers,** and a first release.
+1. **A real sign-in service.** Try `SignedBy` against one, over `https`.
+2. **Several servers on a Mac,** if it's confirmed that one gets all the callers.
+3. **Messages in our own words** for JSON we can't read, with a pointer to the field.
+4. **Save several events at once,** so a slow disk limits us less.
+5. **A base address for problem types,** because the RFC recommends absolute URIs.
+6. **Safari and Firefox** for the explorer.
+7. **A guide for newcomers,** and a first release.
 
 ## Milestones
 
@@ -103,7 +102,7 @@ In this order, unless the review says otherwise:
 - [x] Allocation limits in `./check` (the budgets are in `examples/accounts/app/bench.blood`)
 - [x] Several servers on one port, sharing one storage (prototype: `akimbo.serve_together`). The gain from more cores isn't measured yet
 - [ ] Save several events at once, so a slow disk limits us less
-- [ ] Several servers for apps that use `SignedBy`
+- [x] Several servers for apps that use `SignedBy`, with one set of keys (prototype: `akimbo.with_fresh_keys`)
 
 ### 6. API explorer
 

@@ -43,17 +43,19 @@ pub fn Ring.now(r: Ring, now: i64) -> view Keys from { r } fails { NoKeys } {
     }
 }
 
-/// Reads one token. A key we lack makes the ring ask sooner, but this caller doesn't wait for it.
-pub fn Ring.claims(mut r: Ring, token: str, home: Home, now: i64) -> Option<Claims> fails { NoKeys } {
-    let keys = r.now(now)?
-    let lacking = keys.lack(token)
-    let read = try claims_in(token, home, keys, now)
-    if lacking { r.lacking = true }
-    match move read { .Ok(claims) => .Some(claims), .Err(_) => .None }
+/// The keys to check this token with. If it names one we lack, the ring asks sooner, but this caller doesn't wait for it.
+/// They're a copy, so whoever shares a ring can let go of it before the slow part, checking the signature.
+pub fn Ring.keys_for(mut r: Ring, token: str, now: i64) -> Keys fails { NoKeys } {
+    let keys = r.now(now)?.to_owned()
+    if keys.lack(token) { r.lacking = true }
+    keys
 }
 
 // `two_keys`, `made` and the rest are the maker's side, in jwt.blood
 
+priv fn Ring.claims(mut r: Ring, token: str, home: Home, now: i64) -> Option<Claims> fails { NoKeys } {
+    match try claims_in(token, home, r.keys_for(token, now)?, now) { .Ok(claims) => .Some(claims), .Err(_) => .None }
+}
 priv fn ring_of(keys: Keys, at: i64) -> Ring { Ring.empty().got(keys.clone(), at) }
 
 test "we ask at once, then every hour" {

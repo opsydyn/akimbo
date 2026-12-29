@@ -1,6 +1,6 @@
 # Akimbo performance
 
-Updated 28 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
+Updated 29 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
 
 ## Where the time goes
 
@@ -143,9 +143,28 @@ On 28 December 2026, every call began to carry who asked for it. For operations 
 
 Every request is now asked which page it comes from, even when no site is allowed. In memory, old and new in turns, five rounds, medians on 28 December 2026: `GET` 343 to 361 ns, not found 364 to 382 ns, MCP call 1,091 to 1,147 ns. Allocations didn't change. An app that has called `open_to` adds a few headers to each answer, which we haven't measured.
 
+## Several servers, one storage
+
+Measured on 29 December 2026, on a disk slowed down to 5 ms a save, while four people kept signing up. 16 connections asked for an account.
+
+| | Reads/s | Median | Slowest 1% | Saves/s |
+|---|---|---|---|---|
+| One server, one lock (before) | 1,400 | 12 ms | 33 ms | 168 |
+| Two servers, two locks | 2,500 | 9 ms | 45 ms | 173 |
+| Four servers, two locks | 55,000 to 67,000 | under 0.1 ms | 30 to 35 ms | 176 to 181 |
+| Eight servers, two locks | 87,000 | under 0.1 ms | 22 ms | 186 |
+
+- **A save still holds up its own server.** Reads that land there wait for it, hence the slowest 1%. The more servers, the fewer land there.
+- **Saves don't get faster.** They go one at a time, each waiting for the disk.
+- **More servers than cores cost something:** two on one core answered about 112,000 a second, where one answered 149,000.
+- **The shared lock is cheap.** Reading an account takes 54 ns alone, and 357 ns when two threads do nothing else.
+- **We can't show the gain from more cores.** This machine has two, and the load generator needs one. Do it on a bigger one.
+
+The other numbers on this page are for one server.
+
 ## Next, by what it buys
 
-1. **All cores.** `http.serve` runs on one. Blood has the parts (`listen_reuseport_on`, `serve_on` with our own listener, `serve_sharded_until`), but the last takes a `Handler`, not an `App`. Untested.
+1. **Saving several events at once.** Everyone waiting could share one trip to the disk. The hard part is a save that fails for all of them.
 2. **Fewer kernel calls.** The kernel is about 70% of a request. Blood's server waits with `io_uring` but then reads each request with its own call. Receiving into shared buffers would remove that call. This belongs in Blood's `http`, so propose it upstream.
 3. **Operations by number.** The server knows which operation it is, turns it into a name, and `Route.parse` compares names again. Cheap with two operations, untested with two hundred.
 4. **Tool names by index.** An MCP call looks through the tools one by one. The same question for large APIs.

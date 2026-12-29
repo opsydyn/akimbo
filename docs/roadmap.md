@@ -75,7 +75,9 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 - [x] No session for a plain MCP call: about 232,000 a second on one core (prototype)
 - [x] Problems written ahead of time (prototype)
 - [x] Allocation limits in `./check` (the budgets are in `examples/accounts/app/bench.blood`)
-- [ ] One server per core. `accounts` would first need storage that several servers can share
+- [x] Several servers on one port, sharing one storage (prototype: `akimbo.serve_together`). The gain from more cores isn't measured yet
+- [ ] Save several events at once, so a slow disk limits us less
+- [ ] The same for apps that use `SignedBy`
 
 ### 6. API explorer
 

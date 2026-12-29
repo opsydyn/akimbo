@@ -60,6 +60,22 @@ provide { http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { 
 
 `akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `http.serve`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
+## Use every core
+
+`http.serve` runs on one core. To run several servers on one port:
+
+```rust
+provide { storage.LogFile(path), std.tasks.PoolTasks } {
+    akimbo.serve_together(8096, 4, |door| serve(door))?
+}
+
+fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { domain.LoadAccount, storage.SignUp, ... } {
+    provide { Accounts, akimbo.Server(API) } { door.serve() }
+}
+```
+
+The servers share the capabilities you provide around them, here the storage, and nothing else. Declare those as `pub shareable service`, and Blood refuses any that threads can't safely share. If one server stops, they all do. See `examples/accounts`.
+
 ## Describe it
 
 ```rust

@@ -29,7 +29,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 | Bindings | `table.blood` | Contract | `http` |
 | Tokens | `jwt.blood` `ring.blood` | Contract | `jwt` `tls` |
 | Keyring | `keyring.blood` | Tokens | `http` |
-| HTTP | `serve.blood` | Bindings | `http` |
+| HTTP | `serve.blood` `together.blood` | Bindings | `http` |
 | Agent | `agent.blood` `plain_call.blood` | Contract | `http` `mcp` `jsonrpc` |
 | Publishing | `effect.blood` `fetch.blood` `openapi.blood` `change.blood` | HTTP | `http` |
 | Explorer | `explorer.blood` `explorer_files.blood` `reference.blood` | Publishing | `http` |

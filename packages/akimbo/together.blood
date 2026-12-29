@@ -1,0 +1,69 @@
+/// Several servers in one program, on one port, so an app can use every core.
+namespace akimbo
+
+/// One of several servers on the same port. Each has a thread to itself.
+@derive(Copy)
+pub struct Door { priv port: u16, priv options: http.ServeOptions }
+/// Why the servers aren't running any more.
+@derive(Eq, Show)
+pub struct DoorsClosed { pub why: str }
+
+priv const ANOTHER: str = "another server stopped"
+
+/// Answers whoever comes in here, until something goes wrong or another server stops.
+pub fn Door.serve(d: Door) -> DoorsClosed needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock } {
+    try {
+        let listener = http.listen_reuseport_on(d.options.addr, d.port)?
+        defer std.sys.Net.close_quiet(move listener)
+        http.serve_on(listener, d.options, { _ => .Continue })?
+        DoorsClosed { why: ANOTHER }
+    } catch {
+        std.sys.IoError { path, kind } => DoorsClosed { why: "${std.sys.IoError { path, kind }}" }
+        clash => DoorsClosed { why: "$clash" }
+    }
+}
+
+/// Runs `servers` servers on one port. `open` puts an app together for each and serves its door.
+/// They share only the capabilities provided around this call, and Blood refuses any that threads can't share. If one stops, they all do.
+pub fn serve_together(port: u16, servers: u64, open: |Door| -> DoorsClosed from {}, options: http.ServeOptions = http.ServeOptions {}) needs { std.tasks.Tasks, std.sys.Net } fails { DoorsClosed } {
+    // With shared ports, Linux would let a second program in without a word. So first make sure the port is ours.
+    let free: std.Result<std.os.Fd, std.sys.IoError> = try http.listen_on(options.addr, port)
+    match move free { .Ok(alone) => std.sys.Net.close_quiet(move alone), .Err(bad) => fail DoorsClosed { why: "$bad" } }
+    fail each(servers, Door { port, options }, open)
+}
+priv fn each(servers: u64, door: Door, open: |Door| -> DoorsClosed from {}) -> DoorsClosed needs { std.tasks.Tasks } {
+    if servers <= 1 { return open(door) }
+    scope {
+        let all = std.tasks.scope_token()
+        let other: std.tasks.Task<DoorsClosed, std.tasks.NoError> = fork { let why = open(door); all.cancel(); why }
+        let mine = each(servers - 1, door, open)
+        all.cancel()
+        let theirs = std.tasks.Task.join_ok(move other)
+        // Whichever stopped by itself knows why. The rest only followed.
+        if mine.why == ANOTHER { theirs } else { mine }
+    }
+}
+
+/// The third to start gives up. The rest would go on for a minute if nobody told them.
+priv fn gives_up(turn: std.sync.Atomic<u64>) -> DoorsClosed needs { std.tasks.Tasks } {
+    if turn.fetch_add(1, .AcqRel) == 2 { return DoorsClosed { why: "out of oil" } }
+    let _: Option<()> = try { std.tasks.sleep(std.time.millis(60000))? }
+    DoorsClosed { why: ANOTHER }
+}
+test "if one server stops they all do, and the reason is its own" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        let turn: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+        let from = std.sys.Clock.now()
+        assert (try serve_together(0, 5, |_door| gives_up(turn))) == .Err(DoorsClosed { why: "out of oil" })
+        assert turn.load(.Acquire) >= 3 && std.sys.Clock.now() - from < 30000000000
+    }
+}
+test "a port somebody else has is refused before anything starts" {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
+        // Even if they're willing to share it.
+        let theirs = http.listen_reuseport_on(http.LOOPBACK, 0)?
+        defer std.sys.Net.close_quiet(move theirs)
+        let port = std.sys.Net.local_port(theirs)?
+        assert (try serve_together(port, 2, |_door| DoorsClosed { why: "started anyway" })) is .Err(bad) && bad.why.contains("in use")
+    }
+}

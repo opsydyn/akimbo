@@ -112,6 +112,7 @@ Added when needed: `packages/access`.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
 - **Capabilities, not repositories:** each workflow asks for the few things it uses, as small services. There is no general `Users` service with find, add, update and delete.
 - **Decisions are pure:** `register(everyone, form)` takes what has happened so far and gives an event or a refusal. Storage runs it and saves the event as one step, under its lock.
+- **Servers share storage, not programs.** `akimbo.serve_together` runs several servers as threads of one program. The capabilities they share are `shareable`, so Blood refuses a storage that threads can't share. Decided on 29 December 2026. Separate programs would each need their own copy of every account, and a look at the file on every read.
 - **Access can't be skipped or faked.** A workflow that needs a `Customer` says so in its signature, and a request only brings one inside a `By`, which only Akimbo can make:
 
 ```rust
@@ -135,6 +136,8 @@ Where Blood differs from F#: `needs` replaces passing dependencies as function p
 - A domain failure becomes a problem in `wire.blood`, through a `match`. A new failure won't compile until someone decides what callers are told.
 - One file per workflow. Everything it needs to be understood sits together.
 - Commands return events. Turning events into a response or a saved record happens at the edge.
+- Shared storage keeps six promises, on however many servers: a yes is on disk; one email has one account and ids never repeat; what you were told, every server can read; nobody sees what isn't saved yet; a save that fails changes nothing, and if we can't be sure of that, saving stops until a restart; one program per file, and a damaged file stops the start.
+- Storage has two locks. One is held to decide and save, the other only to read or add to what's already on disk, so reading never waits for the disk.
 - An event is saved before the caller hears about it. If saving fails, the reply is `Reply.broken(why)`: a plain 500. Akimbo prints the reason to the server's own log.
 - Storage has its own shapes on disk, and reads old lines through the domain's own checks. It can't see the wire, HTTP or Akimbo.
 - Operations use the business's words: `register_account`, not `add_user`.
@@ -236,7 +239,9 @@ Known limits:
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
-- Only one server can use the `accounts` file. Running one per core needs storage that several can share, and it must still decide and save as one step.
+- Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
+- **A save holds up everyone else on the same server,** because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores.
+- `akimbo.serve`, which keeps the keys of `SignedBy` fresh, still runs one server.
 - **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
@@ -257,7 +262,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 | `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood`, `probe.blood` | `contract` |
 | `mask.blood`, `recording.blood` | `recording`, for apps that want it |
 | `jwt.blood`, `ring.blood`, `keyring.blood` | `jwt`, for apps that want it |
-| `table.blood`, `serve.blood` | `http` |
+| `table.blood`, `serve.blood`, `together.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
 | `effect.blood`, `fetch.blood`, `openapi.blood`, `change.blood` | `publishing` |
@@ -279,7 +284,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what
 5. The recorded HTTP and MCP requests get the same answers
 6. Both clients and the official MCP client work against a live server
-7. An account survives `kill -9`, and a second server can't open the same file
+7. An account survives `kill -9`, also in the middle of a race for the same emails on several servers. A second program can't open the same file, or share the port
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does

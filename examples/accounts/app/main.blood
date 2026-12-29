@@ -25,6 +25,10 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
     RegisterAccount.operation().post("/accounts").created(),
 ], [FindAccount.operation().tool()])
 
+fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { domain.LoadAccount, storage.SignUp, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+    provide { Accounts, akimbo.Server(API) } { door.serve() }
+}
+
 layer Accounts: akimbo.Api needs { domain.LoadAccount, storage.SignUp } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused, akimbo.Invalid } { run(Route.parse(call)?)? }
 }
@@ -65,14 +69,14 @@ pub fn main() -> u8 {
         }
         let path = std.sys.Env.var("ACCOUNTS_FILE") ?? "accounts.jsonl"
         let why = try {
-            provide { storage.LogFile(path), Accounts, akimbo.Server(API) } { http.serve(8096)? }
+            // One for each core, and never fewer than four, because a save holds up the server that makes it.
+            provide { storage.LogFile(path), std.tasks.PoolTasks } { akimbo.serve_together(8096, std.num.max(std.tasks.Tasks.width(), 4), |door| serve(door))? }
             return 0
         } catch {
             storage.CantOpen.InUse => "another server is using ${path}"
             storage.CantOpen.Damaged { line } => "line ${line} of ${path} is damaged, so nothing was started"
             storage.CantOpen.Disk { why } => why
-            std.sys.IoError { path: at, kind } => "${std.sys.IoError { path: at, kind }}"
-            bad => "$bad"
+            akimbo.DoorsClosed { why } => why
         }
         std.sys.Stdio.eprintln("accounts: ${why}")
         1

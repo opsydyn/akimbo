@@ -86,6 +86,9 @@ step "Accounts survive a crash"
 stop
 python3 conformance/crash.py "$APP"
 
+step "Accounts survive a race, on several servers"
+python3 conformance/race.py "$APP"
+
 step "Recordings hold nobody"
 python3 conformance/recordings.py build/orders
 

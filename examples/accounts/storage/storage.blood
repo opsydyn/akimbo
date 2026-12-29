@@ -2,7 +2,7 @@
 /// The workflows know none of this. A sign-up is decided and saved as one step, so nobody can slip in between.
 namespace accounts.storage
 
-pub service SignUp { fn register(form: accounts.domain.Registration) -> accounts.domain.AccountRegistered fails { NotRegistered } }
+pub shareable service SignUp { fn register(form: accounts.domain.Registration) -> accounts.domain.AccountRegistered fails { NotRegistered } }
 /// Refused by the domain, or not saved. The reason for the second goes to our own log, never to a caller.
 pub enum NotRegistered { Refused(accounts.domain.RegisterFailed), NotSaved }
 
@@ -40,11 +40,16 @@ priv fn read_line(raw: [u8]) -> accounts.domain.AccountRegistered fails { Unread
 
 // The file
 
+/// What the file says when we start.
+priv struct Replayed { accounts: accounts.domain.Accounts, end: u64 }
 /// `end` is where the last whole line stops. `sound` turns false if we no longer know what's on disk.
-priv struct Log { accounts: accounts.domain.Accounts, end: u64, sound: bool }
+priv struct Log { end: u64, sound: bool }
+/// Whoever holds `log` decides and saves, one at a time. `known` is only what's safely on disk, so reading it never waits for the disk.
+/// Always take `log` before `known`.
+priv struct Held { log: std.sync.Mutex<Log>, known: std.sync.Mutex<accounts.domain.Accounts> }
 
-priv fn replay(bytes: [u8]) -> Log fails { CantOpen } {
-    let log = Log { accounts: accounts.domain.Accounts.none(), end: 0, sound: true }
+priv fn replay(bytes: [u8]) -> Replayed fails { CantOpen } {
+    let log = Replayed { accounts: accounts.domain.Accounts.none(), end: 0 }
     let line: u64 = 0
     while log.end < bytes.len() {
         let rest = bytes[log.end..bytes.len()]
@@ -78,7 +83,7 @@ priv fn open_file(path: str) -> std.os.Fd needs { std.sys.Fs } fails { CantOpen 
 priv fn folder(path: str) -> str { let up = std.path.parent(path) ?? ""; if up == "" { "." } else { up } }
 
 /// Takes the file for ourselves, reads it, and drops a last line that was never finished.
-priv fn start(path: str, fd: std.os.Fd) -> std.sync.Mutex<Log> needs { std.sys.Fs } fails { CantOpen } {
+priv fn start(path: str, fd: std.os.Fd) -> Held needs { std.sys.Fs } fails { CantOpen } {
     std.sys.Fs.lock(fd, .ExclusiveNonBlocking) catch { _ => fail CantOpen.InUse }
     try {
         let bytes = std.sys.Fs.read(path)?
@@ -86,7 +91,7 @@ priv fn start(path: str, fd: std.os.Fd) -> std.sync.Mutex<Log> needs { std.sys.F
         if log.end < bytes.len() { std.sys.Fs.truncate(fd, log.end)? }
         std.sys.Fs.sync(fd, .Stable)?
         std.sys.Fs.sync_dir_os(std.path.OsPath.from_str(folder(path)))?
-        std.sync.Mutex.new(move log)
+        Held { log: std.sync.Mutex.new(Log { end: log.end, sound: true }), known: std.sync.Mutex.new(move log.accounts) }
     } catch {
         std.sys.IoError { path: at, kind } => fail CantOpen.Disk { why: "${std.sys.IoError { path: at, kind }}" }
         bad => fail bad
@@ -103,20 +108,28 @@ priv fn undo(fd: std.os.Fd, end: u64) -> bool needs { std.sys.Fs } {
     (try { std.sys.Fs.truncate(fd, end)?; std.sys.Fs.sync(fd, .Stable)? }).is_ok()
 }
 
+priv fn let_go(move held: Held) {
+    let Held { log, known } = move held
+    let _ = std.sync.Mutex.into_inner(move log)
+    let _ = std.sync.Mutex.into_inner(move known)
+}
+
 pub layer LogFile(path: str): accounts.domain.LoadAccount, SignUp needs { std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
     let fd: std.os.Fd = open_file(path)?
     defer std.sys.Fs.close_quiet(move fd)
-    let log: std.sync.Mutex<Log> = start(path, fd)?
+    let held: Held = start(path, fd)?
+    defer let_go(move held)
 
-    fn by_id(id: accounts.domain.AccountId) -> Option<accounts.domain.Account> { log.with { mut l => l.accounts.find(id) } }
+    fn by_id(id: accounts.domain.AccountId) -> Option<accounts.domain.Account> { held.known.with { mut all => all.find(id) } }
     fn register(form: accounts.domain.Registration) -> accounts.domain.AccountRegistered fails { NotRegistered } {
-        let done: std.Result<accounts.domain.AccountRegistered, NotRegistered> = log.with { mut l => try decide_and_save(fd, mut l, form) }
+        let done: std.Result<accounts.domain.AccountRegistered, NotRegistered> = held.log.with { mut l => try decide_and_save(fd, mut l, held.known, form) }
         done?
     }
 }
 
-priv fn decide_and_save(fd: std.os.Fd, mut log: Log, form: accounts.domain.Registration) -> accounts.domain.AccountRegistered needs { std.sys.Fs, std.sys.Stdio } fails { NotRegistered } {
-    let event = accounts.domain.register(log.accounts, form) catch { bad => fail NotRegistered.Refused(bad) }
+priv fn decide_and_save(fd: std.os.Fd, mut log: Log, known: std.sync.Mutex<accounts.domain.Accounts>, form: accounts.domain.Registration) -> accounts.domain.AccountRegistered needs { std.sys.Fs, std.sys.Stdio } fails { NotRegistered } {
+    let decided: std.Result<accounts.domain.AccountRegistered, accounts.domain.RegisterFailed> = known.with { mut all => try accounts.domain.register(all, form) }
+    let event = match decided { .Ok(event) => event, .Err(bad) => fail NotRegistered.Refused(bad) }
     if !log.sound {
         std.sys.Stdio.eprintln("accounts: not saving until a restart")
         fail NotRegistered.NotSaved
@@ -128,6 +141,6 @@ priv fn decide_and_save(fd: std.os.Fd, mut log: Log, form: accounts.domain.Regis
         fail NotRegistered.NotSaved
     } }
     log.end += line.len()
-    let _ = log.accounts.add(event)
+    let _ = known.with { mut all => all.add(event) }
     event
 }

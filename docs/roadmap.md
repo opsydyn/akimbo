@@ -149,6 +149,7 @@ Decisions:
 - **App authors write only the kind, the title and the domain fields.** `ProblemType`, `Title` and `Status` are newtypes with private fields. HTTP makes the status from the kind and uses it for both the body and the response, so the two can't disagree.
 - **Status belongs to HTTP.** Agents get the same problem over MCP without it.
 - **Unexpected failures and unknown paths have no `type`**, which RFC 9457 reads as `about:blank`, and never include internals.
+- **What breaks on the agents' side stays in our log too.** The agent only hears "Internal Server Error".
 - **Unreadable input** is one `Invalid` problem with an `errors` list. Each entry has a `detail` and, when known, a `pointer` such as `#/email`.
 - **A problem can't reuse a standard name** such as `status` or `detail` for its own field. `akimbo.mistakes` reports it.
 

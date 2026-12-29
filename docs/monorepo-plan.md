@@ -241,6 +241,7 @@ Known limits:
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
+- **One tool that MCP can't describe stops all of them.** MCP wants a tool to take an object, and an enum without data is only a word. `akimbo.mistakes` doesn't notice yet, so agents get a 500, and our log names the tool.
 - Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
 - **A save holds up everyone else on the same server,** because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores.
 - **On a Mac, one of several servers probably gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. Not tried, see `handoff.md`.

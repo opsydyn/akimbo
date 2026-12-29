@@ -1,0 +1,64 @@
+/// What our page at `/docs` says. `conformance/browser/explorer.mjs` uses it.
+namespace rooms.explorer
+
+/// Which <b>one</b> & "why"?
+///
+/// More about it, with a </section> in it.
+@derive(akimbo.Query)
+struct Odd { page: Option<bool>, half: f64, id: rooms.newtypes.Id }
+/// Tell a secret.
+@derive(akimbo.Command)
+struct Whisper { words: Vec<str> }
+@derive(akimbo.Problems)
+enum WhisperFailed { TooLoud { by: u32 } }
+impl akimbo.Failure for WhisperFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .TooLoud => .Conflict("Too <loud>") } } }
+impl akimbo.Answers<Vec<str>, akimbo.Never> for Odd {}
+impl akimbo.Answers<rooms.Booking, WhisperFailed> for Whisper {}
+struct Friend {}
+impl akimbo.Caller for Friend {
+    fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("secrets:hear"), akimbo.Scope.of("secrets:tell")] }
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Friend {}) }
+}
+@derive(akimbo.Routes)
+enum Route { Odd(Odd), Whisper(akimbo.By<Friend, Whisper>) }
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "a<b", version: "1" }, [
+    Odd.operation().get("/odd/{id}"),
+    Odd.operation().query("/odd/{id}"),
+], [Whisper.operation().tool()])
+
+layer Quiet: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("nothing here") } }
+priv fn shown(table: akimbo.Table, path: str) -> str needs { std.sys.Stdio } {
+    provide { NoOne, Quiet, akimbo.Guarded(table) } { std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) }
+}
+layer NoOne: akimbo.SignIn {
+    fn claims(token: akimbo.Token) -> Option<akimbo.Claims> { .None }
+    fn home() -> Option<akimbo.Home> { .None }
+}
+
+test "our page says everything the table knows, safely" {
+    provide { std.sys.Stdio.Null } {
+        let page = shown(API.documented(), "/docs")
+        for line in [
+            "<h1>a&lt;b</h1>"
+            "<h2>Which &lt;b&gt;one&lt;/b&gt; &amp; &quot;why&quot;?</h2>\n<p class=\"about\">More about it, with a &lt;/section&gt; in it.</p>\n<p class=\"address\"><b>GET</b> /odd/{id}</p>\n<p class=\"address\">or <b>QUERY</b> /odd/{id}</p>\n<p class=\"who\">Open to anyone.</p>"
+            "<option value=\"\">Leave out</option><option>true</option><option>false</option>"
+            "id <small>Id, in the path</small><input id=\"odd-id\" name=\"id\" data-in=\"path\" data-brand=\"Id\" required"
+            "Only agents can ask this. It has no address."
+            "Your token needs <code>secrets:hear secrets:tell</code>."
+            "rows=\"2\">[&quot;&quot;]</textarea>"
+            "<pre class=\"type\" tabindex=\"0\">{\n  id: BookingId\n  slot: {\n    from: number\n    to: number\n  }\n}</pre>"
+            "<td>409</td><td><code>TooLoud</code></td><td>Too &lt;loud&gt;</td>"
+        ] { assert page.contains(line) }
+        assert !page.contains("<b>one") && !page.contains("Too <loud>")
+    }
+}
+
+test "an app picks its page, and each brings only what it needs" {
+    provide { std.sys.Stdio.Null } {
+        assert shown(API.documented(), "/docs") == shown(API.documented(.Akimbo), "/docs")
+        assert !shown(API.documented(), "/docs").contains("cdn.") && shown(API.documented(), "/docs.css").contains("--blood")
+        let scalar = shown(API.documented(.Scalar), "/docs")
+        assert scalar.contains("@scalar/api-reference") && shown(API.documented(.Scalar), "/docs.js").contains("404")
+        for by in [akimbo.Explorer.Akimbo, akimbo.Explorer.Scalar] { assert shown(API.documented(by), "/openapi.json") == akimbo.openapi(API) }
+    }
+}

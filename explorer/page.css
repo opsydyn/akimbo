@@ -1,0 +1,60 @@
+@font-face { font-family: Jersey; src: url(@JERSEY@) format("woff2") }
+:root { color-scheme: dark; --ground: #120b09; --wall: #241613; --line: #4a2f27; --ink: #f1e2c6; --soft: #c4ab8d; --stone: #463c35; --lit: #7d7165; --shade: #261f1b; --blood: #a51216; --wet: #ff6a5e; --brass: #e9b44c; --pixel: Jersey, ui-monospace, monospace; --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace }
+* { box-sizing: border-box; min-width: 0 }
+html { scroll-padding: 16px 0 120px }
+body { margin: 0; background: var(--ground); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; padding-bottom: 116px; overflow-x: clip }
+a { color: inherit } small { color: var(--soft); font-size: .85rem } code, pre { font: .875rem/1.5 var(--mono) } code { color: var(--brass) }
+h1, h2, h3, p { margin: 0 }
+h1 { font: 400 2.5rem/1 var(--pixel); overflow-wrap: anywhere } h2 { font: 400 2.5rem/1 var(--pixel); text-wrap: balance } h3 { font: 400 1.5rem/1.1 var(--pixel); margin: 1.5rem 0 .5rem }
+.unseen { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap }
+:focus-visible { outline: 3px solid var(--brass); outline-offset: 2px }
+button, input, select, textarea { font: inherit; color: inherit }
+button { cursor: pointer }
+input, select, textarea { display: block; width: 100%; min-height: 44px; padding: .55rem .7rem; margin-top: .25rem; background: #000; border: 2px solid var(--line); border-radius: 0 }
+textarea { font: .9rem/1.5 var(--mono); resize: vertical } ::placeholder { color: #9a8772 }
+label { display: block; margin: .9rem 0 }
+.wrong { border-color: var(--wet) } .told { color: var(--wet); font-size: .9rem; margin-top: .3rem }
+
+/* The operations, numbered like weapons */
+header { padding: 1.25rem; background: #000 }
+.logo { display: block; width: 270px; height: auto; max-width: 100%; image-rendering: pixelated; margin: 0 auto 1rem }
+header p { color: var(--soft); margin: .5rem 0 1rem }
+nav ol { list-style: none; padding: 0; margin: 1rem 0 }
+nav a { display: grid; grid-template-columns: 1.4rem 3.9rem 1fr auto; gap: .3rem; align-items: baseline; padding: .55rem .5rem; text-decoration: none; border: 2px solid transparent; line-height: 1.3 }
+nav a::before { content: attr(data-key); font: 1.25rem/1 var(--pixel); color: var(--soft) }
+nav b { font: 1.15rem/1 var(--pixel); color: var(--brass) } nav a:hover { background: var(--ground) }
+nav a[aria-current] { background: var(--ground); border-color: var(--blood) }
+.lock { width: 12px; height: 14px; align-self: center; background: linear-gradient(var(--brass), var(--brass)) 0 100% / 12px 8px no-repeat; position: relative }
+.lock::before { content: ""; position: absolute; inset: 0 2px 7px; border: 2px solid var(--brass); border-bottom: 0 }
+.calm { background: none; border: 2px solid var(--line); padding: .5rem .8rem; min-height: 44px }
+.keys { font-size: .85rem } kbd { font: 1.05rem/1 var(--pixel); color: var(--ink); background: var(--shade); padding: .1rem .35rem }
+
+main { padding: 1.25rem }
+section { display: flex; flex-direction: column; gap: 1.1rem; max-width: 74rem }
+section[hidden]:not([hidden=until-found]) { display: none } section[hidden=until-found] { gap: 0 }
+.left, .right { display: contents } .head { order: 1 } .scene { order: 2 } .ask { order: 3 } .got { order: 4 }
+.address { font: 1rem/1.5 var(--mono); margin-top: .6rem; overflow-wrap: anywhere } .address b { color: var(--brass) } .about { margin-top: .6rem } .who { margin-top: .5rem; color: var(--soft) }
+.scene canvas { display: block; width: 100%; image-rendering: pixelated; border: 4px solid; border-color: var(--lit) var(--shade) var(--shade) var(--lit) }
+pre { margin: 0; padding: .9rem; background: var(--wall); overflow-x: auto; white-space: pre-wrap; overflow-wrap: anywhere }
+.tabs { display: flex; flex-wrap: wrap; gap: 2px; margin-top: 1.2rem } .tabs button { background: none; color: var(--soft); border: 0; padding: .3rem .7rem; min-height: 44px; font: 1.25rem/1 var(--pixel) } .tabs [aria-pressed=true] { background: var(--wall); color: var(--brass) } .code { position: relative } .copy { position: absolute; top: 6px; right: 6px; min-height: 44px; padding: 0 .8rem; background: var(--ground); border: 2px solid var(--line); font: 1.15rem/1 var(--pixel) } .code pre { padding-right: 5.5rem }
+.answers { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(17rem, 100%), 1fr)); gap: .8rem }
+.answer h3 { margin: 0 0 .4rem; display: flex; justify-content: space-between; gap: 1rem } .answer h3 small { font-size: 1.15rem } .answer.bad h3 span { color: var(--wet) }
+.verdict { margin-bottom: .7rem } details { margin-top: .4rem; color: var(--soft) } summary { cursor: pointer; padding: .4rem 0 }
+table { width: 100%; border-collapse: collapse } th { text-align: left; font: 400 1.15rem/1 var(--pixel); color: var(--soft) } td, th { padding: .5rem .6rem .5rem 0; border-bottom: 2px solid var(--line); vertical-align: top } tr.now { background: #3c1614 }
+.seen { display: inline-block; font: 1.05rem/1 var(--pixel); color: var(--ink); background: var(--blood); padding: .15rem .4rem; margin-left: .4rem }
+.log { list-style: none; padding: 0; margin: 0 } .log button { width: 100%; min-height: 44px; display: flex; gap: .8rem; flex-wrap: wrap; text-align: left; background: none; border: 0; border-bottom: 2px solid var(--line); padding: .5rem 0 } .log time, .log i { color: var(--soft); font-style: normal } .log .bad { color: var(--wet) }
+
+/* The bar at the bottom: what happened, which hands, and the one button that matters */
+#akimbo--bar { position: fixed; z-index: 2; inset: auto 0 0; padding: 8px max(8px, env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left)); display: flex; justify-content: center; align-items: stretch; gap: 8px; background: var(--stone); border-top: 4px solid var(--lit); box-shadow: inset 0 -4px var(--shade); font-family: var(--pixel) }
+#akimbo--bar > * { min-height: 76px } #akimbo--bar canvas { image-rendering: pixelated; display: block }
+.cell { display: grid; align-content: center; justify-items: center; min-width: 84px; padding: 0 10px; background: var(--shade); border: 3px solid; border-color: #17120f var(--lit) var(--lit) #17120f; line-height: 1; font-size: 1.1rem; color: var(--soft) } .cell output, .cell strong { font: 2.3rem/1 var(--pixel); color: var(--ink) } .cell.bad output { color: var(--wet) }
+button.cell { font-family: var(--pixel) } .face { padding: 0; min-width: 76px }
+.hand, #akimbo--send { font: 1.35rem/1 var(--pixel); border: 3px solid; border-color: var(--lit) #17120f #17120f var(--lit); background: var(--stone) }
+.hand { width: 92px; display: grid; justify-items: center; align-content: center; gap: 2px; color: var(--soft) } .hand img { height: 46px } .agent img { transform: scaleX(-1) }
+.hand[aria-pressed=true] { background: #6a2320; color: var(--ink); border-color: #17120f var(--lit) var(--lit) #17120f } .hand:disabled { opacity: .45; cursor: default }
+#akimbo--send { min-width: 130px; font-size: 2.2rem; background: var(--blood); color: #fff8ea; border-color: #ef5a50 #5c0a0e #5c0a0e #ef5a50 } #akimbo--send:active { border-color: #5c0a0e #ef5a50 #ef5a50 #5c0a0e } #akimbo--send[aria-disabled=true] { filter: grayscale(.7) }
+.calmly .scene, .calmly .face { display: none }
+@media (min-width: 64rem) { body { display: grid; grid-template-columns: 20rem minmax(0, 1fr) } header { min-height: 100vh; position: sticky; top: 0; align-self: start; max-height: 100vh; overflow: auto; padding-bottom: 130px; scroll-padding-bottom: 130px } main { padding: 1.75rem 2rem } section { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 0 2.25rem; align-items: start } .left, .right { display: grid; gap: 1.1rem } }
+@media (max-width: 63.99rem) { header { padding-bottom: .5rem } header { display: grid; grid-template-columns: 135px 1fr; gap: 0 1rem; align-items: center } header > * { grid-column: 1 / -1 } header .logo { grid-column: 1; grid-row: 1 / 3; margin: 0; image-rendering: auto } header h1 { grid-column: 2; align-self: end; font-size: 2rem } header h1 + p { grid-column: 2; align-self: start; margin: .2rem 0 0; font-size: .9rem } #akimbo--find { margin-top: .9rem } .calm { justify-self: start } header > label { display: none } nav ol { display: flex; overflow-x: auto; margin: .8rem -1.25rem 0; padding: 0 1.25rem .6rem; gap: 6px } nav li { flex: 0 0 13.5rem } nav a { height: 100%; align-content: start; border-color: var(--line); grid-template-columns: auto 1fr auto } nav a::before { display: none } nav a span { grid-column: 1 / -1; grid-row: 2 } nav .lock { grid-column: 3; grid-row: 1 } nav .lock { align-self: start } nav .lock span { grid-row: auto } .keys { display: none } h2 { font-size: 2.1rem } }
+@media (max-width: 45rem) { #akimbo--bar { gap: 5px } #akimbo--bar > * { min-height: 68px } .face, .time, .key, .tally { display: none } .cell { min-width: 62px; padding: 0 6px } .hand { width: 72px; font-size: 1.15rem } .hand img { height: 40px } #akimbo--send { flex: 1; min-width: 88px } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important } }

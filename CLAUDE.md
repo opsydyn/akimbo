@@ -35,6 +35,7 @@ blood lint
 ## When something changes
 
 - **A new public type in the framework:** give it a term in `docs/language.md`. If none fits, ask before inventing one.
+- **The explorer's look or code:** edit `explorer/`, never `explorer_files.blood`. `./check --update` packs it.
 - **A new file:** put it in a layer in `docs/context-map.md`.
 - **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **A line in `conformance/access/`:** it changes who can ask for what. Never accept it without asking first.

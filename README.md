@@ -1,8 +1,10 @@
 # Akimbo
 
+<img src="explorer/art/word.png" width="405" alt="Akimbo, in bone letters over two crossed sawn-off shotguns">
+
 An HTTP framework for [Blood](https://github.com/anomalyco/blood). Describe an operation once and it serves people over HTTP and agents over MCP, with typed errors and generated TypeScript clients.
 
-**A prototype. Not for production:** there is no access control yet.
+**A prototype. Not for production:** the cryptography underneath hasn't been audited, and anything may still change.
 
 ```rust
 /// Look up one account by id.
@@ -64,7 +66,13 @@ provide { http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { 
 akimbo.Server(API.documented())
 ```
 
-This puts an OpenAPI document at `/openapi.json`, and a page to read and try the API at `/docs`. Anyone who can reach your server can see them, so it's off until you ask.
+This puts a page to read and try the API at `/docs`, and an OpenAPI document at `/openapi.json`. Anyone who can reach your server can see them, so it's off until you ask.
+
+The page is Akimbo's own. One gun asks over HTTP and the other as an agent, and with both you see whether they get the same answer. It loads nothing from elsewhere, and has a calm mode for quieter offices. If you'd rather have [Scalar](https://scalar.com), say so:
+
+```rust
+akimbo.Server(API.documented(.Scalar))
+```
 
 `akimbo.openapi(API)` prints an OpenAPI 3.2 document from the same table, without serving anything. See `conformance/openapi`.
 

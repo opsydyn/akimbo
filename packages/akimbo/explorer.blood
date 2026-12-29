@@ -1,0 +1,124 @@
+/// A page for reading and trying an API. Ours is made from the table, as ordinary HTML, so a browser can search it, translate it and read it aloud.
+/// What it looks like and how it asks are in `explorer/`.
+namespace akimbo
+
+/// Which page to show at `/docs`: our own, or Scalar, which many people already know.
+@derive(Copy, Eq, Show)
+pub enum Explorer { Akimbo, Scalar }
+
+/// Shows a page to read and try the API at `/docs`, and its OpenAPI document at `/openapi.json`.
+/// Anyone who can reach the server can read both, including which operations are closed and to whom.
+pub fn Table.documented(t: Table, by: Explorer = .Akimbo) -> Table {
+    let pages: Vec<Page> = [Page { path: "/openapi.json", media: JSON, text: openapi(t), policy: "default-src 'none'" }]
+    match by {
+        .Akimbo => {
+            pages.push(Page { path: "/docs", media: "text/html; charset=utf-8", text: explorer(t), policy: OUR_POLICY })
+            pages.push(Page { path: "/docs.js", media: "text/javascript; charset=utf-8", text: EXPLORER_CODE, policy: "default-src 'none'" })
+            pages.push(Page { path: "/docs.css", media: "text/css; charset=utf-8", text: EXPLORER_STYLE, policy: "default-src 'none'" })
+        }
+        .Scalar => pages.push(Page { path: "/docs", media: "text/html; charset=utf-8", text: reference(t), policy: SCALAR_POLICY })
+    }
+    t.showing(pages)
+}
+/// People paste tokens here, so the page may talk to this server and to nobody else.
+priv const OUR_POLICY: str = "default-src 'none'; script-src 'self'; style-src 'self'; font-src data:; img-src data:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+
+fn explorer(t: Table) -> str {
+    let c = t.contract()
+    let (menu, parts) = ("", "")
+    for op in c.operations() {
+        let name = op.name.text()
+        let address = address_of(t, op)
+        let locked = op.access is .Only { .. }
+        menu.push("<li><a href=\"#${name}\"><b>${match address { .Some(b) => b.method.name(), .None => "AGENT" }}</b> <span>${in_html(first_line(op.about))}</span>${if locked { " <i class=\"lock\" title=\"Needs a token\"><span class=\"unseen\">Needs a token</span></i>" } else { "" }}</a></li>\n")
+        parts.push(op.section(t, address))
+    }
+    let title = in_html(c.app().name)
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>${title}</title>\n<link rel=\"icon\" href=\"${EXPLORER_ICON}\">\n<link rel=\"stylesheet\" href=\"/docs.css\">\n<script src=\"/docs.js\" defer></script>\n</head>\n<body>\n<header>\n<img class=\"logo\" src=\"${EXPLORER_LOGO}\" width=\"270\" height=\"178\" alt=\"Akimbo\">\n<h1>${title}</h1>\n<p>Version ${in_html(c.app().version)}. <a href=\"/openapi.json\">OpenAPI document</a></p>\n<label for=\"akimbo--find\">Find an operation</label>\n<input id=\"akimbo--find\" type=\"search\" autocomplete=\"off\">\n<nav aria-label=\"Operations\"><ol>\n${menu}</ol></nav>\n</header>\n<main>\n${parts}</main>\n</body>\n</html>\n"
+}
+priv fn first_line(about: str) -> str { std.text.split(about, "\n")[0].clone() }
+priv fn the_rest(about: str) -> str {
+    let lines = std.text.split(about, "\n")
+    let out = ""
+    for i in 1..lines.len() { if lines[i] != "" { out.push("<p class=\"about\">${in_html(lines[i])}</p>\n") } }
+    out
+}
+priv fn address_of(t: Table, op: Described) -> Option<Binding> {
+    for b in t.bindings() { if b.op.name == op.name { return .Some(b.clone()) } }
+    .None
+}
+priv fn Binding.place_of(b: Binding, field: str) -> str {
+    for each in b.slots { if each.field() == field { return match each.from() { .Path => "path", .Query => "query", .Body => "body" } } }
+    "body"
+}
+
+priv fn Described.section(op: Described, t: Table, address: Option<Binding>) -> str {
+    let name = op.name.text()
+    let tool = t.contract().tools().any({ each => each.operation().name == op.name })
+    let scopes = match op.access { .Anyone => "", .Only { scopes, .. } => std.text.join(scopes.map({ s => s.text().to_owned() }), " ") }
+    let who = match op.access { .Anyone => "Open to anyone.", .Only { .. } => "Locked. Your token needs <code>${in_html(scopes)}</code>." }
+    let fields = ""
+    if Shape.of(op.input) is .OneOf(all) {
+        let ways = std.text.join(all.map({ each => "<option value=\"${in_html(sample(each))}\">${in_html(one_line(each))}</option>" }), "")
+        fields.push("<label>Which one<select data-fills=\"${name}-all\">${ways}</select></label>\n<label>As JSON<textarea id=\"${name}-all\" data-in=\"all\" data-kind=\"json\" rows=\"2\" required>${in_html(sample(all[0]))}</textarea></label>\n")
+    } else {
+        for each in shape_fields(op.input) {
+            let place = match address { .Some(b) => b.place_of(each.name), .None => "body" }
+            fields.push(field_input(name, each, place))
+        }
+    }
+    let (method, path, also) = match address { .Some(b) => (b.method.name(), b.path.text(), t.other_addresses(b)), .None => ("", "", "") }
+    let shown = if path == "" { "Only agents can ask this. It has no address." } else { "<b>${method}</b> ${in_html(path)}" }
+    let fails = ""
+    for each in told_by(op) { fails.push("<tr data-problem=\"${in_html(each.name)}\"><td>${each.status}</td><td><code>${in_html(each.name)}</code></td><td>${in_html(each.title)}</td></tr>\n") }
+    "<section id=\"${name}\" data-method=\"${method}\" data-path=\"${in_html(path)}\" data-scopes=\"${in_html(scopes)}\" data-tool=\"${tool}\" data-command=\"${op.purpose is .Command}\">\n<h2>${in_html(first_line(op.about))}</h2>\n${the_rest(op.about)}<p class=\"address\">${shown}</p>\n${also}<p class=\"who\">${who}</p>\n<form>\n${if fields == "" { "<p>Nothing to fill in.</p>\n" } else { fields }}</form>\n<h3>What it answers</h3>\n<pre class=\"type\" tabindex=\"0\">${in_html(pretty(op.answer, ""))}</pre>\n<h3>How it can fail</h3>\n<table><thead><tr><th>Status</th><th>Name</th><th>What it says</th></tr></thead><tbody>\n${fails}</tbody></table>\n</section>\n"
+}
+priv fn Table.other_addresses(t: Table, first: Binding) -> str {
+    let out = ""
+    for b in t.bindings() { if b.op.name == first.op.name && !(b.method == first.method && b.path == first.path) { out.push("<p class=\"address\">or <b>${b.method.name()}</b> ${in_html(b.path.text())}</p>\n") } }
+    out
+}
+priv fn field_input(op: str, f: ShapeField, place: str) -> str {
+    let given = f.shape.present()
+    let brand = match given { .Newtype { name, .. } => " data-brand=\"${name}\"", _ => "" }
+    let id = "${op}-${f.name}"
+    let about = "${in_html(f.name)} <small>${one_line(given)}, in the ${place}${if f.required { "" } else { ", may be left out" }}</small>"
+    let common = "id=\"${in_html(id)}\" name=\"${in_html(f.name)}\" data-in=\"${place}\"${brand}${if f.required { " required" } else { "" }}"
+    let blank = if f.required { "" } else { "<option value=\"\">Leave out</option>" }
+    let input = match given.plainly() {
+        .Choice(words) => "<select ${common} data-kind=\"text\">${blank}${std.text.join(words.map({ w => "<option>${in_html(w)}</option>" }), "")}</select>"
+        .Truth => "<select ${common} data-kind=\"json\">${blank}<option>true</option><option>false</option></select>"
+        .Text => "<input ${common} data-kind=\"text\" autocomplete=\"off\">"
+        .Whole { .. } => "<input ${common} data-kind=\"json\" inputmode=\"numeric\" autocomplete=\"off\">"
+        .Fraction => "<input ${common} data-kind=\"json\" inputmode=\"decimal\" autocomplete=\"off\">"
+        other => "<textarea ${common} data-kind=\"json\" rows=\"2\">${in_html(sample(other))}</textarea>"
+    }
+    "<label for=\"${in_html(id)}\">${about}${input}</label>\n"
+}
+
+// Shapes for people to read
+
+priv fn one_line(s: Shape) -> str { plain_type(s).replace("readonly ", "").replace("ReadonlyArray<", "Array<") }
+/// The same, with every field on a line of its own.
+priv fn pretty(s: Shape, indent: str) -> str {
+    match s {
+        .Fields(all) => {
+            let inner = "${indent}  "
+            "{\n${std.text.join(all.map({ f => "${inner}${plain_key(f.name)}${if f.required { "" } else { "?" }}: ${pretty(f.shape, inner)}\n" }), "")}${indent}}"
+        }
+        .OrNull(value) => "${pretty(value[0], indent)} | null"
+        _ => one_line(s)
+    }
+}
+/// Something to start from, as JSON.
+priv fn sample(s: Shape) -> str {
+    match s {
+        .Text => "\"\"", .Whole { .. } | .Fraction => "0", .Truth => "false", .Anything => "null", .Named(_) => "{}"
+        .Choice(words) => std.json.encode(words[0])
+        .List(each) => "[${sample(each[0])}]"
+        .Fields(all) => "{${std.text.join(all.map({ f => "${std.json.encode(f.name)}:${sample(f.shape)}" }), ",")}}"
+        .OneOf(all) => sample(all[0])
+        .OrNull(value) => sample(value[0])
+        .Newtype { holds, .. } => sample(holds[0])
+    }
+}

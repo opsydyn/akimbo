@@ -1,7 +1,6 @@
 // The same page in a real browser, from a site the API knows and from one it doesn't. Only a browser can tell whether CORS works.
 import assert from "node:assert/strict"
 import { once } from "node:events"
-import { readFileSync } from "node:fs"
 import { createServer } from "node:http"
 import { build } from "esbuild"
 import { chromium } from "playwright"
@@ -82,32 +81,7 @@ try {
 
   await page.goto("http://127.0.0.1:8101")
   for (const [what, answer] of Object.entries(await page.evaluate(visit, API))) assert.equal(answer, "blocked", what)
-
-  // The API's own page. Its script comes from npm here, so this doesn't lean on the CDN, but the browser still compares the fingerprint.
-  const called = [], wrong = []
-  page.on("request", (request) => { if (/^http/.test(request.url())) called.push(`${request.method()} ${request.url()}`) })
-  page.on("console", (message) => { if (message.type() === "error") wrong.push(message.text()) })
-  page.on("pageerror", (error) => wrong.push(error.message))
-  await page.route("https://cdn.jsdelivr.net/**", (route) => route.fulfill({
-    body: readFileSync(`../../build/scalar-${route.request().url().match(/@([\d.]+)\//)[1]}.js`),
-    headers: { "content-type": "text/javascript", "access-control-allow-origin": "*" }
-  }))
-  const docs = "http://localhost:8096"
-  await page.goto(`${docs}/docs`)
-  await page.getByRole("link", { name: "Look for bookings" }).first().click()
-  await page.getByRole("button", { name: "Test Request (query /bookings/search)" }).first().click()
-  const [answer] = await Promise.all([page.waitForResponse((each) => each.request().method() === "QUERY"), page.getByRole("button", { name: /^Send/ }).last().click()])
-  assert.equal(answer.status(), 200, "Scalar can send a QUERY")
-  assert.deepEqual(wrong, [])
-  assert.deepEqual(called.filter((each) => !each.includes(`${docs}/`)), [called.find((each) => each.includes("cdn.jsdelivr.net"))], "nothing else is contacted")
-
-  // A command works from our own page, and nothing typed there can be sent elsewhere.
-  const tried = await page.evaluate(async () => [
-    (await fetch("/bookings/7", { method: "DELETE" })).status,
-    await fetch("http://127.0.0.1:8101/").then(() => "sent", () => "blocked")
-  ])
-  assert.deepEqual(tried, [200, "blocked"])
-  console.log("Browser: ok, for a site we know, one we don't, and our own page")
+  console.log("Browser: ok, for a site we know and one we don't")
 } finally {
   await browser.close()
   site.close()

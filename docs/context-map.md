@@ -11,12 +11,12 @@ The contexts, what each one owns, and who may depend on whom. `./check` reads th
 | Agent | Supporting | Tools, MCP requests and results |
 | Publishing | Supporting | OpenAPI, Effect client, `fetch` client |
 | Access | Supporting | Who is calling and what they may do |
-| Explorer | Supporting, later | Browsing and trying operations, from the OpenAPI document only |
+| Explorer | Supporting | Reading an API and trying it, in a browser |
 
 - **Contract is upstream of everything** and never learns about HTTP or MCP.
 - **HTTP and Agent are siblings** and never call each other. Agent can't even see the bindings: whether an operation is a tool is part of the contract. Server joins them into one and holds no rules of its own.
 - **Blood's `http` and `mcp` packages stay out of Contract**, so a breaking Blood release can't reach it.
-- **OpenAPI is the published language** for anyone outside the repo, including our own explorer.
+- **OpenAPI is the published language** for anyone outside the repo, Scalar included. Our own explorer reads the table instead, because OpenAPI has no word for what only agents can ask. Decided on 29 December 2026.
 
 ## Layers
 
@@ -31,7 +31,8 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 | Keyring | `keyring.blood` | Tokens | `http` |
 | HTTP | `serve.blood` | Bindings | `http` |
 | Agent | `agent.blood` `plain_call.blood` | Contract | `http` `mcp` `jsonrpc` |
-| Publishing | `effect.blood` `fetch.blood` `openapi.blood` `reference.blood` `change.blood` | HTTP | `http` |
+| Publishing | `effect.blood` `fetch.blood` `openapi.blood` `change.blood` | HTTP | `http` |
+| Explorer | `explorer.blood` `explorer_files.blood` `reference.blood` | Publishing | `http` |
 | Server | `server.blood` | HTTP, Agent | `http` `mcp` `jsonrpc` |
 
 "May use" carries on down: HTTP may use Bindings, so it may use Contract too.

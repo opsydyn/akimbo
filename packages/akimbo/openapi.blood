@@ -42,8 +42,8 @@ priv const INVALID_ERRORS: str = "{\"type\":\"array\",\"items\":{\"type\":\"obje
 priv const UNEXPECTED: str = "{\"description\":\"Anything else that went wrong\",\"content\":{\"application/problem+json\":{\"schema\":{\"type\":\"object\",\"properties\":{\"type\":{\"type\":\"string\"},\"title\":{\"type\":\"string\"},\"status\":{\"type\":\"integer\"},\"detail\":{\"type\":\"string\"}},\"required\":[\"title\",\"status\"]}}}}"
 
 /// Every problem an operation can answer with, and the status that goes with it.
-priv struct Told { status: u16, name: str, title: str }
-priv fn Described.told(op: Described) -> Vec<Told> {
+struct Told { status: u16, name: str, title: str }
+fn told_by(op: Described) -> Vec<Told> {
     let all: Vec<Told> = [Told { status: Status.of(.Invalid).number(), name: "Invalid", title: INVALID }]
     if op.access is .Only { .. } {
         all.push(Told { status: Status.of(.NotSignedIn).number(), name: "NotSignedIn", title: NOT_SIGNED_IN })
@@ -115,7 +115,7 @@ priv fn Binding.document(b: Binding, id: str) -> str {
     if !parameters.is_empty() { entries.push(entry("parameters", list(parameters))) }
     if b.body() is .Some(body) { entries.push(entry("requestBody", body)) }
     let responses: Vec<str> = [entry("${b.success.number()}", response("The answer", JSON, b.op.output.encode()))]
-    for each in problem_responses(b.op.told()) { responses.push(each.clone()) }
+    for each in problem_responses(told_by(b.op)) { responses.push(each.clone()) }
     responses.push(entry("default", part("responses", "Unexpected")))
     entries.push(entry("responses", written(responses)))
     written(entries)

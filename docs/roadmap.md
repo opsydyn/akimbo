@@ -79,8 +79,9 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 
 ### 6. API explorer
 
-- [x] Stopgap: Scalar at `/docs`, from our OpenAPI document (prototype)
-- [ ] Our own explorer, built with Blood UI
+- [x] Scalar at `/docs`, from our OpenAPI document (prototype: `API.documented(.Scalar)`)
+- [x] Our own explorer, in HTML made from the table (prototype: `API.documented()`)
+- [ ] Look at Blood UI again when it puts its text in the page
 
 ## Design: errors (RFC 9457)
 
@@ -145,10 +146,10 @@ Still to do: a base address for problem types, because the RFC recommends absolu
 
 Not in it yet: the licence, and how to get a token.
 
-**Showing it.** `API.documented()` puts the document at `/openapi.json` and Scalar at `/docs`. It's off unless the app asks, because it tells anyone who can reach the server about every operation, closed ones included.
+**Showing it.** `API.documented()` puts the document at `/openapi.json` and our own explorer at `/docs`. `API.documented(.Scalar)` puts Scalar there instead. It's off unless the app asks, because it tells anyone who can reach the server about every operation, closed ones included.
 
 - Scalar's script comes from a public CDN, one exact version with its fingerprint, so a changed file won't run. The page needs the internet.
-- People paste tokens into that page, so the browser lets it talk to our server and nobody else. Scalar's chat, which would send the document away, is off.
+- People paste tokens into Scalar too, so the browser lets it talk to our server and nobody else. Scalar's chat, which would send the document away, is off.
 - Commands from the page work on `localhost`. On a real address, name it in `open_to` like any other site.
 
 ## Design: newtypes
@@ -253,22 +254,23 @@ Limits: no retries, no caching and no streaming. Pass a `signal` for a time limi
 
 ## Design: API explorer
 
-The goal is the Scalar experience, made with Blood: browse operations, read schemas, send requests, and see typed errors.
+Built. `API.documented()` shows ours at `/docs`, and `API.documented(.Scalar)` shows Scalar. The look is a crypt in a 90s first-person shooter, but every joke has a job:
 
-Only we could add:
+- **Two guns, one for each hand.** The left asks over HTTP, the right as an agent. With both, the page says whether they got the same answer. For a command it warns that it happens twice.
+- **A door for each operation.** It opens when a call works, takes the shot when it's refused, and bleeds on a 500. A padlock means it needs a token.
+- **A bar at the bottom,** with the status, the time, the key you hold, and how many of the operation's failures you've seen.
+- **Calm mode hides the crypt.** The animations also stop for anyone whose device asks for less motion.
 
-- An HTTP and MCP switch on each operation, showing what a person sends and what an agent sends
-- Every failure listed with its problem type, title, status and fields
-- Copyable Effect, `fetch` and curl examples
+And the useful parts:
 
-Building blocks in Blood: `ui`, `ui.kit` (tabs, select, dialog, accordion, toast and more), `ui.web` for the browser, plus `md` and `syntax`.
+- **It's ordinary HTML,** so find, select, translate and read aloud all work. Without JavaScript it can still be read.
+- **It reads the table, not the OpenAPI document,** which has no word for what only agents can ask.
+- **A mistake shows at its field,** if the server names one.
+- **Code to copy** for `fetch`, Effect and curl, with what you've filled in.
+- **A token stays in the page's memory.** It's never saved or shown, and the browser lets the page talk to our server and nobody else.
+- **Nothing comes from outside.** It's about 45 KB zipped, and Scalar's script about 1.4 MB. The lettering is Jersey 10, under the Open Font License.
 
-Order:
-
-1. OpenAPI 3.2 document
-2. Scalar as a stopgap, so there is something useful straight away
-3. A spike: one operation page in `ui.web`. Measure download size, text selection, find-in-page, screen reader support and phone layout
-4. Build the full explorer only if the spike holds up. Otherwise use Blood's `html` package with a little JavaScript
+Limits: tested in Chromium only. It keeps the last eight calls, until you reload. There's no light version. Commands from the page work on `localhost`; on a real address, name it in `open_to`, as with Scalar.
 
 **The spike, on 29 December 2026 with Blood v0.0.26: `ui.web` isn't ready for reading.** We made the page for `close_room` twice, in Blood UI and in plain HTML written from the table, and measured both in Chromium.
 

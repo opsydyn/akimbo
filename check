@@ -15,6 +15,10 @@ same() {
   diff "$1" "$2" || { echo "$1 has changed. If that's right, run ./check --update" >&2; exit 1; }
 }
 
+step "Explorer: packed from its source"
+python3 tools/explorer.py > build/explorer_files.blood
+same packages/akimbo/explorer_files.blood build/explorer_files.blood
+
 step "Blood: types, tests and allocation budgets"
 blood check .
 blood test
@@ -93,7 +97,10 @@ step "OpenAPI: valid, and true of the live server"
 (cd conformance/openapi && node check.mjs)
 
 step "Web pages, in a real browser"
-(cd conformance/browser && node check.mjs)
+(cd conformance/browser && node check.mjs && node explorer.mjs)
+stop
+DOCS=scalar serve build/rooms
+(cd conformance/browser && node scalar.mjs)
 stop
 
 step "Signing in, by the official MCP client"

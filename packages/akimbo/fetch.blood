@@ -35,7 +35,7 @@ pub fn fetch_client(t: Table) -> str {
 
 // Types
 
-priv fn plain_type(shape: Shape) -> str {
+fn plain_type(shape: Shape) -> str {
     match shape {
         .Text => "string"
         .Whole { .. } | .Fraction => "number"
@@ -68,7 +68,7 @@ priv fn plain_name(name: str) -> str {
     if taken.contains(name) || builtin.contains(name) { "${name}_" } else { name.clone() }
 }
 /// A field, in quotes if TypeScript needs them.
-priv fn plain_key(name: str) -> str {
+fn plain_key(name: str) -> str {
     let bytes: [u8] = name
     let plain = bytes.len() > 0 && !is_figure(bytes[0]) && !bytes.any({ b => !(is_figure(b) || (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || b == '_') })
     if plain { name.clone() } else { std.json.encode(name) }

@@ -48,7 +48,7 @@ Packages follow bounded contexts, not technical layers, and names come from the 
 - [`language.md`](language.md) holds the words: one for each idea, and the ones we've retired.
 - [`context-map.md`](context-map.md) holds the contexts, the layers inside the framework's single package, and who may use whom.
 
-`./check` reads both and fails if the code disagrees, so they're the place to make a change, not just to write one down. Add Explorer when work on it starts.
+`./check` reads both and fails if the code disagrees, so they're the place to make a change, not just to write one down.
 
 ## Layout
 
@@ -60,7 +60,9 @@ akimbo/
   setup                  installs Blood and the test clients
   check                  everything that must pass before a commit
   docs/                  this plan, the shared language, the context map, the roadmap, performance notes
-  tools/                 the check that code keeps to the language and the map
+  tools/                 the check that code keeps to the language and the map, and what packs the explorer
+  brand/                 the logo and the guns, as drawn
+  explorer/              our page at /docs: its style, its code and its small pictures
   workspace.blood        the packages, the Blood version and what dependencies may touch
   packages/
     akimbo/              the framework
@@ -95,10 +97,11 @@ Where it's going:
     http/                for people
     agent/               for agents
     publishing/          OpenAPI and clients
+    explorer/            the page at /docs
     akimbo/              joins http and agent into one server
 ```
 
-Added when needed: `packages/access`, `explorer`.
+Added when needed: `packages/access`.
 
 ## How Blood enforces it
 
@@ -184,6 +187,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Web pages are shut out unless you name their site.** `API.open_to(sites)` gives the same table, open to those. A command from any other page gets a 403 before the app sees it, so nothing happens behind anyone's back. A read still runs, because it changes nothing, but the browser keeps the answer from the page. There's no "any site".
 - **Our own page is let in on `localhost` only.** A name anyone could point at us, such as `evil.com`, would look like "the same site" too. That trick can't be played with `localhost`.
 - **What a known site may do isn't configured.** The router knows which methods an address takes, and a trusted page may send any header. Being known isn't being signed in.
+- **`/docs` is ours unless the app says `.Scalar`.** Both come from one call, `API.documented(by)`. Ours is made from the table when the server starts, so it can't fall behind. Its style and code are ordinary files in `explorer/`, packed into Blood by `tools/explorer.py`, because Blood can't put a file in a program.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
@@ -256,7 +260,8 @@ The files already divide along these lines, and `./check` keeps it that way.
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
-| `effect.blood`, `fetch.blood`, `openapi.blood`, `reference.blood`, `change.blood` | `publishing` |
+| `effect.blood`, `fetch.blood`, `openapi.blood`, `change.blood` | `publishing` |
+| `explorer.blood`, `explorer_files.blood`, `reference.blood` | `explorer` |
 
 ## Tooling
 
@@ -278,7 +283,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
-11. A page in a real browser can use the API from a site it knows, and from no other. `/docs` works and contacts nobody else
+11. A page in a real browser can use the API from a site it knows, and from no other. Our own `/docs` asks with either hand and with both, keeps a token to itself and contacts nobody else. So does Scalar's
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, and the new key works without a restart
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording

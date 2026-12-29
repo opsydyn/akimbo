@@ -39,7 +39,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Keyring | A service's keys over time: which to use now, and when to ask for newer ones | `Ring` `Keyring` |
 | Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them | `Recording` `NotARecording` `Recordable` `Tape` `Taping` `Shelf` `Folder` `Playback` `Player` `Mask` |
 | Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` `Never` |
-| Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` |
+| Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` `Told` |
 | Invalid | The problem of a request we can't read, with every mistake in it | `Invalid` `InvalidField` |
 | Pointer | Where in a request something is, such as `#/email` | `Pointer` `InputField` `Fields` |
 | Binding | How an operation is reached over HTTP: its method and path | `Binding` `Reads` `Writes` |
@@ -52,6 +52,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Tool | An operation deliberately offered to agents. It needs no address | `Tool` |
 | Server | The table, served to people and agents. `Guarded` when it has to know who is asking | `Server` `Guarded` |
 | Publication | Something generated from a contract: OpenAPI, a client, docs | Not a type yet |
+| Explorer | The page where people read an API and try it: ours or Scalar | `Explorer` |
 | Page | Something fixed that the server shows to anyone, such as a publication | `Page` |
 
 ## Retired

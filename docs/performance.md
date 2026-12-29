@@ -113,7 +113,7 @@ No code changes. Old and new in turns on 29 December 2026, on a noisy machine th
 
 On a real server nothing changed: rounds of the same version differ by 10% or more. In memory it may be a few per cent faster. Checking from nothing takes a little over half the time.
 
-**Looked at and left out: OpenSSL.** This release adds OpenSSL backends for TLS and cryptography. Fetching keys can't use the first yet, because Blood's HTTP client has no way to plug it in on Linux. The second has no RS256 or ES256. Both run C code in our process, need a new grant, and call their own bindings unaudited.
+**Looked at and left out: OpenSSL.** This release adds OpenSSL backends for TLS and cryptography. Blood's HTTP client can take another TLS backend, but we found nothing ready-made that connects this one, so we'd have to write it. The second has no RS256 or ES256. Both run C code in our process, need a new grant, and call their own bindings unaudited.
 
 ## The price of being right
 

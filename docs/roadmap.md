@@ -224,7 +224,7 @@ To check: whether Azure Functions and common proxies pass QUERY through. If not,
 
 `akimbo.promises(API)` writes down what callers rely on. `akimbo.changes(was, API)` compares a later version with it, and gives a typed list.
 
-- **The direction decides.** We may accept more from callers and give them less choice, never the other way round. So a new word in an enum is fine to receive and breaks callers when we send it: our clients refuse an answer it can't read.
+- **The direction decides.** We may accept more from callers and give them less choice, never the other way round. So a new word in an enum is fine to receive and breaks callers when we send it: our clients refuse an answer they can't read.
 - **A new kind of failure breaks,** decided on 28 December 2026. The call failed anyway, but an old client can no longer say why.
 - **A break needs a version that says so:** a new major one, or a new minor one before 1.0. It's accepted in code, where a review sees it.
 - **We compare with the last release,** not the last commit, so what was never released can still change freely. `./check --release` writes it down, and only after everything else has passed.

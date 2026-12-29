@@ -52,6 +52,13 @@ const start = (more = {}) => {
   started.stderr.on("data", (some) => { said += some })
   return started
 }
+/** What a second one says while the first has the port, and the status it ends with. */
+const beside = (more) => new Promise((go) => {
+  let why = ""
+  const second = spawn("../../build/rooms", { env: { ...process.env, ROOMS_FOLLOWS: issuer, ...more }, stdio: ["ignore", "inherit", "pipe"], timeout: 10_000 })
+  second.stderr.on("data", (some) => { why += some })
+  second.on("close", (code) => go([why, code]))
+})
 let rooms = start()
 try {
   const up = async () => { try { return await ask("GET", "/rooms") === 200 } catch { return false } }
@@ -85,6 +92,11 @@ try {
   assert.ok(said.includes("couldn't refresh the sign-in keys"))
   for (const line of said.trim().split("\n")) assert.match(line, /^(akimbo: couldn't refresh the sign-in keys: ".*"|close_room is broken: we have no keys from \S+ yet)$/)
   assert.ok(!said.includes(first) && !said.includes(second))
+
+  // If the port is taken, that's all we say. The question we were asking is cut short, which is no fault of the service.
+  mood = "hangs"
+  for (const more of [{}, { ROOMS_ALONE: "1" }]) assert.deepEqual(await beside(more), ["rooms: 127.0.0.1:8096: Address already in use\nblood failure: akimbo.DoorsClosed\n", 1])
+  mood = "well"
 
   // And one server alone, with `akimbo.serve`.
   rooms.kill()

@@ -464,6 +464,11 @@ test "our own page may try things out, but only on this machine" {
 fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { akimbo.SignIn, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
     provide { Rooms, akimbo.Guarded(API) } { door.serve() }
 }
+/// Blood only names a failure that leaves `main`, so first we say why.
+fn aloud(why: str) -> akimbo.DoorsClosed needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("rooms: ${why}")
+    akimbo.DoorsClosed { why: why.clone() }
+}
 
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 /// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`. With `ROOMS_FOLLOWS` it fetches that service's keys itself.
@@ -472,7 +477,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
     provide { http.Client.Host } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) && issuer.starts_with("https://") {
             let home = akimbo.Home.at("http://127.0.0.1:8096", issuer)?
-            provide { akimbo.SignedBy(home) } { return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door)))? }
+            provide { akimbo.SignedBy(home) } { return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door))) catch { closed => fail aloud(closed.why) } }
         }
     }
     // The service in `conformance/mcp/keys.mjs` runs on this machine without https. `http.Client.Host` won't call one like that.
@@ -480,9 +485,13 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) {
             let home = akimbo.Home.at("http://127.0.0.1:8096", issuer)?
             provide { akimbo.SignedBy(home) } {
-                if std.sys.Env.var("ROOMS_ALONE") is .Some(_) { provide { Rooms, akimbo.Guarded(API) } { return akimbo.serve(8096)? } }
+                if std.sys.Env.var("ROOMS_ALONE") is .Some(_) {
+                    provide { Rooms, akimbo.Guarded(API) } {
+                        return akimbo.serve(8096) catch { std.sys.IoError { path, kind } => fail aloud("${std.sys.IoError { path, kind }}"), clash => fail clash }
+                    }
+                }
                 // One set of keys for all four.
-                return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door)))?
+                return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door))) catch { closed => fail aloud(closed.why) }
             }
         }
     }

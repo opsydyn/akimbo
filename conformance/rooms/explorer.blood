@@ -62,7 +62,7 @@ test "our page says everything the table knows, safely" {
             "rows=\"2\">[&quot;&quot;]</textarea>"
             "<pre class=\"type\" tabindex=\"0\">{\n  id: BookingId\n  slot: {\n    from: number\n    to: number\n  }\n}</pre>"
             "<td>409</td><td><code>TooLoud</code></td><td>Too &lt;loud&gt;</td>"
-            "<tr data-problem=\"OnTV\" data-type=\"/problems/on-t-v\">"
+            "<tr data-problem=\"OnTV\" data-type=\"/problems/on-tv\">"
             "<tr data-problem=\"NotSignedIn\" data-type=\"/problems/not-signed-in\">"
         ] { assert page.contains(line) }
         assert !page.contains("<b>one") && !page.contains("Too <loud>")

@@ -1,0 +1,88 @@
+/// Names with capitals in a row, such as `FindSKU`. Callers see them as one word, so two names may not become the same.
+namespace rooms.names
+
+const ME: akimbo.App = akimbo.App { name: "names", version: "1" }
+
+/// Find one SKU.
+@derive(akimbo.Query)
+struct FindSKU { code: str }
+/// List every SKU.
+@derive(Copy, akimbo.Query)
+struct ListSKUs {}
+@derive(akimbo.Problems)
+enum FindSKUFailed { NoSuchSKU { code: str } }
+impl akimbo.Failure for FindSKUFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .NoSuchSKU => .NotFound("No such SKU") } } }
+impl akimbo.Answers<str, FindSKUFailed> for FindSKU {}
+impl akimbo.Answers<Vec<str>, akimbo.Never> for ListSKUs {}
+@derive(akimbo.Routes)
+enum Route { FindSKU(FindSKU), ListSKUs(ListSKUs) }
+const API: akimbo.Table = akimbo.table<Route>(ME, [FindSKU.operation().get("/skus/{code}"), ListSKUs.operation().get("/skus")], [FindSKU.operation().tool()])
+
+layer Empty: akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused, akimbo.Invalid } {
+        match Route.parse(call)? {
+            .FindSKU(q) => { let none: std.Result<str, FindSKUFailed> = .Err(.NoSuchSKU { code: q.code.clone() }); akimbo.answer(q, move none) }
+            .ListSKUs(q) => { let none: Vec<str> = []; akimbo.always(q, none) }
+        }
+    }
+}
+priv fn heard(method: http.Method, path: str, headers: str, body: str) -> str needs { std.sys.Stdio } {
+    provide { Empty, akimbo.Server(API) } { std.text.from_utf8_lossy(http.call(method, path, headers, body).body.as_bytes()) }
+}
+
+test "capitals in a row are one word, for people and for agents" {
+    provide { std.sys.Stdio.Null } {
+        let names: Vec<str> = Vec.new()
+        for op in API.contract().operations() { names.push(op.name.text()) }
+        assert names == ["find_sku", "list_skus"]
+        assert heard(.Get, "/skus/a1", "", "") == "{\"type\":\"/problems/no-such-sku\",\"title\":\"No such SKU\",\"code\":\"a1\",\"status\":404}"
+        let asked = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"find_sku\",\"arguments\":{\"code\":\"a1\"},\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}}}"
+        let told = heard(.Post, "/mcp", "Content-Type: application/json\r\nMCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: find_sku\r\n", asked)
+        assert told.contains("{\\\"type\\\":\\\"/problems/no-such-sku\\\",\\\"title\\\":\\\"No such SKU\\\",\\\"code\\\":\\\"a1\\\"}")
+    }
+    let (plain, typed, document) = (akimbo.fetch_client(API), akimbo.effect_client(API), akimbo.openapi(API))
+    assert plain.contains("  find_sku(ask: { readonly code: string }") && plain.contains("\"/problems/no-such-sku\": { tag: \"NoSuchSKU\"")
+    assert typed.contains("(\"list_skus\", ") && typed.contains("Schema.Literal(\"/problems/no-such-sku\")")
+    assert document.contains("\"operationId\":\"list_skus\"") && document.contains("\"/problems/no-such-sku\"")
+}
+
+/// Rename an SKU.
+@derive(akimbo.Command)
+struct RenameSKU { from: str, to: str }
+@derive(Copy, akimbo.Problems)
+enum RenameSKUFailed { SKUTaken, SkuTaken, SKUGone, INVALID }
+impl akimbo.Failure for RenameSKUFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem { match case { .SKUTaken | .SkuTaken => .Conflict("Taken"), .SKUGone => .NotFound("Gone"), .INVALID => .Invalid("Not a code") } }
+}
+impl akimbo.Answers<str, RenameSKUFailed> for RenameSKU {}
+/// Drop an SKU.
+@derive(akimbo.Command)
+struct DropSKU { code: str }
+@derive(Copy, akimbo.Problems)
+enum DropSKUFailed { SkuGone }
+impl akimbo.Failure for DropSKUFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .SkuGone => .NotFound("Gone") } } }
+impl akimbo.Answers<str, DropSKUFailed> for DropSKU {}
+@derive(akimbo.Routes)
+enum Changing { RenameSKU(RenameSKU), DropSKU(DropSKU) }
+
+test "two failures may not become one to callers, nor one of ours" {
+    let found = akimbo.mistakes(akimbo.draft<Changing>(ME, [RenameSKU.operation().post("/renamed"), DropSKU.operation().post("/dropped")]))
+    let taken: Vec<str> = Vec.new()
+    for each in found { if each is .FailureNameTaken { case, .. } { taken.push(case.clone()) } }
+    assert found.len() == 3 && taken == ["SkuTaken", "INVALID", "SkuGone"]
+}
+
+/// Find one SKU by its number. Callers would know it by the name of another.
+@derive(Copy, akimbo.Query)
+struct FindSku { id: u64 }
+impl akimbo.Answers<str, akimbo.Never> for FindSku {}
+
+test "an operation is known by its type, so one that reads the same isn't in the union" {
+    for made in [
+        akimbo.draft<Route>(ME, [FindSku.operation().get("/skus/{id}"), ListSKUs.operation().get("/skus")], [FindSKU.operation().tool()])
+        akimbo.draft<Route>(ME, [FindSKU.operation().get("/skus/{code}"), ListSKUs.operation().get("/skus")], [FindSku.operation().tool()])
+    ] {
+        let found = akimbo.mistakes(made)
+        assert found.len() == 1 && found[0] is .NotInRoutes { operation } && operation.text() == "find_sku"
+    }
+}

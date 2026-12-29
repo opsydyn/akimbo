@@ -13,7 +13,7 @@ pub trait Failure { fn problem(case: Self) -> Problem }
 /// Identifies a kind of problem. Only a failure's own name can make one.
 @derive(Eq, Show)
 pub struct ProblemType { priv case: str }
-pub fn ProblemType.text(t: ProblemType) -> str { "/problems/${std.text.camel_case(t.case, '-')}" }
+pub fn ProblemType.text(t: ProblemType) -> str { "/problems/${spelled(t.case, '-')}" }
 /// The name in code, such as `EmailTaken`.
 pub fn ProblemType.name(t: ProblemType) -> str { t.case.clone() }
 
@@ -124,10 +124,10 @@ pub fn Invalid.explain(bad: Invalid) -> Explained {
     Explained { kind: .Invalid, open: out.into_str_lossy() }
 }
 
-/// The problems Akimbo tells callers about itself. No failure of an app may take one of these names.
+/// The problems Akimbo tells callers about itself. No failure of an app may take one of these names, whatever its capitals: `INVALID` would have the type of `Invalid`.
 pub const NOT_SIGNED_IN: str = "Sign in first"
 pub const NOT_ALLOWED: str = "You may not do this"
-pub fn is_ours(case: str) -> bool { case == "Invalid" || case == "NotSignedIn" || case == "NotAllowed" }
+pub fn is_ours(case: str) -> bool { let said = spelled(case, '-'); said == "invalid" || said == "not-signed-in" || said == "not-allowed" }
 
 pub fn Refused.explain(r: Refused) -> Explained {
     match r {

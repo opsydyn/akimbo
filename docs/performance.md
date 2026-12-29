@@ -106,7 +106,7 @@ No code changes. Old and new in turns on 29 December 2026, on a noisy machine th
 | `GET`, in memory, median of 8 | 417 ns | 400 ns |
 | Not found, in memory | 466 ns | 449 ns |
 | MCP call, in memory | 1,353 ns | 1,213 ns |
-| `GET`, real server, median of 5 | 191,000 a second | 189,000 a second |
+| `GET`, real server, median of 5 | 192,000 a second | 189,000 a second |
 | MCP call, real server | 174,000 a second | 172,000 a second |
 | Most memory used by the server | 3.7 MB | 3.5 MB |
 | `blood check .`, from nothing | 19 s | 11 s |

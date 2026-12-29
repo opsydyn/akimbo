@@ -8,12 +8,13 @@ import { chromium } from "playwright"
 
 const API = "http://127.0.0.1:8096"
 
-// The generated Effect client, as a front end would ship it.
+// The generated clients, as a front end would ship them.
 const script = `
   import { Effect } from "effect"
   import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
   import { HttpApiClient } from "effect/http-api"
-  import { Api } from "./rooms-api.ts"
+  import { Api } from "./effect/rooms-api.ts"
+  import { connect } from "./fetch/rooms-api.ts"
   const run = (effect) => Effect.runPromise(effect.pipe(Effect.provide(FetchHttpClient.layer)))
   window.viaClient = () => run(Effect.gen(function* () {
     const client = yield* HttpApiClient.make(Api, { baseUrl: "${API}", transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken("staff")) })
@@ -22,8 +23,15 @@ const script = `
       yield* client.api.search_bookings({ payload: { ByPerson: { person: "Ada" } } }),
       yield* client.api.close_room({ params: { room: "blue" }, payload: { why: "a leak" } })
     ]
-  }))`
-const { outputFiles } = await build({ stdin: { contents: script, resolveDir: "../../clients/effect", loader: "ts" }, bundle: true, write: false, format: "iife", platform: "browser" })
+  }))
+  const plain = connect({ baseUrl: "${API}", token: () => "staff" })
+  const sure = (got) => { if (!got.ok) throw got.problem; return got.value }
+  window.viaPlain = async () => [
+    sure(await plain.list_rooms()),
+    sure(await plain.search_bookings({ ByPerson: { person: "Ada" } })),
+    sure(await plain.close_room({ room: "blue", why: "a leak" }))
+  ]`
+const { outputFiles } = await build({ stdin: { contents: script, resolveDir: "../../clients", loader: "ts" }, bundle: true, nodePaths: ["../../clients/effect/node_modules"], write: false, format: "iife", platform: "browser" })
 
 const site = createServer((req, res) => req.url === "/app.js"
   ? res.writeHead(200, { "content-type": "text/javascript" }).end(outputFiles[0].text)
@@ -53,7 +61,8 @@ const visit = async (api) => {
       headers: { ...json, accept: "application/json, text/event-stream", "mcp-protocol-version": "2026-07-28", "mcp-method": "tools/call", "mcp-name": "list_rooms" },
       body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "list_rooms", arguments: {}, _meta: { "io.modelcontextprotocol/protocolVersion": "2026-07-28", "io.modelcontextprotocol/clientCapabilities": {} } } })
     }),
-    client: await window.viaClient().catch(() => "blocked")
+    client: await window.viaClient().catch(() => "blocked"),
+    plain: await window.viaPlain().catch(({ why }) => why === "no answer" ? "blocked" : why)
   }
 }
 
@@ -69,7 +78,7 @@ try {
   assert.deepEqual(known.stranger.slice(0, 2), [401, 'Bearer scope="staff"'], "a page can read why it was refused")
   assert.equal(known.nowhere[0], 404)
   assert.match(known.agent[2], /"name":"rooms"/)
-  assert.deepEqual(known.client, [["blue", "red"], [2, 3], { room: "blue", by: "Ada", why: "a leak" }])
+  for (const client of [known.client, known.plain]) assert.deepEqual(client, [["blue", "red"], [2, 3], { room: "blue", by: "Ada", why: "a leak" }])
 
   await page.goto("http://127.0.0.1:8101")
   for (const [what, answer] of Object.entries(await page.evaluate(visit, API))) assert.equal(answer, "blocked", what)

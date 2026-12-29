@@ -2,7 +2,7 @@
 import { Schema, SchemaTransformation } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 
-export const BookingId = Schema.Number.pipe(Schema.brand("BookingId"))
+export const BookingId = Schema.Int.pipe(Schema.brand("BookingId"))
 export type BookingId = typeof BookingId.Type
 
 export class Invalid extends Schema.TaggedError<Invalid>()("Invalid", { errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) })) }) {}
@@ -36,7 +36,7 @@ const NotAllowedProblem = Schema.Struct({ type: Schema.Literal("/problems/not-al
 )
 
 export class NoSuchBooking extends Schema.TaggedError<NoSuchBooking>()("NoSuchBooking", { id: BookingId }) {}
-const NoSuchBookingProblem = Schema.Struct({ type: Schema.Literal("/problems/no-such-booking"), title: Schema.String, status: Schema.Literal(404), id: Schema.Number }).pipe(
+const NoSuchBookingProblem = Schema.Struct({ type: Schema.Literal("/problems/no-such-booking"), title: Schema.String, status: Schema.Literal(404), id: Schema.Int }).pipe(
   Schema.decodeTo(NoSuchBooking, SchemaTransformation.transform({
     decode: ({ type: _type, title: _title, status: _status, ...fields }) => ({ _tag: "NoSuchBooking" as const, ...fields }),
     encode: ({ _tag, ...fields }) => ({ type: "/problems/no-such-booking" as const, title: "No such booking", status: 404 as const, ...fields })
@@ -51,8 +51,8 @@ export const Api = HttpApi.make("Api").add(
     /** Move a booking to another time. */
     HttpApiEndpoint.put("move_booking", "/bookings/:id/slot", {
       params: { id: BookingId },
-      payload: Schema.Struct({ slot: Schema.Struct({ from: Schema.Number, to: Schema.Number }) }),
-      success: Schema.Struct({ id: BookingId, slot: Schema.Struct({ from: Schema.Number, to: Schema.Number }) }).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      payload: Schema.Struct({ slot: Schema.Struct({ from: Schema.Int, to: Schema.Int }) }),
+      success: Schema.Struct({ id: BookingId, slot: Schema.Struct({ from: Schema.Int, to: Schema.Int }) }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem, NoSuchBookingProblem]
     }),
     /** Cancel a booking. */
@@ -65,15 +65,15 @@ export const Api = HttpApi.make("Api").add(
     /** Find a room that fits. */
     HttpApiEndpoint.get("find_room", "/rooms/:room", {
       params: { room: Schema.String },
-      query: { people: Schema.optional(Schema.Number), tall: Schema.optional(Schema.Number) },
-      success: Schema.Struct({ room: Schema.String, people: Schema.Number, tall: Schema.Number }).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      query: { people: Schema.optional(Schema.Int), tall: Schema.optional(Schema.Number) },
+      success: Schema.Struct({ room: Schema.String, people: Schema.Int, tall: Schema.Number }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem, NoSuchBookingProblem]
     }),
     /** Describe a room. "bare" leaves out everything it can. */
     HttpApiEndpoint.get("describe_room", "/rooms/:room/details", {
       params: { room: Schema.String },
       query: { colour: Schema.optional(Schema.Literals(["Red", "Blue"])) },
-      success: Schema.Struct({ name: Schema.String, note: Schema.optional(Schema.NullOr(Schema.String)), colour: Schema.optional(Schema.NullOr(Schema.Literals(["Red", "Blue"]))), price: Schema.Union([Schema.Literals(["Free"]), Schema.Struct({ PerHour: Schema.Struct({ cents: Schema.Number }) })]), sale: Schema.optional(Schema.NullOr(Schema.Union([Schema.Literals(["Free"]), Schema.Struct({ PerHour: Schema.Struct({ cents: Schema.Number }) })]))), seats: Schema.Record(Schema.String, Schema.Number), sizes: Schema.Array(Schema.NullOr(Schema.Number)), open: Schema.Boolean }).pipe(Schema.annotate({ httpApiStatus: 200 })),
+      success: Schema.Struct({ name: Schema.String, note: Schema.optional(Schema.NullOr(Schema.String)), colour: Schema.optional(Schema.NullOr(Schema.Literals(["Red", "Blue"]))), price: Schema.Union([Schema.Literals(["Free"]), Schema.Struct({ PerHour: Schema.Struct({ cents: Schema.Int }) })]), sale: Schema.optional(Schema.NullOr(Schema.Union([Schema.Literals(["Free"]), Schema.Struct({ PerHour: Schema.Struct({ cents: Schema.Int }) })]))), seats: Schema.Record(Schema.String, Schema.Int), sizes: Schema.Array(Schema.NullOr(Schema.Number)), open: Schema.Boolean }).pipe(Schema.annotate({ httpApiStatus: 200 })),
       error: [InvalidProblem]
     }),
     /** Close a room for repairs. Staff only. */

@@ -67,7 +67,7 @@ test "a URL can hold them" {
 test "the client has a brand for each, and those inside others come first" {
     let client = akimbo.effect_client(API)
     for line in [
-        "export const Id = Schema.Number.pipe(Schema.brand(\"Id\"))\nexport type Id = typeof Id.Type\n"
+        "export const Id = Schema.Int.pipe(Schema.brand(\"Id\"))\nexport type Id = typeof Id.Type\n"
         "export const Paint = Schema.Literals([\"Red\", \"Blue\"]).pipe(Schema.brand(\"Paint\"))"
         "export const Code = Schema.String.pipe(Schema.brand(\"Code\"))"
         "export const Badge = Schema.String.pipe(Schema.brand(\"Badge\"))"
@@ -110,10 +110,10 @@ test "a newtype's name means one thing" {
 @derive(akimbo.Newtype, Eq, Show)
 struct Schema { raw: str }
 @derive(akimbo.Value, Eq, Show)
-struct Slip { by: Schema }
+struct Slip { by: Schema, @std.Json(rename: "paid-at") paid: str }
 @derive(akimbo.Newtype, Eq, Show)
 struct Receipt { raw: Slip }
-/// Find a receipt by its code.
+/// Find a receipt by its code, such as "R*/7".
 @derive(akimbo.Query)
 struct FindReceipt { code: Code }
 @derive(akimbo.Problems)
@@ -130,6 +130,48 @@ test "a newtype around text is still text in a path" {
 test "a newtype around an object is still an object to agents" { assert RECEIPTS.contract().operations()[0].answer.is_object() }
 test "the client's own names stay its own, and what travels has no brand" {
     let client = akimbo.effect_client(RECEIPTS)
-    assert client.contains("export const Schema_ = Schema.String.pipe(Schema.brand(\"Schema\"))") && client.contains("Schema.Struct({ by: Schema_ })")
+    assert client.contains("export const Schema_ = Schema.String.pipe(Schema.brand(\"Schema\"))") && client.contains("Schema.Struct({ by: Schema_, \"paid-at\": Schema.String })")
     assert client.contains("(\"NoSuchReceipt\", { code: Code })") && client.contains("status: Schema.Literal(404), code: Schema.String })")
+}
+
+test "the plain client has a brand for each too, and checks what they hold" {
+    let client = akimbo.fetch_client(API)
+    for line in [
+        "export type Id = Brand<number, \"Id\">\nexport const Id = (raw: number): Id => raw as Id\n"
+        "export type Paint = Brand<\"Red\" | \"Blue\", \"Paint\">"
+        "export type Tags = Brand<ReadonlyArray<Code>, \"Tags\">"
+        "look(ask: { readonly id: Id; readonly share?: Percent; readonly paint?: Paint }, options?: Options)"
+        "readonly code?: Code | null; "
+        "readonly by: { readonly [key: string]: Code } }, Invalid | Lost>>"
+        "id: \"whole\", share: \"whole\", code: { maybe: { orNull: \"text\" } }"
+        "tags: { list: \"text\" }, by: { map: \"text\" }"
+    ] { assert client.contains(line) }
+}
+
+/// Named like something the plain client uses itself.
+@derive(akimbo.Newtype, Eq, Show)
+struct Result { raw: str }
+/// Find a promise.
+@derive(akimbo.Query)
+struct FindPromise { result: Result }
+@derive(akimbo.Problems)
+enum FindPromiseFailed { Lost { result: Result }, Promise }
+impl akimbo.Failure for FindPromiseFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .Lost => .NotFound("Lost") , .Promise => .Conflict("Only a promise") } } }
+impl akimbo.Answers<Slip, FindPromiseFailed> for FindPromise {}
+@derive(akimbo.Routes)
+enum Promises { FindPromise(FindPromise) }
+const PROMISES: akimbo.Table = akimbo.table<Promises>(akimbo.App { name: "promises", version: "1" }, [FindPromise.operation().get("/promises/{result}")], [])
+
+test "the plain client's own names stay its own too, and a failure keeps its tag" {
+    let client = akimbo.fetch_client(PROMISES)
+    for line in [
+        "export type Result_ = Brand<string, \"Result\">"
+        "export type Lost_ = { readonly _tag: \"Lost\"; readonly result: Result_ }\n"
+        "export type Promise_ = { readonly _tag: \"Promise\" }\n"
+        "Promise<Result<{ readonly by: Schema; readonly \"paid-at\": string }, Invalid | Lost_ | Promise_ | Lost>>"
+        "\"/problems/lost\": { tag: \"Lost\", status: 404, fields: { has: { result: \"text\" } } }"
+    ] { assert client.contains(line) }
+}
+test "a comment can't end early in either client" {
+    for client in [akimbo.fetch_client(RECEIPTS), akimbo.effect_client(RECEIPTS)] { assert client.contains("\"R* /7\"") && !client.contains("R*/7") }
 }

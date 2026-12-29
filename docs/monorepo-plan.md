@@ -72,14 +72,16 @@ akimbo/
       storage/           capabilities backed by a file
       app/               wire.blood maps JSON to the domain, main.blood joins it all
   clients/
-    effect/              generated client, type-checked and run
+    fetch/               generated client in plain TypeScript, type-checked and run
+    effect/              the same for Effect
+    changes.ts           new answers for clients generated earlier
   conformance/
     http/                recorded HTTP requests and answers
     mcp/                 recorded MCP requests, the official client, and changing sign-in keys
     openapi/             the OpenAPI documents, and a check that they are true
     access/              who can ask for what, one line an operation
     promises/            what callers of the last release rely on
-    rooms/               an app of awkward cases, called by the Effect client
+    rooms/               an app of awkward cases, called by both clients
     browser/             a web page that uses rooms, in a real browser
 ```
 
@@ -96,7 +98,7 @@ Where it's going:
     akimbo/              joins http and agent into one server
 ```
 
-Added when needed: `packages/access`, `clients/fetch`, `explorer`.
+Added when needed: `packages/access`, `explorer`.
 
 ## How Blood enforces it
 
@@ -173,7 +175,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Being a tool is part of the contract, not the binding.** The table takes two lists: bindings for people, tools for agents. An operation may be in either or both, so one can be for agents alone. A `Tool` holds its operation just as a `Binding` does, and there is no flag to get out of step. The contract keeps the tools, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
 - **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
 - **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
-- **An id is a type of its own all the way to the browser.** `akimbo.Newtype` keeps the JSON plain and passes the name on, and the Effect client turns it into a brand. See `roadmap.md`.
+- **An id is a type of its own all the way to the browser.** `akimbo.Newtype` keeps the JSON plain and passes the name on, and both clients turn it into a brand. See `roadmap.md`.
 - **An operation that can't fail** declares `akimbo.Never` and answers with `akimbo.always(q, value)`.
 - **An app says who it is.** `akimbo.App { name, version }` comes first in the table, and agents are told both.
 - **A `Reply` is sealed.** Only `answer`, `always` and `broken` can make one, so a workflow can't send JSON its contract doesn't promise.
@@ -254,7 +256,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
-| `effect.blood`, `openapi.blood`, `reference.blood`, `change.blood` | `publishing` |
+| `effect.blood`, `fetch.blood`, `openapi.blood`, `reference.blood`, `change.blood` | `publishing` |
 
 ## Tooling
 
@@ -269,16 +271,16 @@ The files already divide along these lines, and `./check` keeps it that way.
 1. `blood check` and `blood test`, including the allocation budgets
 2. The code keeps to `language.md` and `context-map.md`
 3. Every app builds
-4. The committed Effect clients match fresh ones, and type-check. So do the lists of who can ask for what
+4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what
 5. The recorded HTTP and MCP requests get the same answers
-6. The Effect client and the official MCP client work against a live server
+6. Both clients and the official MCP client work against a live server
 7. An account survives `kill -9`, and a second server can't open the same file
-8. The Effect client reads awkward answers from `rooms`: missing values, unions, maps and lists
+8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
 11. A page in a real browser can use the API from a site it knows, and from no other. `/docs` works and contacts nobody else
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, and the new key works without a restart
-13. Nothing breaks callers of the last release, unless the version says so. A client generated earlier agrees about what would
+13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
 
 Later: a weekly run against the latest Blood, allowed to fail.

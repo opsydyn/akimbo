@@ -19,7 +19,7 @@ fi
 
 # Fetches the exact packages in package.lock.
 blood pkg fetch
-(cd clients/effect && npm ci --no-fund --no-audit)
+for client in effect fetch; do (cd "clients/$client" && npm ci --no-fund --no-audit); done
 (cd conformance/mcp && npm ci --no-fund --no-audit)
 (cd conformance/openapi && npm ci --no-fund --no-audit)
 # The browser is a large download, and only comes once.

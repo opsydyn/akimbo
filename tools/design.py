@@ -44,7 +44,9 @@ def check_language():
     # Blood's names are public unless they say `priv`.
     public = r"^(?:@\w+(?:\([^\n]*?\))?[ ]+)*(?:pub )?(?:linear |shareable )*(?:struct|enum|trait|service|layer|type) ([A-Z]\w*)"
     for path in framework():
-        for name in re.findall(public, path.read_text(), re.M): declared[name] = path.name
+        # The TypeScript in `fetch.blood` has types too, but they're the client's.
+        code = re.sub(r'""".*?"""', '""', path.read_text(), flags=re.S)
+        for name in re.findall(public, code, re.M): declared[name] = path.name
     for name in sorted(declared.keys() - owner.keys()): wrong.append(f"{declared[name]}: `{name}` belongs to no term in docs/language.md")
     for name in sorted(owner.keys() - declared.keys()): wrong.append(f"docs/language.md: `{name}` is not a public type any more")
 

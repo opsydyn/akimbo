@@ -18,10 +18,10 @@ Working in the prototype:
 - HTTP GET, POST and QUERY, with path and query-string inputs
 - OpenAPI 3.2 for HTTP callers, printed from the same table
 - MCP 2026-07-28 over HTTP, and older clients too, tested with the official TypeScript client
-- Generated Effect client, type-checked and run. An operation with two addresses is one function, at the first
+- Generated clients, one in plain TypeScript and one for Effect, type-checked and run. An operation with two addresses is one function, at the first
 - Names, failure kinds and methods taken from types, not strings
 - A check that lists, as typed values, the mismatches the compiler can't see
-- RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged errors by the Effect client
+- RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged values by both clients
 - An `accounts` example with the domain, the wire and storage kept apart. Its events are saved to a file and survive a power cut
 - Tools listed apart from addresses, so an operation can be for people, for agents or for both
 - Each app introduces itself to agents with its own name and version
@@ -61,7 +61,7 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 - [x] Serve the document to anyone, if the app asks for it with `API.documented()` (prototype)
 - [x] Effect client: problem details as tagged errors (prototype)
 - [x] Effect client: newtypes as branded types (prototype)
-- [ ] Plain `fetch` TypeScript client
+- [x] Plain `fetch` TypeScript client (prototype: `akimbo.fetch_client`)
 
 ### 4. Easy to trust
 
@@ -166,7 +166,7 @@ struct Percent { raw: Hundred }
 
 - **The JSON is that of what it holds,** so a `UserId` is a bare number on the wire.
 - **Its name goes with it.** Blood's own schemas drop it, so `Newtype` writes it as `title`. OpenAPI and the tools that agents read show it too.
-- **In the Effect client it's a brand,** in arguments, answers and typed errors. The JSON side of an error keeps the plain type, because that's what arrives.
+- **In both clients it's a brand,** in arguments, answers and typed errors. The JSON side of an error in the Effect client keeps the plain type, because that's what arrives.
 - **A range is checked when a value is read.** `type Hundred = u8 where ...` alone isn't a newtype: it mixes freely with any other `u8`.
 - **A name means one thing.** Two newtypes that hold different things under one name, or one named like a problem, stop the build.
 
@@ -224,15 +224,32 @@ To check: whether Azure Functions and common proxies pass QUERY through. If not,
 
 `akimbo.promises(API)` writes down what callers rely on. `akimbo.changes(was, API)` compares a later version with it, and gives a typed list.
 
-- **The direction decides.** We may accept more from callers and give them less choice, never the other way round. So a new word in an enum is fine to receive and breaks callers when we send it: an Effect client refuses an answer it can't read.
+- **The direction decides.** We may accept more from callers and give them less choice, never the other way round. So a new word in an enum is fine to receive and breaks callers when we send it: our clients refuse an answer it can't read.
 - **A new kind of failure breaks,** decided on 28 December 2026. The call failed anyway, but an old client can no longer say why.
 - **A break needs a version that says so:** a new major one, or a new minor one before 1.0. It's accepted in code, where a review sees it.
 - **We compare with the last release,** not the last commit, so what was never released can still change freely. `./check --release` writes it down, and only after everything else has passed.
 - **Agents read a tool's schema before they call it,** so for a tool with no address only its disappearance, or a closed door, breaks anything.
 - **Words don't count:** comments and titles aren't written down.
-- **Checked against a real client.** `clients/effect/changes.ts` gives an old client the new answers.
+- **Checked against real clients.** `clients/changes.ts` gives old clients the new answers.
 
 It can't see a range from a `where`, which Blood leaves out of its schemas, or a change of meaning. It reports a renamed newtype but doesn't call it a break: old clients still work, though code changes when a new one is generated. A path parameter that only gets another name counts as a break, because the address is written differently.
+
+## Design: the plain client
+
+`akimbo.fetch_client(API)` prints one TypeScript file that needs nothing but `fetch`.
+
+- **A call gives back a value, `Result`, and never throws.** Every way it can fail is in its type.
+- **`match` handles them all.** Leave one out, or add one that can't happen, and it doesn't compile. A function at the end takes the rest. It's a dozen lines and no library.
+- **`lost` is ours.** No answer came, or one the client doesn't know. It's in lower case like `ok`, because an API may have a failure called `Lost`.
+- **All of a request in one object.** Whether a field goes in the path, the query string or the body is our business.
+- **Answers are checked.** A type alone would believe anything. The shape comes along as data, and one small function compares.
+- **A whole number above 2^53 is refused.** JavaScript has already rounded it, so an id would be somebody else's. The Effect client let these through until 29 December 2026.
+- **Names that clash get a `_`,** as in the Effect client. Tags stay as they are.
+- **A token goes only to operations that need one.**
+
+About 4.7 KB in a page, or 1.6 KB zipped, for the seven operations of `rooms`. The Effect client is 450 KB, or 150 KB zipped, nearly all of it Effect.
+
+Limits: no retries, no caching and no streaming. Pass a `signal` for a time limit. A value in a path can't be empty, `.` or `..`, and Blood refuses one with a `/`.
 
 ## Design: API explorer
 

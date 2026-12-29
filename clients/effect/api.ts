@@ -2,7 +2,7 @@
 import { Schema, SchemaTransformation } from "effect"
 import { HttpApi, HttpApiEndpoint, HttpApiGroup, HttpApiSchema } from "effect/http-api"
 
-export const AccountId = Schema.Number.pipe(Schema.brand("AccountId"))
+export const AccountId = Schema.Int.pipe(Schema.brand("AccountId"))
 export type AccountId = typeof AccountId.Type
 
 export class Invalid extends Schema.TaggedError<Invalid>()("Invalid", { errors: Schema.Array(Schema.Struct({ detail: Schema.String, pointer: Schema.optional(Schema.String) })) }) {}
@@ -16,7 +16,7 @@ const InvalidProblem = Schema.Struct({ type: Schema.Literal("/problems/invalid")
 )
 
 export class NoSuchAccount extends Schema.TaggedError<NoSuchAccount>()("NoSuchAccount", { id: AccountId }) {}
-const NoSuchAccountProblem = Schema.Struct({ type: Schema.Literal("/problems/no-such-account"), title: Schema.String, status: Schema.Literal(404), id: Schema.Number }).pipe(
+const NoSuchAccountProblem = Schema.Struct({ type: Schema.Literal("/problems/no-such-account"), title: Schema.String, status: Schema.Literal(404), id: Schema.Int }).pipe(
   Schema.decodeTo(NoSuchAccount, SchemaTransformation.transform({
     decode: ({ type: _type, title: _title, status: _status, ...fields }) => ({ _tag: "NoSuchAccount" as const, ...fields }),
     encode: ({ _tag, ...fields }) => ({ type: "/problems/no-such-account" as const, title: "No such account", status: 404 as const, ...fields })

@@ -25,12 +25,16 @@ python3 tools/design.py
 step "Blood: every app builds"
 for app in accounts small orders rooms; do blood build "$app.main" -o "build/$app"; done
 
-step "Effect clients: up to date, and their types hold"
+step "Clients: up to date, and their types hold"
 PRINT_CLIENT=1 "$APP" > build/api.ts
 same clients/effect/api.ts build/api.ts
 PRINT_CLIENT=1 build/rooms > build/rooms-api.ts
 same clients/effect/rooms-api.ts build/rooms-api.ts
-(cd clients/effect && npx --no-install tsc -p .)
+PRINT_FETCH=1 "$APP" > build/fetch-api.ts
+same clients/fetch/api.ts build/fetch-api.ts
+PRINT_FETCH=1 build/rooms > build/fetch-rooms-api.ts
+same clients/fetch/rooms-api.ts build/fetch-rooms-api.ts
+for client in effect fetch; do (cd "clients/$client" && npx --no-install tsc -p .); done
 
 step "Access: who can ask for what"
 for app in accounts orders rooms; do
@@ -42,7 +46,7 @@ step "Promises: nothing breaks callers of the last release"
 for app in accounts orders rooms; do
   COMPARE_WITH="conformance/promises/$app.json" "build/$app"
 done
-(cd clients/effect && node changes.ts)
+for client in effect fetch; do (cd "clients/$client" && node changes.ts); done
 
 step "OpenAPI: up to date"
 for app in accounts orders rooms; do
@@ -71,7 +75,7 @@ python3 conformance/mcp/send.py > build/mcp.txt
 same conformance/mcp/expected.txt build/mcp.txt
 
 step "Real clients against the live server"
-(cd clients/effect && node check.ts)
+for client in effect fetch; do (cd "clients/$client" && node check.ts); done
 (cd conformance/mcp && node client.mjs)
 
 step "Accounts survive a crash"
@@ -81,9 +85,9 @@ python3 conformance/crash.py "$APP"
 step "Recordings hold nobody"
 python3 conformance/recordings.py build/orders
 
-step "Awkward types, read by a real client"
+step "Awkward types, read by both clients"
 serve build/rooms
-(cd clients/effect && node rooms.ts)
+for client in effect fetch; do (cd "clients/$client" && node rooms.ts); done
 
 step "OpenAPI: valid, and true of the live server"
 (cd conformance/openapi && node check.mjs)

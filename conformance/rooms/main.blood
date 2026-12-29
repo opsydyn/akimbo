@@ -495,6 +495,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
             return found.settle()?
         }
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
+        if std.sys.Env.var("PRINT_FETCH") is .Some(_) { return std.sys.Stdio.write_out(akimbo.fetch_client(API))? }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }
         http.serve(8096)?
     }

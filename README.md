@@ -1,6 +1,6 @@
 # Akimbo
 
-An HTTP framework for [Blood](https://github.com/anomalyco/blood). Describe an operation once and it serves people over HTTP and agents over MCP, with typed errors and a generated Effect client.
+An HTTP framework for [Blood](https://github.com/anomalyco/blood). Describe an operation once and it serves people over HTTP and agents over MCP, with typed errors and generated TypeScript clients.
 
 **A prototype. Not for production:** there is no access control yet.
 
@@ -26,7 +26,9 @@ The first list is for people over HTTP, the second for agents over MCP. An opera
 struct AccountId { raw: u64 }
 ```
 
-In JSON it's still a plain number. In Blood you can't pass another kind of id by mistake, and in the Effect client neither: there it's a brand, so write `AccountId.make(1)`.
+In JSON it's still a plain number. In Blood you can't pass another kind of id by mistake, and in TypeScript neither: there it's a brand. Write `AccountId(1)` in the plain client and `AccountId.make(1)` in the Effect one.
+
+JavaScript rounds whole numbers above 2^53, so both clients refuse an answer with a bigger one. If your ids get that big, hold a `str`.
 
 ## Who may ask
 
@@ -64,7 +66,26 @@ akimbo.Server(API.documented())
 
 This puts an OpenAPI document at `/openapi.json`, and a page to read and try the API at `/docs`. Anyone who can reach your server can see them, so it's off until you ask.
 
-`akimbo.openapi(API)` prints an OpenAPI 3.2 document and `akimbo.effect_client(API)` a typed client, both from the table above, without serving anything. See `conformance/openapi` and `clients/effect`.
+`akimbo.openapi(API)` prints an OpenAPI 3.2 document from the same table, without serving anything. See `conformance/openapi`.
+
+## Call it from TypeScript
+
+`akimbo.fetch_client(API)` prints a client that needs nothing but `fetch`:
+
+```ts
+const api = connect({ baseUrl: "https://api.example.com" })
+
+const said = match(await api.find_account({ id: AccountId(1) }), {
+  ok: ({ name }) => `Hello ${name}`,
+  NoSuchAccount: ({ id }) => `There's no account ${id}`,
+  Invalid: ({ errors }) => `${errors.length} things to fix`,
+  lost: ({ why }) => why
+})
+```
+
+A call never throws. Leave out a way it can fail and this doesn't compile, unless you add a function for the rest: `match(got, { ok: show }, (problem) => ...)`. `lost` means no answer came, or one this client doesn't know. It's in lower case because it's ours, not one of your API's failures. A plain `switch` on `problem._tag` works too.
+
+For [Effect](https://effect.website) there's `akimbo.effect_client(API)`. See `clients/fetch` and `clients/effect`.
 
 ## Try it as anyone
 

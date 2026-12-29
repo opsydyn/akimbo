@@ -36,6 +36,10 @@ test "every mistake is reported" {
 
 pub fn main() -> u8 {
     provide { std.sys.Host } {
+        if std.sys.Env.var("PRINT_FETCH") is .Some(_) {
+            std.sys.Stdio.write_out(akimbo.fetch_client(API)) ?? ()
+            return 0
+        }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) {
             std.sys.Stdio.write_out(akimbo.effect_client(API)) ?? ()
             return 0

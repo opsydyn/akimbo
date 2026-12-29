@@ -56,7 +56,7 @@ priv fn Described.section(op: Described, t: Table, address: Option<Binding>) -> 
     let name = op.name.text()
     let tool = t.contract().tools().any({ each => each.operation().name == op.name })
     let scopes = match op.access { .Anyone => "", .Only { scopes, .. } => std.text.join(scopes.map({ s => s.text().to_owned() }), " ") }
-    let who = match op.access { .Anyone => "Open to anyone.", .Only { .. } => "Locked. Your token needs <code>${in_html(scopes)}</code>." }
+    let who = match op.access { .Anyone => "Open to anyone.", .Only { .. } => if scopes == "" { "Locked. You need a token." } else { "Locked. Your token needs <code>${in_html(scopes)}</code>." } }
     let fields = ""
     if Shape.of(op.input) is .OneOf(all) {
         let ways = std.text.join(all.map({ each => "<option value=\"${in_html(sample(each))}\">${in_html(one_line(each))}</option>" }), "")
@@ -71,7 +71,7 @@ priv fn Described.section(op: Described, t: Table, address: Option<Binding>) -> 
     let shown = if path == "" { "Only agents can ask this. It has no address." } else { "<b>${method}</b> ${in_html(path)}" }
     let fails = ""
     for each in told_by(op) { fails.push("<tr data-problem=\"${in_html(each.name)}\"><td>${each.status}</td><td><code>${in_html(each.name)}</code></td><td>${in_html(each.title)}</td></tr>\n") }
-    "<section id=\"${name}\" data-method=\"${method}\" data-path=\"${in_html(path)}\" data-scopes=\"${in_html(scopes)}\" data-tool=\"${tool}\" data-command=\"${op.purpose is .Command}\">\n<h2>${in_html(first_line(op.about))}</h2>\n${the_rest(op.about)}<p class=\"address\">${shown}</p>\n${also}<p class=\"who\">${who}</p>\n<form>\n${if fields == "" { "<p>Nothing to fill in.</p>\n" } else { fields }}</form>\n<h3>What it answers</h3>\n<pre class=\"type\" tabindex=\"0\">${in_html(pretty(op.answer, ""))}</pre>\n<h3>How it can fail</h3>\n<table><thead><tr><th>Status</th><th>Name</th><th>What it says</th></tr></thead><tbody>\n${fails}</tbody></table>\n</section>\n"
+    "<section id=\"${name}\" data-method=\"${method}\" data-path=\"${in_html(path)}\" data-locked=\"${op.access is .Only { .. }}\" data-scopes=\"${in_html(scopes)}\" data-tool=\"${tool}\" data-command=\"${op.purpose is .Command}\">\n<h2>${in_html(first_line(op.about))}</h2>\n${the_rest(op.about)}<p class=\"address\">${shown}</p>\n${also}<p class=\"who\">${who}</p>\n<form>\n${if fields == "" { "<p>Nothing to fill in.</p>\n" } else { fields }}</form>\n<h3>What it answers</h3>\n<pre class=\"type\" tabindex=\"0\">${in_html(pretty(op.answer, ""))}</pre>\n<h3>How it can fail</h3>\n<table><thead><tr><th>Status</th><th>Name</th><th>What it says</th></tr></thead><tbody>\n${fails}</tbody></table>\n</section>\n"
 }
 priv fn Table.other_addresses(t: Table, first: Binding) -> str {
     let out = ""

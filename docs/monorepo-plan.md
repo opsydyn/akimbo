@@ -84,7 +84,7 @@ akimbo/
     access/              who can ask for what, one line an operation
     promises/            what callers of the last release rely on
     rooms/               an app of awkward cases, called by both clients
-    browser/             a web page that uses rooms, in a real browser
+    browser/             a web page that uses rooms, and the pages at /docs, in a real browser
 ```
 
 Where it's going:
@@ -289,7 +289,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
-11. A page in a real browser can use the API from a site it knows, and from no other. Our own `/docs` asks with either hand and with both, keeps a token to itself and contacts nobody else. So does Scalar's
+11. A page in a real browser can use the API from a site it knows, and from no other. Our own `/docs` asks with either hand and with both, keeps a token to itself and contacts nobody else. So does Scalar's. Ours takes a token wherever one is needed, and asks about the id that was typed, however big
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording

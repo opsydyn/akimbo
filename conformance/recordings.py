@@ -16,15 +16,23 @@ def cancel(order, token):
     except urllib.error.HTTPError as error: return error.code
 
 
+def wait_until(ready, why):
+    for _ in range(100):
+        if ready(): return
+        time.sleep(0.05)
+    sys.exit(why)
+
+
 with tempfile.TemporaryDirectory() as folder:
+    # Linux keeps a dead server's port open for about 10 ms, because Blood's server uses io_uring.
+    wait_until(lambda: not listening(), "Port 8096 is in use.")
     server = subprocess.Popen([APP], env={"RECORD_TO": folder}, stderr=subprocess.PIPE, text=True)
     try:
-        for _ in range(100):
-            if listening(): break
-            time.sleep(0.05)
+        wait_until(listening, "The server didn't start.")
         # The same story twice, and two callers who never got as far as the workflow.
         asked = [(1, "bob"), (1, "bob"), (1, "ada"), (2, "ada"), (1, ""), (1, "eve")]
-        assert [cancel(*each) for each in asked] == [403, 403, 200, 409, 401, 401]
+        got = [cancel(*each) for each in asked]
+        assert got == [403, 403, 200, 409, 401, 401], got
     finally:
         server.terminate()
         said = server.communicate(timeout=5)[1]

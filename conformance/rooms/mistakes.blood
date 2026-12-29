@@ -176,6 +176,29 @@ test "Akimbo's own problems keep their names" {
     assert found.len() == 1 && found[0] is .FailureNameTaken { case, .. } && case == "NotAllowed"
 }
 
+/// Lend a book to someone. Its failure takes every name a problem keeps for itself.
+@derive(akimbo.Command)
+struct LendBook { id: u64, to: str }
+@derive(akimbo.Problems)
+enum LendBookFailed { Lent { @std.Json(rename: "type") kind: str, title: str, status: str, detail: str, instance: str, shelf: str } }
+impl akimbo.Failure for LendBookFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .Lent => .Conflict("Someone else has it") } } }
+impl akimbo.Answers<Done, LendBookFailed> for LendBook {}
+@derive(akimbo.Routes)
+enum Lending { LendBook(LendBook) }
+
+test "a failure's fields leave a problem's own names alone, whoever may ask" {
+    let none: Vec<akimbo.Binding> = []
+    for made in [
+        akimbo.draft<Lending>(ME, [LendBook.operation().post("/lent")])
+        akimbo.draft<Lending>(ME, none, [LendBook.operation().tool()])
+        akimbo.draft<Lending>(ME, [LendBook.operation().post("/lent"), LendBook.operation().put("/books/{id}/lent")], [LendBook.operation().tool()])
+    ] {
+        let reserved: Vec<str> = Vec.new()
+        for each in akimbo.mistakes(made) { if each is .ReservedProblemField { operation, field } && operation.text() == "lend_book" { reserved.push(field.clone()) } }
+        assert reserved == ["type", "title", "status", "detail", "instance"]
+    }
+}
+
 priv fn called(name: str, version: str) -> Vec<akimbo.Mistake> {
     akimbo.mistakes(akimbo.draft<Reading>(akimbo.App { name: name.clone(), version: version.clone() }, [Read.operation().get("/a/{id}")]))
 }

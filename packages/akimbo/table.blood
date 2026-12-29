@@ -229,7 +229,7 @@ pub enum Mistake {
     NothingToQuery { operation: OperationName }
     /// RFC 9457 already gives this name a meaning.
     ReservedProblemField { operation: OperationName, field: str }
-    /// Akimbo already tells callers about a problem by this name.
+    /// Akimbo or another failure already tells callers about a problem by this name. Capitals make no difference: `SKUTaken` and `SkuTaken` are both `/problems/sku-taken`.
     FailureNameTaken { operation: OperationName, case: str }
     /// `@std.Json(rename_all)` or `(tag)` on the failure hides this case from us, so callers would only see a 500.
     FailureRenamed { operation: OperationName, case: str }
@@ -245,10 +245,13 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
     if t.contract.app().name == "" { out.push(.AppNameMissing) }
     if t.contract.app().version == "" { out.push(.AppVersionMissing) }
     let meanings: Map<str, (OperationName, str)> = Map.new()
+    let types: Map<str, str> = Map.new()
     for op in t.contract.operations() {
         for each in op.known {
             let case = each.type_.name()
-            if is_ours(case) { out.push(.FailureNameTaken { operation: op.name.clone(), case: case.clone() }) }
+            let type_ = each.type_.text()
+            let taken = match types.get_view(type_) { .Some(other) => other != case, .None => { types.insert(type_.clone(), case.clone()); false } }
+            if taken || is_ours(case) { out.push(.FailureNameTaken { operation: op.name.clone(), case: case.clone() }) }
             if !op.writes(each) { out.push(.FailureRenamed { operation: op.name.clone(), case: case.clone() }) }
             for field in keys(get(op.fields_of(each), "properties") ?? .Null) {
                 if is_standard(field) { out.push(.ReservedProblemField { operation: op.name.clone(), field: field.clone() }) }

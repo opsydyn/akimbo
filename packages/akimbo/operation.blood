@@ -3,12 +3,37 @@ namespace akimbo
 
 // The words
 
-/// Only a type can name an operation, so this has no public way in.
+/// Only a type can name an operation, so this has no public way in. It keeps the type as well: two types are two operations, even if callers would see one name.
 @derive(Eq, Show)
-pub struct OperationName { priv raw: str }
+pub struct OperationName { priv raw: str, priv type_: str }
 pub fn OperationName.text(n: OperationName) -> str { n.raw.clone() }
 /// The same without a copy.
 pub fn OperationName.lent(n: OperationName) -> view str from { n } { n.raw }
+
+/// How callers see the name of a type: `FindSKU` is `find_sku`. Capitals in a row are one word, as far as the one that starts the next.
+fn spelled(name: str, between: u8) -> str {
+    let out = ""
+    for i in 0..name.len() {
+        let letter = name[i..i + 1]
+        if i > 0 && std.text.is_ascii_upper(name.byte(i - 1)) && !starts_word(name, i) { out.push(letter.lower()) } else { out.push(letter) }
+    }
+    std.text.camel_case(out, between)
+}
+/// Small letters follow. An `s` alone doesn't count: `ListSKUs` is `list_skus`.
+priv fn starts_word(name: str, capital: u64) -> bool {
+    let end = capital + 1
+    while end < name.len() && std.text.is_ascii_lower(name.byte(end)) { end += 1 }
+    let small = name[capital + 1..end]
+    small != "" && small != "s"
+}
+
+test "callers see a type's name in words" {
+    for (name, seen) in [
+        ("FindAccount", "find_account"), ("Room2Taken", "room2_taken"), ("TooOld18", "too_old18"), ("Find_Account", "find__account"), ("A", "a")
+        ("FindSKU", "find_sku"), ("SKUTaken", "sku_taken"), ("NotOnVIPList", "not_on_vip_list"), ("HTTPSession", "http_session"), ("SHA256Mismatch", "sha256_mismatch"), ("X509Refused", "x509_refused")
+        ("ListSKUs", "list_skus"), ("SKUsByName", "skus_by_name"), ("FindAUser", "find_a_user"), ("OAuthExpired", "o_auth_expired"), ("INVALID", "invalid")
+    ] { assert spelled(name, '_') == seen }
+}
 
 @derive(Copy, Eq, Show)
 pub enum Purpose { Query, Command }

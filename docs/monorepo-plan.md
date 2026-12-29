@@ -209,6 +209,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Tokens travel in the `Authorization` header only.** Browsers don't add it by themselves, so another website can't act as a signed-in caller. No cookies.
 - **Success is 200** unless the binding says `.created()`.
 - **Names come from types.** `FindAccount` becomes `find_account`, held in an `OperationName` whose field is private. Nobody writes the string.
+- **Capitals in a row are one word.** `FindSKU` is `find_sku`, `ListSKUs` is `list_skus`, and the failure `SKUTaken` is `/problems/sku-taken`. Blood's own `camel_case` starts a word at every capital, which gave `find_s_k_u`. So `FindSKU` and `FindSku` read the same to callers, and the build refuses to have both. A lone `s` after capitals counts as a plural, so `SKUIsTaken` would become `skuis-taken`: write `SkuIsTaken`.
 - **What a failure means is a `match`, not a list of strings.** `akimbo.Problems` writes `FindProblem.Case`, the cases without their data. The app gives each one a kind and a title at the edge, and leaving one out is a compile error:
 
 ```rust
@@ -221,9 +222,9 @@ impl akimbo.Failure for FindProblem.Case {
 - **The route union reads calls itself.** `@derive(akimbo.Routes)` gives `Route.parse(call)`, so the app layer is one one-line function. Arguments are read as the named operation's own type, so a caller can't name a different one.
 - **One derive word per type:** `Value`, `Newtype`, `Query`, `Command`, `Problems` or `Routes`. All but `Routes` include JSON and its schema. Derives write only what a person would otherwise retype, never behaviour.
 
-What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
+What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`. Also two operations that callers would know by one name, tested in v0.0.26.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an app without a name or a version, an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, an input without fields in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name Akimbo uses itself.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an app without a name or a version, an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, an input without fields in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name that Akimbo or another failure has, whatever its capitals.
 
 Still to build:
 

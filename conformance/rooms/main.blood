@@ -290,12 +290,19 @@ enum HowBusy { Today, ThisWeek }
 impl akimbo.Answers<Vec<str>, akimbo.Never> for HowBusy {}
 @derive(akimbo.Routes)
 enum WithOneBad { ListRooms(ListRooms), HowBusy(HowBusy) }
-const ONE_BAD: akimbo.Table = akimbo.table<WithOneBad>(ME, [], [ListRooms.operation().tool(), HowBusy.operation().tool()])
+/// Answers agents from a contract that nobody checked. A table would refuse this one, but the next surprise may be one it can't see.
+layer Unchecked: http.App needs { akimbo.Api, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Post, akimbo.MCP_PATH, 0)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        let contract = akimbo.Contract.of<WithOneBad>(ME, [ListRooms.operation().tool(), HowBusy.operation().tool()])
+        provide { akimbo.Nobody } { akimbo.mcp_response(contract, req) }
+    }
+}
 
 test "when the agents' side breaks, our log says where and why, and the agent isn't told" {
     let (head, body) = tool_request("", "list_rooms", "{}", ",\"x.io/other\":1")
     provide { Listening } {
-        let r = provide { Rooms, akimbo.Server(ONE_BAD) } { http.call(.Post, "/mcp", head, body) }
+        let r = provide { Rooms, Unchecked } { http.call(.Post, "/mcp", head, body) }
         assert r.status == 500 && std.text.from_utf8_lossy(r.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"}}"
         assert Log.said() == "akimbo: couldn't answer an agent: how_busy is broken: schema must declare top-level \"type\": \"object\"\n"
     }

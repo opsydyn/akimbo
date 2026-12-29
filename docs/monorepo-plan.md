@@ -179,6 +179,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 
   Queries only have `get` and `query`. Commands only have `post`, `put`, `patch` and `delete`. These come from the traits `Reads` and `Writes`, so they can live in the HTTP package.
 - **Being a tool is part of the contract, not the binding.** The table takes two lists: bindings for people, tools for agents. An operation may be in either or both, so one can be for agents alone. A `Tool` holds its operation just as a `Binding` does, and there is no flag to get out of step. The contract keeps the tools, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
+- **A tool takes a JSON object, in every case.** Agents can send nothing else, and one tool that MCP refuses takes all the others down with it. So an enum without data can't be a tool, nor a union where one case is a bare word. The build stops at both. Put the word in a field, or give the union a tag.
 - **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
 - **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
 - **An id is a type of its own all the way to the browser.** `akimbo.Newtype` keeps the JSON plain and passes the name on, and both clients turn it into a brand. See `roadmap.md`.
@@ -221,7 +222,7 @@ impl akimbo.Failure for FindProblem.Case {
 
 What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose answer isn't a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name Akimbo uses itself.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name Akimbo uses itself.
 
 Still to build:
 
@@ -241,7 +242,6 @@ Known limits:
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
-- **One tool that MCP can't describe stops all of them.** MCP wants a tool to take an object, and an enum without data is only a word. `akimbo.mistakes` doesn't notice yet, so agents get a 500, and our log names the tool.
 - Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
 - **A save holds up everyone else on the same server,** because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores.
 - **On a Mac, one of several servers probably gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. Not tried, see `handoff.md`.

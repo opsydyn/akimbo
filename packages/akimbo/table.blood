@@ -214,6 +214,8 @@ pub enum Mistake {
     /// Neither bound to an address nor offered as a tool, so nobody can ask for it.
     Unreachable { operation: OperationName }
     ToolTwice { operation: OperationName }
+    /// Agents can only send a JSON object, and this takes something else, or one of its cases does, such as an enum's bare word. Put the word in a field, or give the union a tag with `@std.Json(tag: "type")`.
+    ToolInputNotObject { operation: OperationName }
     /// Another binding, `/mcp` or a sign-in page already answers there, or Blood's router can't read the path.
     AddressRefused { why: http.RouteConflict }
     MalformedPath { operation: OperationName, path: str }
@@ -261,6 +263,7 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
         let name = tools[i].operation().name
         if !t.contract.has(name) { out.push(.NotInRoutes { operation: name.clone() }) }
         if tools[0..i].any({ each => each.operation().name == name }) { out.push(.ToolTwice { operation: name.clone() }) }
+        if !agents_can_send(Shape.of(tools[i].operation().input)) { out.push(.ToolInputNotObject { operation: name.clone() }) }
     }
     for b in t.bindings {
         let operation = b.op.name
@@ -292,6 +295,16 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
     }
     if refused_address(t.bindings) is .Some(why) { out.push(.AddressRefused { why }) }
     out
+}
+
+/// MCP carries a JSON object and nothing else, so every case of a union has to be one. Where any JSON will do, so will an object.
+priv fn agents_can_send(input: Shape) -> bool {
+    match input {
+        .Fields(_) | .Named(_) | .Anything => true
+        .Newtype { holds, .. } => agents_can_send(holds[0])
+        .OneOf(cases) => cases.all({ each => agents_can_send(each) })
+        .Text | .Whole { .. } | .Fraction | .Truth | .Choice(_) | .List(_) | .OrNull(_) => false
+    }
 }
 
 /// Asks Blood's own router, so what passes here is what starts. Its answer names the path.

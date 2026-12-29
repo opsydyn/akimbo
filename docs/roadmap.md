@@ -1,6 +1,6 @@
 # Akimbo roadmap
 
-Last updated: 28 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`.
+Last updated: 29 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`, and `handoff.md` says who is doing what.
 
 ## Principles
 
@@ -27,10 +27,36 @@ Working in the prototype:
 - Each app introduces itself to agents with its own name and version
 - Every wrong field in a request reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
+- Several servers on one port that share one storage, proven with a race and `kill -9`
+- Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed
+- Tests without a server: probe an operation as anyone, or replay a recorded call with the people taken out
+- Our own page to read and try an API at `/docs`, with Scalar as the alternative
+- A check that tells which changes break callers of the last release
 
-Runs on Blood v0.0.26, as a normal project outside Blood's source tree.
+Runs on Blood v0.0.26, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
 
-Known gaps: fetching sign-in keys hasn't been tried against a real service. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
+Known gaps: fetching sign-in keys hasn't been tried against a real service. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`. The cryptography underneath hasn't been audited. `handoff.md` lists what has never been tried.
+
+## In hand
+
+Another agent has these since 29 December 2026:
+
+- [ ] Measure several servers on more than two cores. On Linux, because a Mac probably sends every caller to one of them
+- [ ] Code review, starting with the newest parts
+- [ ] Make it easy to try things by hand
+
+## Next
+
+In this order, unless the review says otherwise:
+
+1. **Several servers for apps that use `SignedBy`.** `akimbo.serve` keeps their keys fresh but runs only one server, and these are the apps most likely to be used for real.
+2. **A real sign-in service.** Try `SignedBy` against one, over `https`.
+3. **Several servers on a Mac,** if it's confirmed that one gets all the callers.
+4. **Messages in our own words** for JSON we can't read, with a pointer to the field.
+5. **Save several events at once,** so a slow disk limits us less.
+6. **A base address for problem types,** because the RFC recommends absolute URIs.
+7. **Safari and Firefox** for the explorer.
+8. **A guide for newcomers,** and a first release.
 
 ## Milestones
 
@@ -77,13 +103,20 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 - [x] Allocation limits in `./check` (the budgets are in `examples/accounts/app/bench.blood`)
 - [x] Several servers on one port, sharing one storage (prototype: `akimbo.serve_together`). The gain from more cores isn't measured yet
 - [ ] Save several events at once, so a slow disk limits us less
-- [ ] The same for apps that use `SignedBy`
+- [ ] Several servers for apps that use `SignedBy`
 
 ### 6. API explorer
 
 - [x] Scalar at `/docs`, from our OpenAPI document (prototype: `API.documented(.Scalar)`)
 - [x] Our own explorer, in HTML made from the table (prototype: `API.documented()`)
+- [ ] Try ours in Safari and Firefox, and with a screen reader
 - [ ] Look at Blood UI again when it puts its text in the page
+
+### 7. Open to others
+
+- [x] Public repo, MIT licence, CI on every push
+- [ ] A guide for newcomers
+- [ ] `CONTRIBUTING.md` and a first release
 
 ## Design: errors (RFC 9457)
 

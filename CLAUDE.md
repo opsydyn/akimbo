@@ -2,7 +2,7 @@
 
 An HTTP framework for the Blood language. One description of an API serves people over HTTP and agents over MCP. A prototype: not for production.
 
-Read `docs/monorepo-plan.md`, `docs/language.md` and `docs/context-map.md` before designing anything, and `docs/roadmap.md` before picking work.
+Read `docs/monorepo-plan.md`, `docs/language.md` and `docs/context-map.md` before designing anything, and `docs/roadmap.md` and `docs/handoff.md` before picking work: somebody else may already have it.
 
 ## Commands
 

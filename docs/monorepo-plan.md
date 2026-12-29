@@ -242,6 +242,7 @@ Known limits:
 - Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
 - **A save holds up everyone else on the same server,** because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores.
 - `akimbo.serve`, which keeps the keys of `SignedBy` fresh, still runs one server.
+- **On a Mac, one of several servers probably gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. Not tried, see `handoff.md`.
 - **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
@@ -298,12 +299,12 @@ Later: a weekly run against the latest Blood, allowed to fail.
 ## Order of work
 
 1. ~~Repo with the prototype and its checks~~
-2. Push it to GitHub and see CI pass. Public, under the MIT licence, decided on 29 December 2026
+2. ~~Push it to GitHub and see CI pass~~ Done on 29 December 2026. Public, under the MIT licence
 3. ~~Write `language.md` and `context-map.md`~~ `./check` enforces both
 4. ~~Finish the `accounts` scenario~~ Its events are saved, and survive a crash
 5. ~~Independent design review~~ Done on 27 December 2026. Its serious findings are fixed
 6. ~~Move the examples into packages of their own~~ The framework stays in one
-7. Then the rest of roadmap milestone 1
+7. ~~Then the rest of roadmap milestone 1~~ From here on, `roadmap.md` says what's next
 
 ## Decided
 

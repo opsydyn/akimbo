@@ -74,6 +74,8 @@ fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { domain.LoadAccount, st
 }
 ```
 
+This spreads the work on Linux. A Mac will probably send every caller to one of them.
+
 The servers share the capabilities you provide around them, here the storage, and nothing else. Declare those as `pub shareable service`, and Blood refuses any that threads can't safely share. If one server stops, they all do. See `examples/accounts`.
 
 ## Describe it
@@ -192,6 +194,7 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. Agents 
 - `examples/orders`: an order only its own customer can cancel, over HTTP or MCP
 - `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
+- `docs/handoff.md`: where things stand, what to try by hand, and what nobody has tried yet
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
 
 [MIT](LICENSE). The lettering in the explorer is [Jersey 10](https://github.com/scfried/soft-type-jersey), under the [Open Font License](explorer/art/jersey-OFL.txt).

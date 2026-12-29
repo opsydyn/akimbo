@@ -270,7 +270,18 @@ Order:
 3. A spike: one operation page in `ui.web`. Measure download size, text selection, find-in-page, screen reader support and phone layout
 4. Build the full explorer only if the spike holds up. Otherwise use Blood's `html` package with a little JavaScript
 
-Risk: `ui.web` draws into a canvas-style surface rather than normal page elements, and docs need selectable, searchable text. That is why the spike comes first.
+**The spike, on 29 December 2026 with Blood v0.0.26: `ui.web` isn't ready for reading.** We made the page for `close_room` twice, in Blood UI and in plain HTML written from the table, and measured both in Chromium.
+
+| | Blood UI | Plain HTML |
+|---|---|---|
+| Download, zipped | 377 KB, one operation | 4 KB, all eight |
+| Ready on a slow phone, simulated | 3.1 s | 0.4 s |
+| Select text and find in page | no | yes |
+| What a screen reader gets | buttons and fields only | everything |
+| Long lines | cut off | wrap |
+| Swipe to scroll | no | yes |
+
+It can send a request, but only through a hook we added to Blood's own JavaScript. Its browser painter draws each text as one line, so this isn't something a page can work around. Look again when `ui.web` puts its text in the page.
 
 ## Open questions
 

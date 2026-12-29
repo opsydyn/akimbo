@@ -76,3 +76,5 @@ post("control char",None,T,raw=ok.replace(b'{"id":1}',b'{"id":1,"z":"\x01"}'))
 post("deep args",None,T,raw=ok.replace(b'{"id":1}',b'{"id":1,"z":'+b'['*300+b']'*300+b'}'))
 post("missing compact",None,hc("find_account"),raw=C(call("find_account",{"id":9})))
 post("plain text",call("find_account",{"id":1}),{**hc("find_account"),"Content-Type":"text/plain"})
+# The é sits where "charset=" would end. Cutting it in two once stopped the whole server. Sent as bytes, because urllib would write it as Latin-1.
+post("two-byte letter in the type",call("find_account",{"id":1}),{**hc("find_account"),"Content-Type":"application/json; aaaaaaaé".encode()})

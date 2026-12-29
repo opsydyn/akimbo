@@ -175,3 +175,11 @@ test "Akimbo's own problems keep their names" {
     let found = akimbo.mistakes(akimbo.draft<Entering>(ME, [Enter.operation().post("/enter")]))
     assert found.len() == 1 && found[0] is .FailureNameTaken { case, .. } && case == "NotAllowed"
 }
+
+priv fn called(name: str, version: str) -> Vec<akimbo.Mistake> {
+    akimbo.mistakes(akimbo.draft<Reading>(akimbo.App { name: name.clone(), version: version.clone() }, [Read.operation().get("/a/{id}")]))
+}
+
+test "an app says its name and its version" {
+    assert called("tests", "1") == [] && called("", "1") == [.AppNameMissing] && called("tests", "") == [.AppVersionMissing] && called("", "").len() == 2
+}

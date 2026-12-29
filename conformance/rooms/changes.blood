@@ -162,7 +162,7 @@ test "the advice names the versions" {
 
 test "a break needs a version that says so" {
     let was = akimbo.promises(old.made("1.4.0"))
-    for bad in ["1.4.0", "1.5.0", "0.9.0", "two", "", "2"] { assert !akimbo.changes(was, made(bad))?.fit() }
+    for bad in ["1.4.0", "1.5.0", "0.9.0", "two", "2"] { assert !akimbo.changes(was, made(bad))?.fit() }
     for good in ["2.0.0", "3.1.0", "2.0.0-beta"] { assert akimbo.changes(was, made(good))?.fit() }
     let young = akimbo.promises(old.made("0.4.2"))
     assert !akimbo.changes(young, made("0.4.3"))?.fit() && akimbo.changes(young, made("0.5.0"))?.fit() && akimbo.changes(young, made("1.0.0"))?.fit()

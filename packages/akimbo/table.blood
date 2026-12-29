@@ -210,6 +210,9 @@ pub fn access_list(t: Table) -> str {
 
 @derive(Eq, Show)
 pub enum Mistake {
+    /// Agents are told an app's name and version. Blood's `mcp` won't start without both, so they couldn't even list the tools.
+    AppNameMissing
+    AppVersionMissing
     NotInRoutes { operation: OperationName }
     /// Neither bound to an address nor offered as a tool, so nobody can ask for it.
     Unreachable { operation: OperationName }
@@ -239,6 +242,8 @@ pub enum Mistake {
 /// Empty means the table is sound.
 pub fn mistakes(t: Draft) -> Vec<Mistake> {
     let out: Vec<Mistake> = Vec.new()
+    if t.contract.app().name == "" { out.push(.AppNameMissing) }
+    if t.contract.app().version == "" { out.push(.AppVersionMissing) }
     let meanings: Map<str, (OperationName, str)> = Map.new()
     for op in t.contract.operations() {
         for each in op.known {

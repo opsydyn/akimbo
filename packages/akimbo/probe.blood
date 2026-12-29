@@ -1,0 +1,32 @@
+/// Tries an operation as a given caller, without a server. Made for tests.
+namespace akimbo
+
+/// What that caller would get, in the operation's own types.
+@derive(Eq, Show)
+pub enum Probed<Out, Bad> {
+    Answered(Out)
+    /// One of the failures the operation declares.
+    Failed(Bad)
+    /// It never reached the workflow.
+    Refused(Refused)
+    /// Our own fault. A real caller isn't told why.
+    Broken { why: str }
+}
+
+/// Someone whose token was good. `subject` is what it says about who they are, not a name we know them by.
+pub fn signed_in(subject: str, scopes: Vec<str> = []) -> Asker { .Known(Claims { subject: subject.clone(), scopes: scopes.clone() }) }
+
+/// Goes the way every call goes, through `Api`, so the rules about who may ask are the real ones.
+/// Only the network, the token and the address are left out.
+pub fn probe<Q: Answers<Out, Bad> + Named + std.Json, Out: std.Json, Bad: std.Json>(q: Q, asker: Asker) -> Probed<Out, Bad> needs { Api } {
+    let name = Named.operation_name<Q>()
+    let reply = Api.call(Call { name: name.lent(), arguments: std.json.encode<Q>(q), asker: asker.clone() }) catch {
+        Invalid { errors } => return .Refused(.Unreadable(Invalid { errors }))
+        why => return .Refused(why)
+    }
+    match (move reply).outcome() {
+        .Ok(json) => match try std.json.decode<Out>(json) { .Ok(out) => .Answered(out), .Err(bad) => .Broken { why: "its answer can't be read back: ${bad.format()}" } }
+        .Failed(json) => match try std.json.decode<Bad>(json) { .Ok(bad) => .Failed(bad), .Err(bad) => .Broken { why: "its failure can't be read back: ${bad.format()}" } }
+        .Broken { why } => .Broken { why }
+    }
+}

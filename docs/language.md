@@ -47,6 +47,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Status | The HTTP number for a kind of problem | `Status` |
 | Table | A contract and every binding to it, checked when it's built | `Table` `Draft` |
 | Change | A difference between two versions of a contract, and whether it breaks callers | `Change` `Changes` `Difference` `NotPromises` `BreaksCallers` |
+| Probe | Trying an operation as a given caller, without a server | `Probed` |
 | Mistake | Something wrong with a table that the compiler can't see | `Mistake` |
 | Tool | An operation deliberately offered to agents. It needs no address | `Tool` |
 | Server | The table, served to people and agents. `Guarded` when it has to know who is asking | `Server` `Guarded` |

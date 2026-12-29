@@ -1,0 +1,44 @@
+/// What a probe says when things aren't plain.
+namespace rooms.probes
+
+@derive(akimbo.Value, Eq, Show)
+struct Lamp { on: bool }
+struct Porter { name: str }
+impl akimbo.Caller for Porter {
+    fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("lamps"), akimbo.Scope.of("keys")] }
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { if claims.subject == "" { .None } else { .Some(Porter { name: claims.subject.clone() }) } }
+}
+/// Switch a lamp.
+@derive(akimbo.Command)
+struct Switch { percent: u8, lamp: Option<str> }
+@derive(akimbo.Problems, Eq, Show)
+enum SwitchFailed { NoSuchLamp { lamp: str, by: str } }
+impl akimbo.Failure for SwitchFailed.Case { fn problem(case: Self) -> akimbo.Problem { match case { .NoSuchLamp => .NotFound("No such lamp") } } }
+impl akimbo.Answers<Lamp, SwitchFailed> for Switch {}
+@derive(akimbo.Routes)
+enum Route { Switch(akimbo.By<Porter, Switch>) }
+layer Lamps: akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused, akimbo.Invalid } {
+        let .Switch(c) = Route.parse(call)?
+        if c.asks.percent > 100 { fail akimbo.Refused.Unreadable(akimbo.Invalid { errors: [] }) }
+        if c.asks.percent == 13 { return akimbo.Reply.broken("the fuse blew") }
+        if c.asks.lamp is .Some(lamp) { return akimbo.answer(c, .Err(SwitchFailed.NoSuchLamp { lamp: lamp.clone(), by: c.who.name.clone() })) }
+        akimbo.answer(c, .Ok(Lamp { on: c.asks.percent > 0 }))
+    }
+}
+
+test "a probe is held to the scopes, and tells each way it can end apart" {
+    provide { Lamps } {
+        let porter = akimbo.signed_in("Pat", ["keys", "lamps"])
+        assert akimbo.probe(Switch { percent: 9, lamp: .None }, porter) == .Answered(Lamp { on: true })
+        assert akimbo.probe(Switch { percent: 9, lamp: .Some("red") }, porter) == .Failed(.NoSuchLamp { lamp: "red", by: "Pat" })
+        assert akimbo.probe(Switch { percent: 13, lamp: .None }, porter) == .Broken { why: "the fuse blew" }
+        assert akimbo.probe(Switch { percent: 101, lamp: .None }, porter) == .Refused(.Unreadable(akimbo.Invalid { errors: [] }))
+        // One scope short, none at all, and nobody the app knows.
+        let others: Vec<akimbo.Asker> = [akimbo.signed_in("Pat", ["keys"]), akimbo.signed_in("Pat"), akimbo.signed_in("", ["keys", "lamps"])]
+        for other in others {
+            assert akimbo.probe(Switch { percent: 9, lamp: .None }, other) == .Refused(.NotAllowed)
+        }
+        assert akimbo.probe(Switch { percent: 9, lamp: .None }, .Silent) == .Refused(.NotSignedIn)
+    }
+}

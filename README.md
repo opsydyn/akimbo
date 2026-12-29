@@ -66,6 +66,16 @@ This puts an OpenAPI document at `/openapi.json`, and a page to read and try the
 
 `akimbo.openapi(API)` prints an OpenAPI 3.2 document and `akimbo.effect_client(API)` a typed client, both from the table above, without serving anything. See `conformance/openapi` and `clients/effect`.
 
+## Try it as anyone
+
+```rust
+assert akimbo.probe(cancel, akimbo.signed_in("7")) is .Answered(_)
+assert akimbo.probe(cancel, akimbo.signed_in("8")) is .Failed(.NotYours { .. })
+assert akimbo.probe(cancel, .Silent) is .Refused(.NotSignedIn)
+```
+
+No server and no token, but the real rules. The answer comes in the operation's own types, so expecting a failure it can't have won't compile. See `examples/orders/main_tests.blood`.
+
 ## Change it safely
 
 ```rust

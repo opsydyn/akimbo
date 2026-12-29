@@ -66,7 +66,7 @@ Known gaps: fetching sign-in keys hasn't been tried against a real service. Prob
 ### 4. Easy to trust
 
 - [ ] Record and replay: turn a request into a test that needs no database (pattern tested in v0.0.23)
-- [ ] Probe: try an operation as different callers without starting a server
+- [x] Probe: try an operation as different callers without starting a server (prototype: `akimbo.probe`)
 - [x] Contract comparison: show which changes would break existing clients, and run it in CI (prototype: `akimbo.changes`)
 
 ### 5. Fast

@@ -1,20 +1,45 @@
-/// Who may cancel an order, over HTTP as a client would ask.
+/// Who may cancel an order.
 namespace orders
 
-priv fn cancel_as(token: str, id: u64) -> str needs { std.sys.Stdio } {
+const ADA: str = "7"
+const BOB: str = "8"
+const FIRST: CancelOrder = CancelOrder { id: OrderId { raw: 1 } }
+
+test "only its own customer can cancel an order" {
+    provide { TwoOrders, Orders } {
+        assert akimbo.probe(FIRST, akimbo.signed_in(ADA)) is .Answered(order) && order.status == .Cancelled
+        assert akimbo.probe(FIRST, akimbo.signed_in(BOB)) is .Failed(.NotYours { .. })
+        assert akimbo.probe(FIRST, akimbo.signed_in("not a customer")) is .Refused(.NotAllowed)
+        assert akimbo.probe(FIRST, .Silent) is .Refused(.NotSignedIn)
+        assert akimbo.probe(FIRST, .BadToken) is .Refused(.NotSignedIn)
+    }
+}
+
+test "an order that has shipped can't be cancelled" {
+    provide { TwoOrders, Orders } { assert akimbo.probe(CancelOrder { id: OrderId { raw: 2 } }, akimbo.signed_in(ADA)) is .Failed(.AlreadyShipped { .. }) }
+}
+
+test "anyone may look an order up" {
+    provide { TwoOrders, Orders } {
+        assert akimbo.probe(FindOrder { id: OrderId { raw: 1 } }, .Silent) is .Answered(_)
+        assert akimbo.probe(FindOrder { id: OrderId { raw: 9 } }, .Silent) is .Failed(.NoSuchOrder { id }) && id.raw == 9
+    }
+}
+
+// A probe leaves out the token, the address and the status, so one test goes the whole way
+
+priv fn cancel_as(token: str) -> str needs { std.sys.Stdio } {
     let head = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
     provide { TwoOrders, TwoSessions, Orders, akimbo.Guarded(API) } {
-        let r = http.call(.Post, "/orders/${id}/cancel", head, "")
+        let r = http.call(.Post, "/orders/1/cancel", head, "")
         "${r.status} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
     }
 }
 
-test "only its own customer can cancel an order" {
+test "a token says who's asking" {
     provide { std.sys.Stdio.Null } {
-        assert cancel_as("ada", 1).starts_with("200 ")
-        assert cancel_as("ada", 2).starts_with("409 ")
-        assert cancel_as("bob", 1).starts_with("403 ") && cancel_as("bob", 1).contains("/problems/not-yours")
-        assert cancel_as("", 1).starts_with("401 ")
-        assert cancel_as("eve", 1).starts_with("401 ")
+        assert cancel_as("ada").starts_with("200 ")
+        assert cancel_as("bob").starts_with("403 ") && cancel_as("bob").contains("/problems/not-yours")
+        assert cancel_as("").starts_with("401 ") && cancel_as("eve").starts_with("401 ")
     }
 }

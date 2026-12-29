@@ -191,6 +191,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
 - **A kind of caller says which scopes it needs,** in `Caller.scopes`, and nowhere else. The check, the challenge, the sign-in pages, OpenAPI and the access list all read it from there. A `Scope` that a header couldn't carry stops the build.
 - **Two ways to be refused, because only one can be mended.** If a scope is missing, the answer is a 403 with `insufficient_scope`, naming every scope the operation needs. For agents that's a real 403 too, because it's how MCP clients know to go back for more. If the scopes are there but `from_claims` says no, there's no such hint: another token wouldn't help.
+- **Who may do what is a one-line test.** `akimbo.probe(operation, akimbo.signed_in("7"))` answers in the operation's own types. It goes through `Api` like every call, so the rules are the real ones. It leaves out the token, the address, the status and whether agents are offered it, so keep one test that goes the whole way.
 - **Whether it's *your* order is a domain rule,** so it's an ordinary failure such as `NotYours`, with the kind `Forbidden`.
 - **Tokens travel in the `Authorization` header only.** Browsers don't add it by themselves, so another website can't act as a signed-in caller. No cookies.
 - **Success is 200** unless the binding says `.created()`.
@@ -247,7 +248,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 | File in `packages/akimbo` | Goes to |
 |---|---|
-| `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood` | `contract` |
+| `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood`, `probe.blood` | `contract` |
 | `jwt.blood`, `ring.blood`, `keyring.blood` | `jwt`, for apps that want it |
 | `table.blood`, `serve.blood` | `http` |
 | `server.blood` | `akimbo` |

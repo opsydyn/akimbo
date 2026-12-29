@@ -24,7 +24,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 
 | Layer | Files | May use | Blood packages |
 |---|---|---|---|
-| Contract | `schema.blood` `problem.blood` `operation.blood` `access.blood` `derive.blood` | nothing | none |
+| Contract | `schema.blood` `problem.blood` `operation.blood` `access.blood` `derive.blood` `probe.blood` | nothing | none |
 | Bindings | `table.blood` | Contract | `http` |
 | Tokens | `jwt.blood` `ring.blood` | Contract | `jwt` `tls` |
 | Keyring | `keyring.blood` | Tokens | `http` |

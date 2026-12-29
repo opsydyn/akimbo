@@ -107,9 +107,8 @@ pub fn effect_client(t: Table) -> str {
         let (from_path, from_query, from_body) = (b.takes_from(.Path), b.takes_from(.Query), b.takes_from(.Body))
         if from_path != "" { slots.push("      params: { ${from_path} },\n") }
         if from_query != "" { slots.push("      query: { ${from_query} },\n") }
-        if from_body != "" { slots.push("      payload: Schema.Struct({ ${from_body} }),\n") }
         let whole = Shape.of(b.op.input)
-        if whole is .OneOf(_) { slots.push("      payload: ${ts_type(whole, .Code)},\n") }
+        if !whole.has_fields() { slots.push("      payload: ${ts_type(whole, .Code)},\n") } else if from_body != "" { slots.push("      payload: Schema.Struct({ ${from_body} }),\n") }
         let path = b.path.text().replace("{", ":").replace("}", "")
         let status = b.success.number()
         if ends.len() > 0 { ends.push(",\n") }

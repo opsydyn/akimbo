@@ -122,5 +122,7 @@ pub fn Shape.newtypes(s: Shape, mut out: Vec<Shape>) {
         .Text | .Whole { .. } | .Fraction | .Truth | .Choice(_) | .Anything => ()
     }
 }
+/// Whether its parts have names, so that each can be sent on its own. Those of a union or a list don't, nor of anything that may be `null`.
+pub fn Shape.has_fields(s: Shape) -> bool { s.plainly() is .Fields(_) }
 /// Always a JSON object, never `null`.
 pub fn Shape.is_object(s: Shape) -> bool { match s.plainly() { .Fields(_) | .Named(_) => true, _ => false } }

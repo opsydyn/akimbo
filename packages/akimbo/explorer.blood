@@ -58,15 +58,13 @@ priv fn Described.section(op: Described, t: Table, address: Option<Binding>) -> 
     let scopes = match op.access { .Anyone => "", .Only { scopes, .. } => std.text.join(scopes.map({ s => s.text().to_owned() }), " ") }
     let who = match op.access { .Anyone => "Open to anyone.", .Only { .. } => if scopes == "" { "Locked. You need a token." } else { "Locked. Your token needs <code>${in_html(scopes)}</code>." } }
     let fields = ""
-    if Shape.of(op.input) is .OneOf(all) {
-        let ways = std.text.join(all.map({ each => "<option value=\"${in_html(sample(each))}\">${in_html(one_line(each))}</option>" }), "")
-        fields.push("<label>Which one<select data-fills=\"${name}-all\">${ways}</select></label>\n<label>As JSON<textarea id=\"${name}-all\" data-in=\"all\" data-kind=\"json\" rows=\"2\" required>${in_html(sample(all[0]))}</textarea></label>\n")
-    } else {
+    let whole = Shape.of(op.input)
+    if whole.has_fields() {
         for each in shape_fields(op.input) {
             let place = match address { .Some(b) => b.place_of(each.name), .None => "body" }
             fields.push(field_input(name, each, place))
         }
-    }
+    } else { fields.push(whole_input(name, whole)) }
     let (method, path, also) = match address { .Some(b) => (b.method.name(), b.path.text(), t.other_addresses(b)), .None => ("", "", "") }
     let shown = if path == "" { "Only agents can ask this. It has no address." } else { "<b>${method}</b> ${in_html(path)}" }
     let fails = ""
@@ -78,9 +76,21 @@ priv fn Table.other_addresses(t: Table, first: Binding) -> str {
     for b in t.bindings() { if b.op.name == first.op.name && !(b.method == first.method && b.path == first.path) { out.push("<p class=\"address\">or <b>${b.method.name()}</b> ${in_html(b.path.text())}</p>\n") } }
     out
 }
+/// One box for all of it, and a list to pick from if there are only so many ways to fill it.
+priv fn whole_input(op: str, whole: Shape) -> str {
+    let ways: Vec<Shape> = match whole.plainly() {
+        .OneOf(all) => all
+        .Choice(words) => words.map({ each => Shape.Choice([each.clone()]) })
+        .Text | .Whole { .. } | .Fraction | .Truth | .List(_) | .Named(_) | .Fields(_) | .OrNull(_) | .Newtype { .. } | .Anything => []
+    }
+    let options = std.text.join(ways.map({ each => "<option value=\"${in_html(sample(each))}\">${in_html(one_line(each))}</option>" }), "")
+    let (pick, kind) = if ways.is_empty() { ("", " <small>${in_html(one_line(whole))}, in the body</small>") } else { ("<label>Which one<select data-fills=\"${op}-all\">${options}</select></label>\n", "") }
+    "${pick}<label>As JSON${kind}<textarea id=\"${op}-all\" data-in=\"all\" data-kind=\"json\"${brand_of(whole)} rows=\"2\" required>${in_html(sample(whole))}</textarea></label>\n"
+}
+priv fn brand_of(s: Shape) -> str { match s.present() { .Newtype { name, .. } => " data-brand=\"${name}\"", _ => "" } }
 priv fn field_input(op: str, f: ShapeField, place: str) -> str {
     let given = f.shape.present()
-    let brand = match given { .Newtype { name, .. } => " data-brand=\"${name}\"", _ => "" }
+    let brand = brand_of(given)
     let id = "${op}-${f.name}"
     let about = "${in_html(f.name)} <small>${one_line(given)}, in the ${place}${if f.required { "" } else { ", may be left out" }}</small>"
     let common = "id=\"${in_html(id)}\" name=\"${in_html(f.name)}\" data-in=\"${place}\"${brand}${if f.required { " required" } else { "" }}"

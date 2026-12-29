@@ -182,9 +182,10 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **A tool takes a JSON object, in every case.** Agents can send nothing else, and one tool that MCP refuses takes all the others down with it. So an enum without data can't be a tool, nor a union where one case is a bare word. The build stops at both. Put the word in a field, or give the union a tag.
 - **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
 - **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
+- **An input without fields goes whole, in the body.** A union, a list, a map, a bare word, or anything that may be `null` has no parts to spread over a request. The check, both clients, OpenAPI and our page all ask the same question, `Shape.has_fields`. The build stops if such an input is bound to GET or DELETE, or if the path wants a field from it.
 - **An id is a type of its own all the way to the browser.** `akimbo.Newtype` keeps the JSON plain and passes the name on, and both clients turn it into a brand. See `roadmap.md`.
 - **An operation that can't fail** declares `akimbo.Never` and answers with `akimbo.always(q, value)`.
-- **An app says who it is.** `akimbo.App { name, version }` comes first in the table, and agents are told both.
+- **An app says who it is.** `akimbo.App { name, version }` comes first in the table, and agents are told both. The build stops if either is empty: Blood's `mcp` won't start without both, so agents couldn't even list the tools.
 - **A `Reply` is sealed.** Only `answer`, `always` and `broken` can make one, so a workflow can't send JSON its contract doesn't promise.
 - **What an answer looks like is a union, `Shape`,** worked out at build time. The client and the checks `match` on it, not on JSON Schema text.
 - **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it.
@@ -222,7 +223,7 @@ impl akimbo.Failure for FindProblem.Case {
 
 What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name Akimbo uses itself.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an app without a name or a version, an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, an input without fields in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name Akimbo uses itself.
 
 Still to build:
 

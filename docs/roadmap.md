@@ -28,7 +28,7 @@ Working in the prototype:
 - Every wrong field in a request reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
 
-Runs on Blood v0.0.25, as a normal project outside Blood's source tree.
+Runs on Blood v0.0.26, as a normal project outside Blood's source tree.
 
 Known gaps: fetching sign-in keys hasn't been tried against a real service. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`.
 

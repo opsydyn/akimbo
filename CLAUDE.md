@@ -48,7 +48,7 @@ blood lint
 ## Traps
 
 - After the server stops, its port stays open for about 10 ms. Wait for it to close before starting another, as `conformance/crash.py` does.
-- `blood check` accepts code that crosses layers, and lets a package use another one in the workspace without listing it in `deps`. Only `./check`, or `python3 tools/design.py`, catches it.
+- `blood check` accepts code that crosses layers inside `packages/akimbo`. Only `./check`, or `python3 tools/design.py`, catches it.
 - A path or table mistake stops the build without saying why. In a test, `dbg(akimbo.mistakes(akimbo.draft<Route>(app, [...])))` shows the reason.
 - Overflow, a failed `assert` or a bad index in a workflow stops the whole server. Give incoming numbers a range with `where`.
 - `blood test` can say `failed=0` when tests never ran. Look for `refused=0` too.

@@ -40,7 +40,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 
 **The `accounts` example is proved the same way:** its domain is checked alone, and its storage with only the domain. `./check` also refuses JSON and `std.sys` in the domain, because both are part of Blood's standard library.
 
-**A `deps` list isn't enough.** Inside one workspace, Blood v0.0.25 lets a package use any other without listing it.
+**Between packages, Blood checks `deps` itself** since v0.0.26. The framework's layers are files in one package, so they still need `./check`.
 
 **Access has no layer of its own yet.** The union names who may ask, so its words are part of the contract. HTTP and Agent each turn a refusal into their own answer.
 

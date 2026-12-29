@@ -100,7 +100,7 @@ Added when needed: `packages/access`, `clients/fetch`, `explorer`.
 
 ## How Blood enforces it
 
-- **Dependency direction:** `./check` builds each layer as a package, in a workspace that holds only what it may use. Listing `deps` wouldn't be enough: Blood v0.0.25 lets packages in one workspace use each other without it.
+- **Dependency direction:** `./check` builds each layer as a package, in a workspace that holds only what it may use. Between packages Blood checks `deps` itself since v0.0.26, but the layers are files in one package.
 - **A pure core:** Contract and the `accounts` domain are checked with `caps: []` and no other package in sight.
 - **Valid by construction:** domain values are one-field structs with private fields, built only through a checking function at the type's home. Tested in v0.0.23: building an `Email` directly from another namespace is a compile error.
 - **Stages can't be skipped:** passing an `Unvalidated` form where `Validated` is expected is a compile error.
@@ -258,7 +258,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.25 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match.
+- Blood is pinned to v0.0.26 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly. It asks for them to find the system's certificates. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.

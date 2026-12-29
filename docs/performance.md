@@ -97,6 +97,24 @@ Requests are no faster: the differences are within the noise. Checking the code 
 
 No code changes, and no difference in speed: old and new in turns, five rounds, all within 1%.
 
+## Done: Blood v0.0.26
+
+No code changes. Old and new in turns on 29 December 2026, on a noisy machine that was slower than the day before, so compare the columns and not the days.
+
+| | v0.0.25 | v0.0.26 |
+|---|---|---|
+| `GET`, in memory, median of 8 | 417 ns | 400 ns |
+| Not found, in memory | 466 ns | 449 ns |
+| MCP call, in memory | 1,353 ns | 1,213 ns |
+| `GET`, real server, median of 5 | 191,000 a second | 189,000 a second |
+| MCP call, real server | 174,000 a second | 172,000 a second |
+| Most memory used by the server | 3.7 MB | 3.5 MB |
+| `blood check .`, from nothing | 19 s | 11 s |
+
+On a real server nothing changed: rounds of the same version differ by 10% or more. In memory it may be a few per cent faster. Checking from nothing takes a little over half the time.
+
+**Looked at and left out: OpenSSL.** This release adds OpenSSL backends for TLS and cryptography. Fetching keys can't use the first yet, because Blood's HTTP client has no way to plug it in on Linux. The second has no RS256 or ES256. Both run C code in our process, need a new grant, and call their own bindings unaudited.
+
 ## The price of being right
 
 After the review of 27 December 2026, a `GET` decodes and checks its path, and MCP answers check whether they hold an object. In memory, old and new in turns, five rounds, fastest times: `GET` 327 to 353 ns, not found 342 to 354 ns, MCP call 1,023 to 1,050 ns. Allocations didn't change.

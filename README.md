@@ -194,4 +194,4 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. Agents 
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
 
-No licence has been chosen yet.
+[MIT](LICENSE). The lettering in the explorer is [Jersey 10](https://github.com/scfried/soft-type-jersey), under the [Open Font License](explorer/art/jersey-OFL.txt).

@@ -298,7 +298,7 @@ Later: a weekly run against the latest Blood, allowed to fail.
 ## Order of work
 
 1. ~~Repo with the prototype and its checks~~
-2. Push it to a private GitHub repo and see CI pass
+2. Push it to GitHub and see CI pass. Public, under the MIT licence, decided on 29 December 2026
 3. ~~Write `language.md` and `context-map.md`~~ `./check` enforces both
 4. ~~Finish the `accounts` scenario~~ Its events are saved, and survive a crash
 5. ~~Independent design review~~ Done on 27 December 2026. Its serious findings are fixed
@@ -316,7 +316,7 @@ The review may still challenge everything here except the first.
 
 ## Decisions needed
 
-- Licence, and whether the name is free on GitHub.
+- None at the moment.
 
 ## Watch for
 

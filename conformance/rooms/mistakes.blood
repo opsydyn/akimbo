@@ -94,6 +94,57 @@ test "a tool is listed once" {
     assert found.len() == 1 && found[0] is .ToolTwice { .. }
 }
 
+/// Say how busy it is. The input is a bare word.
+@derive(Copy, akimbo.Query)
+enum HowBusy { Today, ThisWeek }
+impl akimbo.Answers<Done, akimbo.Never> for HowBusy {}
+/// Find things. One case is a bare word.
+@derive(akimbo.Query)
+enum FindThings { All, Near { place: str } }
+impl akimbo.Answers<Done, akimbo.Never> for FindThings {}
+@derive(Copy, akimbo.Newtype)
+struct ThingId { id: u64 }
+/// Follow a thing. The input is a bare id, because `transparent` leaves the field's name out.
+@derive(Copy, akimbo.Command)
+@std.Json(transparent)
+struct FollowThing { thing: ThingId }
+impl akimbo.Answers<Done, akimbo.Never> for FollowThing {}
+/// Sort things. The tag makes every case an object.
+@derive(akimbo.Query)
+@std.Json(tag: "by")
+enum SortThings { Name, Distance { place: str } }
+impl akimbo.Answers<Done, akimbo.Never> for SortThings {}
+/// Label things. A map is an object, whatever its names are.
+@derive(akimbo.Command)
+@std.Json(transparent)
+struct LabelThings { labels: Map<str, str> }
+impl akimbo.Answers<Done, akimbo.Never> for LabelThings {}
+/// Keep something. It takes any JSON, so an object will do.
+@derive(akimbo.Command)
+@std.Json(transparent)
+struct KeepThing { it: std.json.Value }
+impl akimbo.Answers<Done, akimbo.Never> for KeepThing {}
+@derive(akimbo.Routes)
+enum Asking { HowBusy(HowBusy), FindThings(FindThings), FollowThing(FollowThing), SortThings(SortThings), LabelThings(LabelThings), KeepThing(KeepThing) }
+
+test "agents can only send an object, so a tool takes nothing else" {
+    let none: Vec<akimbo.Binding> = []
+    let found = akimbo.mistakes(akimbo.draft<Asking>(ME, none, [HowBusy.operation().tool(), FindThings.operation().tool(), FollowThing.operation().tool(), SortThings.operation().tool(), LabelThings.operation().tool(), KeepThing.operation().tool()]))
+    let refused: Vec<str> = Vec.new()
+    for each in found { if each is .ToolInputNotObject { operation } { refused.push(operation.text()) } }
+    assert refused == ["how_busy", "find_things", "follow_thing"] && found.len() == 3
+    // Blood's own `mcp` takes the others. With one bare word among them it would refuse them all.
+    assert (try akimbo.tools(akimbo.Contract.of<Asking>(ME, [SortThings.operation().tool(), LabelThings.operation().tool(), KeepThing.operation().tool()]))).is_ok()
+    assert (try akimbo.tools(akimbo.Contract.of<Asking>(ME, [SortThings.operation().tool(), HowBusy.operation().tool()]))).is_err()
+}
+
+@derive(akimbo.Routes)
+enum Finding { FindThings(FindThings) }
+
+test "people can still send a bare word, in a body" {
+    assert akimbo.mistakes(akimbo.draft<Finding>(ME, [FindThings.operation().query("/things")])) == []
+}
+
 test "a QUERY has something to send" {
     let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().query("/a/{id}")]))
     assert found.len() == 1 && found[0] is .NothingToQuery { .. }

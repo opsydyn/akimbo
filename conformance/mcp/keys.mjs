@@ -3,6 +3,7 @@ import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { generateKeyPairSync, sign } from "node:crypto"
 import { createServer, request } from "node:http"
+import { connect } from "node:net"
 
 const API = "http://127.0.0.1:8096", PORT = 8102, issuer = `http://127.0.0.1:${PORT}/staff`
 const b64 = (value) => Buffer.from(value).toString("base64url")
@@ -59,6 +60,11 @@ const beside = (more) => new Promise((go) => {
   second.stderr.on("data", (some) => { why += some })
   second.on("close", (code) => go([why, code]))
 })
+/** Only a refusal shows that nobody listens. A request can fail earlier: Linux keeps a dead server's port open for about 10 ms, because Blood's server uses io_uring. */
+const refused = () => new Promise((go) => {
+  const line = connect(8096, "127.0.0.1", () => { line.destroy(); go(false) })
+  line.on("error", ({ code }) => go(code === "ECONNREFUSED"))
+})
 let rooms = start()
 try {
   const up = async () => { try { return await ask("GET", "/rooms") === 200 } catch { return false } }
@@ -100,7 +106,7 @@ try {
 
   // And one server alone, with `akimbo.serve`.
   rooms.kill()
-  await until(async () => !(await up()), 5, "the port is free again")
+  await until(refused, 5, "the port is free again")
   rooms = start({ ROOMS_ALONE: "1" })
   await until(up, 5, "one server starts")
   await until(async () => (await close(second)) === 200, 5, "it has keys too")

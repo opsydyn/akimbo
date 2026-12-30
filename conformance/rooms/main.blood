@@ -329,6 +329,22 @@ test "only staff can close a room" {
     }
 }
 
+test "a request says once who's asking" {
+    let why = "{\"why\":\"a leak\"}"
+    let told = "400 Bearer error=\"invalid_request\" {\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"send one Authorization header\"}],\"status\":400}"
+    provide { std.sys.Stdio.Null } {
+        // We'd go by the first, and a gateway perhaps by the last. Nobody looks a token up: "unlucky" would be a 500.
+        for first in ["Bearer staff", "Bearer guest", "Bearer unlucky", "Basic eDp5", " "] {
+            for again in ["Authorization: Bearer staff", "authorization: Bearer guest", "X-Note: x\r\nAUTHORIZATION: Basic eDp5", "Authorization:"] {
+                for body in [why.clone(), "{"] { assert close(first, "${again}\r\n${JSON}", body) == told && close(first, "${JSON}${again}\r\n", body) == told }
+            }
+        }
+        for other in ["X-Authorization: Bearer guest", "Proxy-Authorization: Bearer guest", "Authorization-Info: x", "X-Note: Authorization: Bearer guest"] {
+            assert close("Bearer staff", "${other}\r\n${JSON}", why).starts_with("200 ") && close("", "${other}\r\n${JSON}", why).starts_with("401 ")
+        }
+    }
+}
+
 test "going round the door doesn't help" {
     let ask = akimbo.Call { name: "close_room", arguments: "{\"room\":\"blue\",\"why\":\"a leak\"}", asker: .Known(akimbo.Claims { subject: "Bob", scopes: ["staffing"] }) }
     assert (try Route.parse(ask)) is .Err(.NotAllowed)
@@ -372,15 +388,18 @@ test "agents are asked who they are too" {
             assert down.starts_with("500 ") && !down.contains("fire")
             // Each says which call it's about.
             for token in ["", "guest", "unlucky"] { assert call_tool_as(token, "close_room", give, more).ends_with("},\"id\":1}") }
+            for token in ["staff\r\nAuthorization: Bearer guest", "guest\r\nauthorization: Bearer staff", "unlucky\r\nX-Note: x\r\nAuthorization: Basic eDp5"] {
+                assert call_tool_as(token, "close_room", give, more) == "400 Bearer error=\"invalid_request\" {\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"send one Authorization header\"},\"id\":1}"
+            }
             // Anyone may use the others, so nobody looks the token up. This one would fail if they did.
-            assert call_tool_as("unlucky", "list_rooms", "{}", more).starts_with("200 ")
+            for token in ["unlucky", "unlucky\r\nAuthorization: Bearer staff"] { assert call_tool_as(token, "list_rooms", "{}", more).starts_with("200 ") }
         }
     }
 }
 
 test "a token is only looked up when someone has to be known" {
     provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API) } {
-        assert http.call(.Get, "/rooms", "Authorization: Bearer unlucky\r\n", "").status == 200
+        for again in ["", "Authorization: Bearer staff\r\n"] { assert http.call(.Get, "/rooms", "Authorization: Bearer unlucky\r\n${again}", "").status == 200 }
     }
 }
 

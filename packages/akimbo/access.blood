@@ -104,6 +104,11 @@ pub fn Described.challenge(op: Described, asker: Asker, home: Option<Home>, door
     if said.is_empty() { "Bearer" } else { "Bearer ${std.text.join(said, ", ")}" }
 }
 
+/// For a request with two `Authorization` headers. We'd go by the first, and whatever stands between us perhaps by the last.
+pub const SAY_WHO_ONCE: str = "send one Authorization header"
+/// RFC 6750's word for it. That's a 400 and not a 401, because signing in again wouldn't help.
+pub const SAID_TWICE: str = "Bearer error=\"invalid_request\""
+
 // Telling callers where to sign in
 
 /// Where this API lives, and who signs its callers in. Tokens are only good here if they were made for here.

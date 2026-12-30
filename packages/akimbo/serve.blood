@@ -48,9 +48,19 @@ pub fn serve_binding(b: Binding, req: http.Request) -> http.Response needs { Api
 /// First who's asking, and only then what they sent.
 priv fn admit(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     if b.op.access is .Anyone { return read(b, .Silent, req) }
+    if comes_twice(req, "Authorization") { return problem_response(unreadable(SAY_WHO_ONCE).explain()).with_header("WWW-Authenticate", SAID_TWICE) }
     let asker = b.op.asker(req.bearer()) catch { SignInDown { why } => return broken(b.op, why) }
     if b.op.turns_away(asker) is .Some(why) { return problem_response(why.explain()).with_header("WWW-Authenticate", b.op.challenge(asker, SignIn.home(), "")) }
     read(b, move asker, req)
+}
+/// Blood only ever gives the first header of a name, so we look again below it.
+priv fn comes_twice(req: http.Request, name: str) -> bool {
+    let text = req.rx.view_of()
+    let lines = req.head.headers
+    let first = http.header_in(text, lines, name) catch { std.NotFound {} => return false }
+    let end = lines.off.to_u64() + lines.len.to_u64()
+    let next = http.line_end_of(text, first.off.to_u64(), end) + 2
+    (try http.header_in(text, std.bytes.Span { off: next.to_u32(), len: (end - next).to_u32() }, name)).is_ok()
 }
 
 /// Only JSON gets in, so a form or plain text from another site can't pass for a command.

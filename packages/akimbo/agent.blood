@@ -86,6 +86,7 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
 priv struct Stopped { response: http.Response }
 priv fn admitted(op: Described, req: http.Request, id: [u8]) -> Asker needs { SignIn, std.sys.Stdio } fails { Stopped } {
     if op.access is .Anyone { return .Silent }
+    if single_header(req, "Authorization") is .Twice { fail Stopped { response: rpc_error(400, id, jsonrpc.RpcError.invalid_request_msg(SAY_WHO_ONCE.clone())).with_header("WWW-Authenticate", SAID_TWICE) } }
     let asker = op.asker(req.bearer()) catch { SignInDown { why } => fail Stopped { response: our_fault(id, op.complaint(why)) } }
     if op.turns_away(asker) is .Some(why) {
         let (status, says): (u16, str) = if why is .NotAllowed { (403, NOT_ALLOWED) } else { (401, NOT_SIGNED_IN) }
@@ -165,14 +166,14 @@ priv fn expect_header(req: http.Request, name: str, want: str) fails { jsonrpc.R
 }
 /// Of two we'd go by the first, and whatever stands between us perhaps by the last. So each may come once, even if both say the same.
 priv fn expect_once(req: http.Request) fails { jsonrpc.RpcError } {
-    for name in MCP_HEADERS { if mcp_header(req, name) is .Twice { fail mismatch("${name} comes more than once") } }
+    for name in MCP_HEADERS { if single_header(req, name) is .Twice { fail mismatch("${name} comes more than once") } }
 }
 priv fn mismatch(why: str) -> jsonrpc.RpcError { jsonrpc.RpcError.new(-32020, "Header mismatch: ${why}") }
 
 priv const MCP_HEADERS: [str; 3] = ["MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"]
 @derive(Copy)
-priv enum McpHeader { Missing, Once([u8]), Twice }
-priv fn mcp_header(req: http.Request, name: str) -> McpHeader from { req } {
+priv enum SingleHeader { Missing, Once([u8]), Twice }
+priv fn single_header(req: http.Request, name: str) -> SingleHeader from { req } {
     let text = req.rx.view_of()
     let lines = req.head.headers
     let first = http.header_in(text, lines, name) catch { std.NotFound {} => return .Missing }

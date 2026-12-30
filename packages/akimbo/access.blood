@@ -207,14 +207,14 @@ impl<Who, Q: Answers<Out, Bad>, Out, Bad> Answers<Out, Bad> for By<Who, Q> {}
 
 // Called only by the derive for the union
 
-pub fn x_by<Who: Caller, Q: std.Json>(call: Call) -> By<Who, Q> fails { Refused } {
+priv fn x_by<Who: Caller, Q: std.Json>(call: Call) -> By<Who, Q> fails { Refused } {
     let .Known(claims) = call.asker else { fail Refused.NotSignedIn }
     // The door has checked this too. Here it holds for whoever calls the app without going through one.
     if !claims.cover(Caller.scopes<Who>()) { fail Refused.NotAllowed }
     let .Some(who) = Caller.from_claims<Who>(claims) else { fail Refused.NotAllowed }
     By<Who, Q> { who, asks: x_argument<Q>(call)?, checked: Checked {} }
 }
-pub fn x_only<Who: Caller>(move op: Described, who: str) -> Described { op.access = .Only { who: who.clone(), scopes: Caller.scopes<Who>() }; op }
+priv fn x_only<Who: Caller>(move op: Described, who: str) -> Described { op.access = .Only { who: who.clone(), scopes: Caller.scopes<Who>() }; op }
 
 test "an API's home is an address and nothing more" {
     for good in ["https://api.example.com", "https://api.example.com:8443", "http://localhost:8096", "http://127.0.0.1"] { assert (try Home.at(good, "https://login.example.com/tenant/")).is_ok() }

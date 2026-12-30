@@ -56,6 +56,6 @@ blood lint
 - `blood test` can say `failed=0` when tests never ran. Look for `refused=0` too.
 - Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.
-- `packages/akimbo/derive.blood` has public `x_` helpers because a derive can't call private functions. Apps must not use them.
+- The framework's `x_` helpers are `priv`, so apps can't call them, but a derive can. If the helper is in another file, name it in `uses:` without `akimbo.`. Three are public because another layer calls them, `x_describe`, `x_pointer` and `x_try`: apps must not use those.
 - Two apps in one package can share a failure name only if `impl akimbo.Failure for` spells it out in full.
 - `plain_call.blood` only handles the common MCP call. When unsure it must return `.None`, so Blood's `mcp` answers.

@@ -230,29 +230,29 @@ pub fn derive_recordable(s: std.meta.Schema) -> std.meta.DerivePlan {
 
 priv fn layer_fn(name: str, body: std.meta.Expr) -> std.meta.ImplFn { std.meta.ImplFn { name: name.clone(), overflow: std.meta.OverflowMode.Default, body } }
 
-pub fn x_seen<T: std.Json + std.JsonSchema>(t: T) -> (std.json.Value, Shape) { (json_of(t), Shape.of(std.JsonSchema.json_schema<T>())) }
+priv fn x_seen<T: std.Json + std.JsonSchema>(t: T) -> (std.json.Value, Shape) { (json_of(t), Shape.of(std.JsonSchema.json_schema<T>())) }
 priv fn json_of<T: std.Json>(t: T) -> std.json.Value { std.json.Value.parse(std.json.encode<T>(t)) ?? .Null }
 
-pub fn x_kept<Out: std.Json + std.JsonSchema>(from: str, asked: Vec<(std.json.Value, Shape)>, move said: Out) -> Out needs { Tape } {
+priv fn x_kept<Out: std.Json + std.JsonSchema>(from: str, asked: Vec<(std.json.Value, Shape)>, move said: Out) -> Out needs { Tape } {
     Tape.hear(from, asked, false, json_of<Out>(said), Shape.of(std.JsonSchema.json_schema<Out>()))
     said
 }
-pub fn x_kept_nothing(from: str, asked: Vec<(std.json.Value, Shape)>) needs { Tape } { Tape.hear(from, asked, false, .Null, .Anything) }
-pub fn x_kept_failure<Bad: std.Json + std.JsonSchema>(from: str, asked: Vec<(std.json.Value, Shape)>, move why: Bad) -> Bad needs { Tape } {
+priv fn x_kept_nothing(from: str, asked: Vec<(std.json.Value, Shape)>) needs { Tape } { Tape.hear(from, asked, false, .Null, .Anything) }
+priv fn x_kept_failure<Bad: std.Json + std.JsonSchema>(from: str, asked: Vec<(std.json.Value, Shape)>, move why: Bad) -> Bad needs { Tape } {
     Tape.hear(from, asked, true, json_of<Bad>(why), Shape.of(std.JsonSchema.json_schema<Bad>()))
     why
 }
 
-pub fn x_replayed<Out: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> Out needs { Playback } {
+priv fn x_replayed<Out: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> Out needs { Playback } {
     let (failed, said) = said_before(from, asked)
     if failed { stop<Out>("${from} failed when this was recorded, and it can't fail any more") } else { read_back<Out>(from, said) }
 }
-pub fn x_replayed_nothing(from: str, asked: Vec<(std.json.Value, Shape)>) needs { Playback } { let _ = said_before(from, asked) }
-pub fn x_replayed_or_failed<Out: std.Json, Bad: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> std.Result<Out, Bad> needs { Playback } {
+priv fn x_replayed_nothing(from: str, asked: Vec<(std.json.Value, Shape)>) needs { Playback } { let _ = said_before(from, asked) }
+priv fn x_replayed_or_failed<Out: std.Json, Bad: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> std.Result<Out, Bad> needs { Playback } {
     let (failed, said) = said_before(from, asked)
     if failed { .Err(read_back<Bad>(from, said)) } else { .Ok(read_back<Out>(from, said)) }
 }
-pub fn x_replayed_nothing_or_failed<Bad: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> std.Result<(), Bad> needs { Playback } {
+priv fn x_replayed_nothing_or_failed<Bad: std.Json>(from: str, asked: Vec<(std.json.Value, Shape)>) -> std.Result<(), Bad> needs { Playback } {
     let (failed, said) = said_before(from, asked)
     if failed { .Err(read_back<Bad>(from, said)) } else { .Ok(()) }
 }

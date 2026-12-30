@@ -192,7 +192,7 @@ pub fn derive_cases(s: std.meta.Schema) -> std.meta.DerivePlan {
 }
 
 /// The union of everything an app can be asked, and by whom: `CancelOrder(akimbo.By<Customer, CancelOrder>)`.
-@deriver(akimbo.derive_routes, uses: [akimbo.Answers, akimbo.x_describe, akimbo.x_argument, akimbo.x_unknown, akimbo.x_by, akimbo.x_only])
+@deriver(akimbo.derive_routes, uses: [akimbo.Answers, akimbo.x_describe, akimbo.x_argument, akimbo.x_unknown, x_by, x_only])
 pub trait Routes {
     fn operations() -> Vec<Described>
     fn parse(call: Call) -> Self fails { Refused }
@@ -254,15 +254,15 @@ priv fn name_of(s: std.meta.Schema, ty: std.meta.Ty) -> str {
     match std.meta.ty_node(s, ty) { .Named { def, .. } => std.meta.def_info(s, def).name, _ => "" }
 }
 
-// Called only by the code above. A derive can't reach a `priv` name, hence the `x_`.
+// For the code that the derives above write. Only `x_pointer` is public: HTTP calls it too, and that's another layer.
 
-pub fn x_query() -> Purpose { .Query }
-pub fn x_command() -> Purpose { .Command }
-pub fn x_name(raw: str, type_: str) -> OperationName { OperationName { raw: raw.clone(), type_: type_.clone() } }
+priv fn x_query() -> Purpose { .Query }
+priv fn x_command() -> Purpose { .Command }
+priv fn x_name(raw: str, type_: str) -> OperationName { OperationName { raw: raw.clone(), type_: type_.clone() } }
 pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#/${name}" } } }
-pub fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }
+priv fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }
 /// The schema of what a newtype holds, under the newtype's name and with its own comment.
-pub fn x_titled(schema: std.json.Value, name: str, about: str) -> std.json.Value {
+priv fn x_titled(schema: std.json.Value, name: str, about: str) -> std.json.Value {
     let out = std.json.object()
     out.push("title", .Str { value: name.clone() })
     if about != "" { out.push("description", .Str { value: about.clone() }) }
@@ -270,13 +270,13 @@ pub fn x_titled(schema: std.json.Value, name: str, about: str) -> std.json.Value
     out.finish()
 }
 /// A value that can be read, but not in the range it has to be.
-pub fn x_outside(bytes: [u8], from: u64, what: str) -> std.json.Bad {
+priv fn x_outside(bytes: [u8], from: u64, what: str) -> std.json.Bad {
     let at = std.json.skip_ws(bytes, from)
     let end = at
     let found = if at < bytes.len() { std.json.lex(bytes, mut end) } else { std.json.Token.Missing }
     std.json.Bad { at, field: .None, expected: what.clone(), found }
 }
-pub fn x_argument<Q: std.Json>(call: Call) -> Q fails { Refused } {
+priv fn x_argument<Q: std.Json>(call: Call) -> Q fails { Refused } {
     std.json.decode_bytes<Q>(call.arguments) catch { bad => fail Refused.Unreadable(unreadable(bad.format())) }
 }
-pub fn x_unknown<Route>(call: Call) -> Route fails { Refused } { fail Refused.Unreadable(unreadable("there is no operation called ${call.name}")) }
+priv fn x_unknown<Route>(call: Call) -> Route fails { Refused } { fail Refused.Unreadable(unreadable("there is no operation called ${call.name}")) }

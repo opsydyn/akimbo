@@ -19,8 +19,10 @@ step "Explorer: packed from its source"
 python3 tools/explorer.py > build/explorer_files.blood
 same packages/akimbo/explorer_files.blood build/explorer_files.blood
 
-step "Blood: types, tests and allocation budgets"
+step "Blood: types, warnings, tests and allocation budgets"
 blood check .
+# Its advice doesn't stop us. To read that, run blood lint.
+blood lint > build/lint.txt 2>&1 || { grep -v ": advice lint" build/lint.txt >&2; exit 1; }
 blood test
 
 step "Design: the shared language and the layers"
@@ -91,6 +93,12 @@ python3 conformance/race.py "$APP"
 
 step "Recordings hold nobody"
 python3 conformance/recordings.py build/orders
+
+step "The smallest app: recorded requests"
+serve build/small
+python3 conformance/small/send.py > build/small.txt
+same conformance/small/expected.txt build/small.txt
+stop
 
 step "Awkward types, read by both clients"
 serve build/rooms

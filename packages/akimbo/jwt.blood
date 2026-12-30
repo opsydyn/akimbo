@@ -60,7 +60,7 @@ priv fn Jwk.material(k: Jwk) -> Option<Check> {
 }
 priv fn decoded(text: Option<str>) -> Option<Vec<u8>> {
     let .Some(raw) = text else { return .None }
-    .Some(std.enc.base64_decode_vec(raw, .UrlNoPad) catch { _ => return .None })
+    .Some(std.enc.base64_decode_vec(raw, .UrlNoPad) catch { std.Malformed { .. } => return .None })
 }
 
 /// A key works for one kind of signature only, whatever the token claims about itself.
@@ -124,13 +124,13 @@ pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims fails {
 
 /// Whether a token names a key we haven't got, so newer keys might help. Nothing in the token is trusted here: at worst, we look once too often.
 pub fn Keys.lack(k: Keys, token: str) -> bool {
-    let header = jwt.peek_raw_header_with(token) catch { _ => return false }
+    let .Ok(header) = try jwt.peek_raw_header_with(token) else { return false }
     match header.kid { .Some(want) => !k.all.any({ each => (each.id ?? "") == want }), .None => k.all.any({ each => each.id is .Some(_) }) }
 }
 
 /// RFC 8693 writes `scope` as words in one text. Some services write `scp`, as text or as a list.
 priv fn scopes_in(payload: str) -> Vec<str> {
-    let body = std.json.Value.parse_bytes(payload) catch { _ => return [] }
+    let body = std.json.Value.parse_bytes(payload) catch { std.json.Bad { .. } => return [] }
     let out: Vec<str> = Vec.new()
     for name in ["scope", "scp"] {
         let .Some(said) = body.get_first_view(name) else { continue }

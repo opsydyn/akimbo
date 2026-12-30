@@ -1,4 +1,4 @@
-/// What became of the API in `changes_old.blood`: one of everything that can change.
+/// What became of the API in `changes_old_tests.blood`: one of everything that can change.
 namespace rooms.changes
 
 @derive(akimbo.Value)

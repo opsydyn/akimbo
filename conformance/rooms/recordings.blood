@@ -35,16 +35,16 @@ enum Route { Like(akimbo.By<Reader, Like>) }
 const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "notes", version: "1" }, [Like.operation().post("/like")], [])
 
 /// Asks twice, so a recording has to know which answer came first.
-fn like(l: Like) -> Note needs { Notes } fails { LikeFailed } {
+priv fn like(l: Like) -> Note needs { Notes } fails { LikeFailed } {
     let .Some(note) = Notes.latest(l.by, l.tag) else { fail LikeFailed.NoNote }
     let more = Note { likes: note.likes + 1, stars: l.stars, ..note.clone() }
     Notes.save(more) catch { CantSave.DiskFull => return note, CantSave.Locked { by } => fail LikeFailed.Busy { by } }
     Notes.ring()
-    let all = Notes.count() catch { _ => 0 }
+    let all = Notes.count() catch { CantSave.DiskFull | CantSave.Locked { .. } => 0 }
     if all > 1000 { return note }
     Notes.latest(l.by, l.tag) ?? note
 }
-fn run(call: akimbo.Call) -> akimbo.Reply needs { Notes } fails { akimbo.Refused } {
+priv fn run(call: akimbo.Call) -> akimbo.Reply needs { Notes } fails { akimbo.Refused } {
     let .Like(c) = Route.parse(call)?
     akimbo.answer(c, try like(c.asks))
 }
@@ -127,6 +127,16 @@ test "a decimal can be sent in more than one way, and still be the one we asked 
         let text = record_sent("{\"by\":7,\"tag\":\"diary\",\"stars\":${stars}}")
         assert text.contains("\"ended\": \"Answered\"") && !text.contains("\"stars\":${stars}")
         assert play(text)?.1
+    }
+}
+
+test "a call we'd refuse today doesn't end as it did" {
+    let (text, _) = record(Like { by: Owner { id: 7 }, tag: "diary" })
+    let asker = std.text.split(std.text.split(text, "\"asker\": ")[1], ",\n")[0].clone()
+    // Nobody is signed in, the scope is gone, or the operation asks for something else by now.
+    for (was, now, refusal) in [(asker, "\"Silent\"", "NotSignedIn"), ("\"notes\",", "", "NotAllowed"), ("\"by\":", "\"who\":", "Unreadable")] {
+        let (again, alike) = play(text.replace(was, now))?
+        assert again.contains(refusal) && !alike
     }
 }
 

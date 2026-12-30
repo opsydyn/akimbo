@@ -403,9 +403,9 @@ test "a token is only looked up when someone has to be known" {
     }
 }
 
-priv layer SignedIn: akimbo.SignIn {
+priv layer SignedIn(home: akimbo.Home): akimbo.SignIn {
     fn claims(token: akimbo.Token) -> Option<akimbo.Claims> { .None }
-    fn home() -> Option<akimbo.Home> { try { .Some(akimbo.Home.at("https://rooms.example.com", "https://login.example.com")?) } catch { _ => .None } }
+    fn home() -> Option<akimbo.Home> { .Some(home.clone()) }
 }
 
 priv fn agent_call(more: str) -> str needs { http.App } {
@@ -414,7 +414,8 @@ priv fn agent_call(more: str) -> str needs { http.App } {
 }
 
 test "a stranger is told where to sign in, at the door they came to" {
-    provide { std.sys.Stdio.Null, Rooms, SignedIn, akimbo.Guarded(API) } {
+    let home = akimbo.Home.at("https://rooms.example.com", "https://login.example.com")?
+    provide { std.sys.Stdio.Null, Rooms, SignedIn(home), akimbo.Guarded(API) } {
         let people = http.call(.Post, "/rooms/blue/close", "", "")
         assert (people.header("www-authenticate") ?? "") == "Bearer scope=\"staff\", resource_metadata=\"https://rooms.example.com/.well-known/oauth-protected-resource\""
         let page = http.call(.Get, "/.well-known/oauth-protected-resource", "", "")

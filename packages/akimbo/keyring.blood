@@ -48,24 +48,30 @@ pub enum CantFetch {
 @derive(std.Json)
 priv struct Settings { issuer: str, jwks_uri: str }
 
-/// The two places a service may keep its settings.
-priv fn settings_pages(issuer: str) -> [str; 2] {
+/// Where a service may keep its settings, in the order MCP has agents try them.
+priv fn settings_pages(issuer: str) -> Vec<str> {
     let bare = if issuer.ends_with("/") { issuer[0..issuer.len() - 1].clone() } else { issuer.clone() }
     let host_at = (bare.find("://") ?? 0) + 3
     let path_at = match try bare[host_at..bare.len()].find("/") { .Ok(at) => host_at + at, .Err(_) => bare.len() }
-    [
-        "${bare[0..path_at]}/.well-known/oauth-authorization-server${bare[path_at..bare.len()]}"
-        "${bare}/.well-known/openid-configuration"
-    ]
+    let (host, path) = (bare[0..path_at].clone(), bare[path_at..bare.len()].clone())
+    let pages = ["${host}/.well-known/oauth-authorization-server${path}", "${host}/.well-known/openid-configuration${path}"]
+    if path != "" { pages.push("${bare}/.well-known/openid-configuration") }
+    pages
 }
 
 /// The service's current keys, starting from nothing but its name.
 pub fn fetch_keys(issuer: str) -> Keys needs { http.Client } fails { CantFetch } {
-    let pages = settings_pages(issuer)
-    let settings = settings_at(pages[0], issuer) catch { _ => settings_at(pages[1], issuer)? }
+    let settings = settings_of(issuer)?
     if !is_secure(settings.jwks_uri) { fail CantFetch.KeysNotSecure { url: settings.jwks_uri } }
     let jwks = text_at_url(settings.jwks_uri)?
     Keys.parse(jwks) catch { why => fail CantFetch.Useless { url: settings.jwks_uri, why } }
+}
+/// From the first page that has them. If none does, the last one says why.
+priv fn settings_of(issuer: str) -> Settings needs { http.Client } fails { CantFetch } {
+    let pages = settings_pages(issuer)
+    let last = pages.len() - 1
+    for page in pages[0..last] { match try settings_at(page, issuer) { .Ok(settings) => return settings, .Err(_) => () } }
+    settings_at(pages[last], issuer)?
 }
 priv fn settings_at(url: str, issuer: str) -> Settings needs { http.Client } fails { CantFetch } {
     // Read first: a `catch` around both would call a service that's down one with bad settings.
@@ -124,7 +130,7 @@ priv fn watch_over_keys() needs { Keyring, http.Client, std.tasks.Tasks, std.sys
 test "a service's settings are where the standards say" {
     assert settings_pages("https://login.example.com") == ["https://login.example.com/.well-known/oauth-authorization-server", "https://login.example.com/.well-known/openid-configuration"]
     assert settings_pages("https://login.example.com/")[1] == "https://login.example.com/.well-known/openid-configuration"
-    assert settings_pages("https://login.example.com/a/b") == ["https://login.example.com/.well-known/oauth-authorization-server/a/b", "https://login.example.com/a/b/.well-known/openid-configuration"]
+    assert settings_pages("https://login.example.com/a/b") == ["https://login.example.com/.well-known/oauth-authorization-server/a/b", "https://login.example.com/.well-known/openid-configuration/a/b", "https://login.example.com/a/b/.well-known/openid-configuration"]
 }
 
 priv const SERVICE: str = "https://login.example.com"

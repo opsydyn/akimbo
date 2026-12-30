@@ -202,7 +202,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **The app chooses its TLS.** Decided on 30 December 2026. Blood's HTTP client has no default since v0.0.27, so an app that follows a sign-in service provides one in `main`, such as `tls.Unaudited`. Akimbo offers none itself, because a choice made for you is one you don't see. Apps that call nobody aren't asked.
 - **A `SignIn` can be shared by threads.** Decided on 29 December 2026, so several servers can use one. Blood refuses an app's own `SignIn` if it holds something threads can't share. Signatures are checked outside the lock on the keys: under it, four servers were slower than one. See `performance.md`.
 - **When the service is down, we go on for a day.** After that its old keys count for nothing, because a key it withdrew could still open our doors. With no keys at all, open operations work and closed ones answer 500. We try again every 10 seconds.
-- **Its settings must name the same service.** Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
+- **Its settings are looked for wherever an agent would look,** in the order MCP gives. Those we find must name the same service. Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
 - **A kind of caller says which scopes it needs,** in `Caller.scopes`, and nowhere else. The check, the challenge, the sign-in pages, OpenAPI and the access list all read it from there. A `Scope` that a header couldn't carry stops the build.
 - **Two ways to be refused, because only one can be mended.** If a scope is missing, the answer is a 403 with `insufficient_scope`, naming every scope the operation needs. For agents that's a real 403 too, because it's how MCP clients know to go back for more. If the scopes are there but `from_claims` says no, there's no such hint: another token wouldn't help.
@@ -278,7 +278,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match. `mcp.client` is only for the tests in `conformance/rooms`.
+- Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.

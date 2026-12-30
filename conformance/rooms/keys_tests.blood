@@ -1,6 +1,21 @@
 /// How an app comes by its sign-in service's keys, and keeps them fresh.
 namespace rooms
 
+test "we look for a service's settings wherever an agent would" {
+    let host = "https://login.example.com"
+    let keys = "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"one\",\"x\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\"}]}"
+    for path in ["", "/", "/staff/eu"] {
+        let issuer = "${host}${path}"
+        for place in mcp.oauth.auth_server_metadata_urls(issuer)? {
+            provide { http.Client.Stub(.empty()) } {
+                http.ClientStubCtrl.on_get(place.replace(host, ""), 200, "{\"issuer\":\"${issuer}\",\"jwks_uri\":\"${host}/keys\"}")
+                http.ClientStubCtrl.on_get("/keys", 200, keys)
+                assert (try akimbo.fetch_keys(issuer)).is_ok()
+            }
+        }
+    }
+}
+
 /// A ring that never needs keys, and counts how often it's asked.
 priv shareable service Looks { fn looks() -> u64 }
 priv layer Counts: akimbo.Keyring, Looks {

@@ -133,7 +133,7 @@ What we use from it:
 
 - **TLS that the app chooses.** Only an app that calls a sign-in service has to, see `monorepo-plan.md`.
 - **Any JSON as data for agents,** where Blood's `mcp` used to take objects only.
-- **`mcp.client`, in tests.** It asks `rooms` in memory, as a new client and as an older one, so agents are tested without npm too.
+- **`mcp.client` and `mcp.oauth`, in tests.** They ask `rooms` in memory, as a new client and as an older one, so agents are tested without npm too. `mcp.oauth` also showed that we missed one of the places where a service may keep its settings.
 
 Looked at and left out:
 

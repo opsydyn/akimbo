@@ -1,4 +1,5 @@
 /// Blood's own MCP client talks to our agent side in memory, as a new client and as an older one. `conformance/mcp/client.mjs` does the same with the official one, over a real connection.
+/// No client would send the broken messages at the end, so those are written by hand.
 namespace rooms
 
 /// Hand back what you're given. It can be any JSON.
@@ -92,5 +93,127 @@ test "Blood's own OAuth client finds its way from our refusal to the sign-in ser
         let page = http.call(.Get, place.replace("https://rooms.example.com", ""), "", "")
         let read = mcp.oauth.parse_protected_resource_metadata(std.text.from_utf8_lossy(page.body.as_bytes()), "https://rooms.example.com/mcp")?
         assert read.authorization_servers == ["https://login.example.com"]
+    }
+}
+
+priv const SAYS_VERSION: str = "\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\""
+priv const SAYS_ABILITIES: str = "\"io.modelcontextprotocol/clientCapabilities\":{}"
+priv const EVERY_VERSION: [str; 4] = ["2026-07-28", "2025-11-25", "2025-06-18", ""]
+
+/// The headers MCP wants. An empty one isn't sent.
+priv fn headers(version: str, method: str, name: str) -> str {
+    let head = "Accept: application/json, text/event-stream\r\n${JSON}"
+    for (header, value) in [("MCP-Protocol-Version", version.clone()), ("Mcp-Method", method.clone()), ("Mcp-Name", name.clone())] {
+        if value != "" { head = "${head}${header}: ${value}\r\n" }
+    }
+    head
+}
+priv fn request(id: str, method: str, params: str) -> str { "{\"jsonrpc\":\"2.0\",\"id\":${id},\"method\":\"${method}\",\"params\":${params}}" }
+
+/// What we made of a message: the status, the error's code and the request it names. A `-` is something we left out.
+priv fn verdict(head: str, body: str) -> str needs { http.App } {
+    let answer = http.call(.Post, "/mcp", head, body)
+    let said = std.json.Value.parse_bytes(answer.body.as_bytes()) catch { std.json.Bad { .. } => return "${answer.status} no JSON" }
+    let code = match said.get_view("error") { .Some(error) => written(error, "code"), .None => "-" }
+    "${answer.status} ${code} ${written(said, "id")}"
+}
+priv fn written(v: std.json.Value, key: str) -> str { match v.get_view(key) { .Some(found) => found.encode(), .None => "-" } }
+
+test "whatever isn't one request or notification gets a 400, in every version" {
+    let fine = request("7", "tools/list", "{\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}}}")
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        for version in EVERY_VERSION {
+            let head = headers(version, "tools/list", "")
+            for body in ["", "{", "${fine} ${fine}", fine.replace("2026", "\\ud800")] { assert verdict(head, body) == "400 -32700 -" }
+            for body in ["7", "[]", "[${fine}]"] { assert verdict(head, body) == "400 -32600 -" }
+            // An id is text or a whole number, and there's one of it. We can't tell which request this is, so we don't say.
+            for id in ["null", "1.5", "true", "[7]", "123456789012345678901234567890", "7,\"id\":8"] { assert verdict(head, request(id, "tools/list", "{}")) == "400 -32600 -" }
+            // Here we can.
+            for (part, broken) in [("\"2.0\"", "\"1.0\""), ("\"jsonrpc\":\"2.0\",", ""), ("\"method\":\"tools/list\",", ""), ("\"tools/list\"", "7"), ("\"params\":", "\"params\":7,\"x\":")] {
+                assert verdict(head, fine.replace(part, broken)) == "400 -32600 7"
+            }
+        }
+    }
+}
+
+test "since 2026-07-28 a request says which version it follows and what its client can do" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        let head = headers("2026-07-28", "tools/list", "")
+        for params in [
+            "{}", "[]", "{\"_meta\":null}", "{\"_meta\":{}}", "{\"_meta\":{${SAYS_VERSION}}}", "{\"_meta\":{${SAYS_ABILITIES}}}",
+            "{\"_meta\":{${SAYS_VERSION.replace("\"2026-07-28\"", "20260728")},${SAYS_ABILITIES}}}",
+            "{\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES.replace("{}", "[]")}}}",
+        ] { assert verdict(head, request("\"a-7\"", "tools/list", params)) == "400 -32602 \"a-7\"" }
+        assert verdict(head, "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/list\"}") == "400 -32602 7"
+        // Whoever follows a later version isn't an older client.
+        assert verdict(headers("2031-01-01", "tools/list", ""), request("7", "tools/list", "{}")) == "400 -32602 7"
+        assert verdict(headers("", "tools/list", ""), request("7", "tools/list", "{\"_meta\":{${SAYS_VERSION.replace("\"2026-07-28\"", "20260728")}}}")) == "400 -32602 7"
+        assert verdict(head, request("7", "tools/list", "{\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}}}")) == "200 - 7"
+    }
+}
+
+test "the headers must say what the body says" {
+    let call = request("7", "tools/call", "{\"name\":\"list_rooms\",\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}}}")
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        // A name that a header can't carry comes in Base64.
+        for name in ["list_rooms", "=?base64?bGlzdF9yb29tcw==?="] { assert verdict(headers("2026-07-28", "tools/call", name), call) == "200 - 7" }
+        for (version, method, name) in [
+            ("", "tools/call", "list_rooms"), ("2025-11-25", "tools/call", "list_rooms"),
+            ("2026-07-28", "", "list_rooms"), ("2026-07-28", "tools/list", "list_rooms"),
+            ("2026-07-28", "tools/call", ""), ("2026-07-28", "tools/call", "suggest_room"), ("2026-07-28", "tools/call", "=?base64?bGlzdF9yb29t?="),
+        ] { assert verdict(headers(version, method, name), call) == "400 -32020 7" }
+    }
+}
+
+test "an answer names its request, whatever its id" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        for id in ["0", "-5", "9223372036854775807", "\"\"", "\"a\\\"b\"", "\"é\"", "\"${"a".repeat(5000)}\""] {
+            for more in ["", ",\"x.io/other\":1"] {
+                let call = request(id, "tools/call", "{\"name\":\"list_rooms\",\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}${more}}}")
+                assert verdict(headers("2026-07-28", "tools/call", "list_rooms"), call) == "200 - ${id}"
+                assert verdict(headers("2026-07-28", "tools/call", "close_room"), call) == "400 -32020 ${id}"
+            }
+        }
+    }
+}
+
+test "a version we don't know is answered with the ones we do" {
+    let later = request("7", "tools/list", "{\"_meta\":{${SAYS_VERSION.replace("2026-07-28", "2031-01-01")},${SAYS_ABILITIES}}}")
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        // Its headers may follow other rules by then, so we don't ask after them.
+        for method in ["tools/list", ""] { assert verdict(headers("2031-01-01", method, ""), later) == "400 -32022 7" }
+        let answer = http.call(.Post, "/mcp", headers("2031-01-01", "tools/list", ""), later)
+        assert std.text.from_utf8_lossy(answer.body.as_bytes()).contains("\"data\":{\"supported\":[\"2026-07-28\"],\"requested\":\"2031-01-01\"}")
+    }
+}
+
+test "a request we can read, for something we don't have, is no broken message" {
+    let meta = "\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}}"
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        assert verdict(headers("2026-07-28", "tools/call", "nope"), request("7", "tools/call", "{\"name\":\"nope\",${meta}}")) == "200 -32602 7"
+        assert verdict(headers("2026-07-28", "tools/call", "list_rooms"), request("7", "tools/call", "{\"name\":\"list_rooms\",\"arguments\":[],${meta}}")) == "200 -32602 7"
+        assert verdict(headers("2026-07-28", "ping", ""), request("7", "ping", "{${meta}}")) == "404 -32601 7"
+        // An older client takes a 404 to mean that its session is over.
+        for version in ["2025-11-25", "2025-06-18", ""] { assert verdict(headers(version, "", ""), request("7", "prompts/list", "{}")) == "200 -32601 7" }
+    }
+}
+
+test "only the error's own code sets the status, whatever else the answer says" {
+    let meta = "\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES},\"x.io/other\":1}"
+    provide { std.sys.Stdio.Null, Echoes, akimbo.Server(ECHO) } {
+        // We don't have this tool, and say so by name.
+        assert verdict(headers("2026-07-28", "tools/call", "-32601"), request("7", "tools/call", "{\"name\":\"-32601\",${meta}}")) == "200 -32602 7"
+        assert verdict(headers("2026-07-28", "tools/call", "echo"), request("7", "tools/call", "{\"name\":\"echo\",\"arguments\":{\"it\":{\"error\":{\"code\":-32601}}},${meta}}")) == "200 - 7"
+    }
+}
+
+test "a notification is taken without a word" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        for version in EVERY_VERSION {
+            for params in ["", ",\"params\":{\"requestId\":7}", ",\"params\":{\"_meta\":{${SAYS_VERSION}}}"] {
+                let answer = http.call(.Post, "/mcp", headers(version, "", ""), "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"${params}}")
+                assert answer.status == 202 && answer.body.as_bytes().is_empty()
+            }
+        }
     }
 }

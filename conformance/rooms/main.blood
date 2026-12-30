@@ -303,7 +303,7 @@ test "when the agents' side breaks, our log says where and why, and the agent is
     let (head, body) = tool_request("", "list_rooms", "{}", ",\"x.io/other\":1")
     provide { Listening } {
         let r = provide { Rooms, Unchecked } { http.call(.Post, "/mcp", head, body) }
-        assert r.status == 500 && std.text.from_utf8_lossy(r.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"}}"
+        assert r.status == 500 && std.text.from_utf8_lossy(r.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"},\"id\":1}"
         assert Log.said() == "akimbo: couldn't answer an agent: how_busy is broken: schema must declare top-level \"type\": \"object\"\n"
     }
 }
@@ -370,6 +370,8 @@ test "agents are asked who they are too" {
             assert call_tool_as("made-up", "close_room", give, more).starts_with("401 Bearer error=\"invalid_token\", scope=\"staff\" ")
             let down = call_tool_as("unlucky", "close_room", give, more)
             assert down.starts_with("500 ") && !down.contains("fire")
+            // Each says which call it's about.
+            for token in ["", "guest", "unlucky"] { assert call_tool_as(token, "close_room", give, more).ends_with("},\"id\":1}") }
             // Anyone may use the others, so nobody looks the token up. This one would fail if they did.
             assert call_tool_as("unlucky", "list_rooms", "{}", more).starts_with("200 ")
         }

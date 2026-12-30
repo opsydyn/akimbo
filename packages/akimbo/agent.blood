@@ -34,53 +34,48 @@ priv fn rpc_response(status: u16, move json: str) -> http.Response {
     http.Response.text(status, move json).with_content_type("application/json")
 }
 
-priv fn rpc_error(status: u16, code: i64, message: str) -> http.Response {
-    rpc_response(status, "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":${code},\"message\":${std.json.encode(message)}}}")
+/// An error of the protocol, which isn't a tool that failed. `id` is the JSON of the request's own, so its client can tell which call this is about.
+/// Without one it's left out: the specification doesn't allow `null`.
+priv fn rpc_error(status: u16, id: [u8], error: jsonrpc.RpcError) -> http.Response {
+    let out = std.bytes.Bytes.new()
+    out.push_str("{\"jsonrpc\":\"2.0\",\"error\":")
+    jsonrpc.encode_rpc_error_object_into(error, mut out)
+    if !id.is_empty() {
+        out.push_str(",\"id\":")
+        out.push_bytes(id)
+    }
+    out.push_byte('}')
+    rpc_response(status, out.into_str_lossy())
 }
-
-priv fn text_at(v: std.json.Value, path: [str]) -> str {
-    let cur = v.clone()
-    for key in path { cur = get(cur, key) ?? .Null }
-    match cur.as_str() { .Some(s) => s.clone(), .None => "" }
-}
+/// For a message that nobody has read, or that doesn't say which request it is.
+priv const NO_ID: str = ""
 
 /// Something broke on our side. The log says what, and the agent only hears that it did.
-priv fn our_fault(why: str) -> http.Response needs { std.sys.Stdio } {
+priv fn our_fault(id: [u8], why: str) -> http.Response needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln(why)
-    rpc_error(500, -32603, "Internal Server Error")
-}
-
-/// The spec makes servers refuse requests whose routing headers disagree with the body.
-priv fn header_mismatch(req: http.Request, body: std.json.Value) -> Option<str> {
-    let method = text_at(body, ["method"])
-    let version = text_at(body, ["params", "_meta", "io.modelcontextprotocol/protocolVersion"])
-    if (req.header("mcp-protocol-version") ?? "") != version || version == "" { return .Some("MCP-Protocol-Version") }
-    if (req.header("mcp-method") ?? "") != method { return .Some("Mcp-Method") }
-    if method == "tools/call" && (req.header("mcp-name") ?? "") != text_at(body, ["params", "name"]) {
-        return .Some("Mcp-Name")
-    }
-    .None
+    rpc_error(500, id, jsonrpc.RpcError.internal_error("Internal Server Error"))
 }
 
 /// For a web page from a site we weren't told about. MCP wants a 403 for it.
-pub fn mcp_refusal() -> http.Response { rpc_error(403, -32600, "browser origins are not allowed") }
+pub fn mcp_refusal() -> http.Response { rpc_error(403, NO_ID, jsonrpc.RpcError.invalid_request_msg("browser origins are not allowed")) }
 
 /// Whoever calls this has already turned strangers' web pages away.
 pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     match MediaType.of(req.header("content-type")) {
         .Json => ()
-        .Unsaid => return rpc_error(400, -32600, SAY_JSON)
-        .Other => return rpc_error(415, -32600, SAY_JSON).with_header("Accept", JSON)
+        .Unsaid => return rpc_error(400, NO_ID, jsonrpc.RpcError.invalid_request_msg(SAY_JSON.clone()))
+        .Other => return rpc_error(415, NO_ID, jsonrpc.RpcError.invalid_request_msg(SAY_JSON.clone())).with_header("Accept", JSON)
     }
     if plain_call(req) is .Some(plain) {
         if contract.tool(plain.name) is .Some(at) {
             let op = contract.tools()[at].operation()
             let body = req.body_bytes()
+            let id = within(plain.id, body)
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
-            let asker = admitted(op, req) catch { Stopped { response } => return response }
+            let asker = admitted(op, req, id) catch { Stopped { response } => return response }
             return match run_tool(op, move asker, plain.name, given) {
-                .Ok(json) => answered(contract.app(), within(plain.id, body), json)
-                .Err(problem) => refused(contract.app(), within(plain.id, body), problem)
+                .Ok(json) => answered(contract.app(), id, json)
+                .Err(problem) => refused(contract.app(), id, problem)
             }
         }
     }
@@ -89,12 +84,12 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
 
 /// MCP wants a 401 or a 403 here, not a tool that failed: it's how a client knows to sign its user in, or to ask for more.
 priv struct Stopped { response: http.Response }
-priv fn admitted(op: Described, req: http.Request) -> Asker needs { SignIn, std.sys.Stdio } fails { Stopped } {
+priv fn admitted(op: Described, req: http.Request, id: [u8]) -> Asker needs { SignIn, std.sys.Stdio } fails { Stopped } {
     if op.access is .Anyone { return .Silent }
-    let asker = op.asker(req.bearer()) catch { SignInDown { why } => fail Stopped { response: our_fault(op.complaint(why)) } }
+    let asker = op.asker(req.bearer()) catch { SignInDown { why } => fail Stopped { response: our_fault(id, op.complaint(why)) } }
     if op.turns_away(asker) is .Some(why) {
         let (status, says): (u16, str) = if why is .NotAllowed { (403, NOT_ALLOWED) } else { (401, NOT_SIGNED_IN) }
-        fail Stopped { response: rpc_error(status, -32000, says).with_header("WWW-Authenticate", op.challenge(asker, SignIn.home(), "/mcp")) }
+        fail Stopped { response: rpc_error(status, id, jsonrpc.RpcError.new(-32000, says)).with_header("WWW-Authenticate", op.challenge(asker, SignIn.home(), "/mcp")) }
     }
     asker
 }
@@ -128,10 +123,47 @@ priv fn Contract.tool(c: Contract, name: str) -> Option<u64> {
     .None
 }
 
-/// Before 2026-07-28, clients said hello once and put no version in each message.
-priv fn era_of(req: http.Request, body: std.json.Value) -> mcp.Version.Era {
-    if text_at(body, ["params", "_meta", "io.modelcontextprotocol/protocolVersion"]) == "" && (req.header("mcp-protocol-version") ?? "") != PROTOCOL { .Handshake } else { .Modern }
+/// The one message that a body should hold. Blood says what's wrong with any other, and which request it was if that's still clear.
+priv fn only_message(body: [u8]) -> jsonrpc.IncomingItem {
+    let error = match try jsonrpc.parse_incoming_bytes_with(body, jsonrpc.Options { max_batch_len: 0 }) {
+        .Ok(.Single { item: .Request { request } }) if request.id.is_null() => jsonrpc.RpcError.invalid_request_msg("an id is text or a whole number")
+        .Ok(.Single { item }) => return item
+        .Err(bad) if bad.kind is .ParseError => jsonrpc.RpcError.new(jsonrpc.ERR_PARSE_ERROR, "invalid JSON")
+        .Ok(.Batch { .. }) | .Err(_) => jsonrpc.RpcError.invalid_request_msg("send one message at a time")
+    }
+    .Invalid { id: .Null, error }
 }
+
+priv fn id_text(id: jsonrpc.Id) -> str { match id { .Int { value } => "${value}", .Str { value } => std.json.encode(value), .Null => NO_ID } }
+
+priv const VERSION: str = "io.modelcontextprotocol/protocolVersion"
+priv const ABILITIES: str = "io.modelcontextprotocol/clientCapabilities"
+
+/// Before 2026-07-28, clients said hello once and put no version in each message. A later date in the header is no older client's.
+priv fn era_of(req: http.Request, params: std.json.Value) -> mcp.Version.Era {
+    if get(get(params, "_meta") ?? .Null, VERSION) is .None && (req.header("MCP-Protocol-Version") ?? "") < PROTOCOL { .Handshake } else { .Modern }
+}
+
+/// What a request owes us since 2026-07-28, in the order the official server asks for it. All of these are a 400.
+priv fn expect_modern(req: http.Request, method: str, params: std.json.Value) fails { jsonrpc.RpcError } {
+    let meta = get(params, "_meta") ?? .Null
+    let .Some(.Str { value: version }) = get(meta, VERSION) else { fail jsonrpc.RpcError.invalid_params("_meta must have ${VERSION}, a string") }
+    if !(get(meta, ABILITIES) is .Some(.Object { .. })) { fail jsonrpc.RpcError.invalid_params("_meta must have ${ABILITIES}, an object") }
+    expect_header(req, "MCP-Protocol-Version", version)?
+    // Its other headers may follow rules we don't know.
+    if version != PROTOCOL { fail mcp.unsupported_protocol_version(version) }
+    expect_header(req, "Mcp-Method", method)?
+    if method == "tools/call" {
+        let name = (get(params, "name") ?? .Null).as_str() ?? ""
+        // A name that a header can't carry comes in Base64.
+        if (req.header("Mcp-Name") ?? "") != "=?base64?${std.enc.base64_str(name, .Standard)}?=" { expect_header(req, "Mcp-Name", name)? }
+    }
+}
+/// Something between us and the agent may go by the headers alone, so they must say what the body says.
+priv fn expect_header(req: http.Request, name: str, want: str) fails { jsonrpc.RpcError } {
+    if (req.header(name) ?? "") != want { fail jsonrpc.RpcError.new(-32020, "Header mismatch: ${name} does not match the body") }
+}
+
 /// We keep no sessions, so we repeat the hello that an older client already had with us.
 priv fn say_hello(mut session: mcp.Session, version: str) {
     let hello = "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"initialize\",\"params\":{\"protocolVersion\":${std.json.encode(version)},\"capabilities\":{},\"clientInfo\":{\"name\":\"\",\"version\":\"\"}}}"
@@ -140,20 +172,38 @@ priv fn say_hello(mut session: mcp.Session, version: str) {
     let _ = session.take_outbound()
 }
 
+/// The message was sound, so whatever is still wrong with it goes in an ordinary answer. Only a method we don't have is a 404.
+/// Not for an older client, though: it would think that its session was over.
+priv fn status_of(answer: [u8], era: mcp.Version.Era) -> u16 {
+    match era {
+        .Modern => if (try jsonrpc.parse_response_view(answer)) is .Ok(said) && said.is_error && said.error_code == jsonrpc.ERR_METHOD_NOT_FOUND { 404 } else { 200 }
+        .Handshake => 200
+    }
+}
+
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
 priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
-    let body = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return rpc_error(400, -32700, "invalid JSON") }
-    let era = era_of(req, body)
-    if era is .Modern && header_mismatch(req, body) is .Some(name) { return rpc_error(400, -32020, "Header mismatch: ${name} does not match the body") }
+    let request = match only_message(req.body_bytes()) {
+        .Request { request } => request
+        // We keep no sessions, so there's nothing it could change.
+        .Notification { .. } => return http.Response.empty(202)
+        .Invalid { id, error } => return rpc_error(400, id_text(id), error)
+    }
+    let id = id_text(request.id)
+    let params = match request.params { .Some(raw) => std.json.Value.parse(raw) ?? .Null, .None => std.json.Value.Null }
+    let era = era_of(req, params)
+    if era is .Modern { expect_modern(req, request.method, params) catch { broken => return rpc_error(400, id, broken) } }
     try {
         let catalog = mcp.Catalog.new(tools: tools(contract, era)?)?
-        let session = mcp.Session.new(mcp.Session.Config.new(contract.app().name.clone(), contract.app().version.clone()), move catalog)?
-        if era is .Handshake && text_at(body, ["method"]) != "initialize" { say_hello(mut session, req.header("mcp-protocol-version") ?? "2025-06-18") }
+        // The quick path takes an id of any length, so this one does too.
+        let config = mcp.Session.Config { max_id_bytes: std.u64.MAX, ..mcp.Session.Config.new(contract.app().name.clone(), contract.app().version.clone()) }
+        let session = mcp.Session.new(move config, move catalog)?
+        if era is .Handshake && request.method != "initialize" { say_hello(mut session, req.header("MCP-Protocol-Version") ?? "2025-06-18") }
         if session.feed(req.body_bytes()) is .Some(event) {
             match move event {
                 .CallTool(call) => {
                     let result = match contract.tool(call.name) {
-                        .Some(at) => match run_tool(contract.tools()[at].operation(), move (admitted(contract.tools()[at].operation(), req) catch { Stopped { response } => return response }), call.name, call.arguments_raw) {
+                        .Some(at) => match run_tool(contract.tools()[at].operation(), move (admitted(contract.tools()[at].operation(), req, id) catch { Stopped { response } => return response }), call.name, call.arguments_raw) {
                             .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.tools()[at].operation().answers_data(era) { .Some(mcp.JsonValue.parse(json)?) } else { .None } }
                             .Err(problem) => mcp.Tool.Result.error(problem)
                         }
@@ -165,12 +215,9 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
             }
         }
         for frame in session.take_outbound() {
-            let json = std.text.from_utf8_lossy(frame.bytes.view_of())
-            // Only an error of the protocol sets the status. An answer may hold anything, even a "code" of its own.
-            if !json.starts_with("{\"jsonrpc\":\"2.0\",\"error\":") { return rpc_response(200, json) }
-            let status: u16 = if json.contains("\"code\":-32601") { 404 } else if json.contains("\"code\":-32022") { 400 } else { 200 }
-            return rpc_response(status, json)
+            let answer = frame.bytes.view_of()
+            return rpc_response(status_of(answer, era), std.text.from_utf8_lossy(answer))
         }
-        http.Response.status(202)
-    } catch { mcp.Error { message, .. } => our_fault("akimbo: couldn't answer an agent: ${message}") }
+        our_fault(id, "akimbo: nothing answered an agent's request")
+    } catch { mcp.Error { message, .. } => our_fault(id, "akimbo: couldn't answer an agent: ${message}") }
 }

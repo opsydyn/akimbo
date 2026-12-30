@@ -87,6 +87,10 @@ try {
 
       // Open tools need nobody to sign in.
       assert.ok((await client.listTools()).tools.some((tool) => tool.name === "close_room"))
+      // A list is data as well, but an older client only knows objects.
+      const listed = await client.callTool({ name: "list_rooms", arguments: {} })
+      assert.equal(listed.content[0].text, '["blue","red"]')
+      assert.deepEqual(listed.structuredContent, options && ["blue", "red"])
       assert.equal(kept.visit, undefined)
 
       await assert.rejects(client.callTool(closing), "a closed tool sends the client to sign in")

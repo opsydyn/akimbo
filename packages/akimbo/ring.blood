@@ -70,9 +70,9 @@ test "a key we lack makes us ask sooner, but not whenever a caller likes" {
     let home = Home.at("https://api.example.com", "https://login.example.com/")?
     let ring = ring_of(two_keys()?, NOW)
     // A good token, an old one and a forged one all name a key we have.
-    for token in [made(1, "one", "{${GOOD}}")?, made(1, "one", "{\"exp\":1}")?, made(3, "one", "{${GOOD}}")?, "nonsense", ""] { let _ = ring.claims(token, home, NOW)? }
+    for token in [made(1, "one", "{${GOOD}}"), made(1, "one", "{\"exp\":1}"), made(3, "one", "{${GOOD}}"), "nonsense", ""] { let _ = ring.claims(token, home, NOW)? }
     assert !ring.is_due(NOW + 60)
-    assert ring.claims(made(3, "three", "{${GOOD}}")?, home, NOW)? is .None
+    assert ring.claims(made(3, "three", "{${GOOD}}"), home, NOW)? is .None
     assert !ring.is_due(NOW + 29) && ring.is_due(NOW + 30)
     // Asking settles it, whether or not the key was real.
     let after = (move ring).got(two_keys()?, NOW + 30)
@@ -81,13 +81,13 @@ test "a key we lack makes us ask sooner, but not whenever a caller likes" {
 
 test "a new key works as soon as it's here" {
     let home = Home.at("https://api.example.com", "https://login.example.com/")?
-    let token = made(3, "three", "{${GOOD}}")?
+    let token = made(3, "three", "{${GOOD}}")
     let ring = ring_of(two_keys()?, NOW)
     assert ring.claims(token, home, NOW)? is .None
     let newer = (move ring).got(Keys.parse("{\"keys\":[${published(3, "three")}]}")?, NOW + 30)
     assert newer.claims(token, home, NOW + 31)? is .Some(who) && who.subject == "7"
     // And a key they withdrew stops working.
-    assert newer.claims(made(1, "one", "{${GOOD}}")?, home, NOW + 31)? is .None
+    assert newer.claims(made(1, "one", "{${GOOD}}"), home, NOW + 31)? is .None
 }
 
 test "when the service is down we go on with what we have, for a day" {

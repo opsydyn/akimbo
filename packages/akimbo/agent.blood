@@ -1,14 +1,15 @@
 /// The MCP hand: stateless 2026-07-28 over HTTP, built from the same contract.
 namespace akimbo
 
-pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
+/// The list agents ask for, as their era of MCP can read it.
+pub fn tools(c: Contract, era: mcp.Version.Era = .Modern) -> Vec<mcp.Tool> fails { mcp.Error } {
     let out: Vec<mcp.Tool> = Vec.new()
     for each in c.tools() {
         let op = each.operation()
         let hints = mcp.Tool.Annotations { read_only_hint: .Some(op.purpose is .Query) }
         try {
             let tool = mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(as_object(op.input))?).with_annotations(hints)
-            out.push(if op.answers_object() { tool.with_output_schema(mcp.Schema.from_value(op.output)?) } else { tool })
+            out.push(if op.answers_data(era) { tool.with_output_schema(mcp.JsonObject.from_value(op.output)?) } else { tool })
         } catch {
             // One bad tool stops all of them, so say which it is.
             mcp.Error { kind, message } => fail mcp.Error { kind, message: op.complaint(message) }
@@ -17,8 +18,8 @@ pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
     out
 }
 
-/// Blood's `mcp` only carries objects as data, so an agent gets a list or a bare value as text alone.
-priv fn Described.answers_object(op: Described) -> bool { op.answer.is_object() }
+/// Any answer can be data since 2026-07-28. Before that only an object could, so an older client gets a list or a bare value as text alone.
+priv fn Described.answers_data(op: Described, era: mcp.Version.Era) -> bool { match era { .Modern => true, .Handshake => op.answer.is_object() } }
 
 /// MCP wants the word "object" at the top, which the schema of a union leaves out.
 priv fn as_object(schema: std.json.Value) -> std.json.Value {
@@ -78,7 +79,7 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
             let given: [u8] = if plain.arguments.end == 0 { NO_ARGUMENTS } else { within(plain.arguments, body) }
             let asker = admitted(op, req) catch { Stopped { response } => return response }
             return match run_tool(op, move asker, plain.name, given) {
-                .Ok(json) => answered(contract.app(), within(plain.id, body), json, op.answers_object())
+                .Ok(json) => answered(contract.app(), within(plain.id, body), json)
                 .Err(problem) => refused(contract.app(), within(plain.id, body), problem)
             }
         }
@@ -128,8 +129,8 @@ priv fn Contract.tool(c: Contract, name: str) -> Option<u64> {
 }
 
 /// Before 2026-07-28, clients said hello once and put no version in each message.
-priv fn is_older(req: http.Request, body: std.json.Value) -> bool {
-    text_at(body, ["params", "_meta", "io.modelcontextprotocol/protocolVersion"]) == "" && (req.header("mcp-protocol-version") ?? "") != PROTOCOL
+priv fn era_of(req: http.Request, body: std.json.Value) -> mcp.Version.Era {
+    if text_at(body, ["params", "_meta", "io.modelcontextprotocol/protocolVersion"]) == "" && (req.header("mcp-protocol-version") ?? "") != PROTOCOL { .Handshake } else { .Modern }
 }
 /// We keep no sessions, so we repeat the hello that an older client already had with us.
 priv fn say_hello(mut session: mcp.Session, version: str) {
@@ -142,20 +143,18 @@ priv fn say_hello(mut session: mcp.Session, version: str) {
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
 priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     let body = std.json.Value.parse_bytes(req.body_bytes()) catch { std.json.Bad { .. } => return rpc_error(400, -32700, "invalid JSON") }
-    let older = is_older(req, body)
-    if !older {
-        if header_mismatch(req, body) is .Some(name) { return rpc_error(400, -32020, "Header mismatch: ${name} does not match the body") }
-    }
+    let era = era_of(req, body)
+    if era is .Modern && header_mismatch(req, body) is .Some(name) { return rpc_error(400, -32020, "Header mismatch: ${name} does not match the body") }
     try {
-        let catalog = mcp.Catalog.new(tools: tools(contract)?)?
+        let catalog = mcp.Catalog.new(tools: tools(contract, era)?)?
         let session = mcp.Session.new(mcp.Session.Config.new(contract.app().name.clone(), contract.app().version.clone()), move catalog)?
-        if older && text_at(body, ["method"]) != "initialize" { say_hello(mut session, req.header("mcp-protocol-version") ?? "2025-06-18") }
+        if era is .Handshake && text_at(body, ["method"]) != "initialize" { say_hello(mut session, req.header("mcp-protocol-version") ?? "2025-06-18") }
         if session.feed(req.body_bytes()) is .Some(event) {
             match move event {
                 .CallTool(call) => {
                     let result = match contract.tool(call.name) {
                         .Some(at) => match run_tool(contract.tools()[at].operation(), move (admitted(contract.tools()[at].operation(), req) catch { Stopped { response } => return response }), call.name, call.arguments_raw) {
-                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.tools()[at].operation().answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
+                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.tools()[at].operation().answers_data(era) { .Some(mcp.JsonValue.parse(json)?) } else { .None } }
                             .Err(problem) => mcp.Tool.Result.error(problem)
                         }
                         .None => mcp.Tool.Result.error("there is no tool called ${call.name}")

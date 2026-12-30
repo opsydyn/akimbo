@@ -1,6 +1,6 @@
 # Akimbo performance
 
-Updated 29 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
+Updated 30 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
 
 ## Where the time goes
 
@@ -75,7 +75,7 @@ Looked at and left out:
 
 - **Strict on purpose.** Every key must be known and appear once, and the headers must match. Anything else goes to Blood's `mcp`.
 - **A private operation still can't be called.** The fast path only looks through the list of tools.
-- **A list or a bare value goes to agents as text only.** MCP allows any JSON as data since 2026-07-28, but Blood's `mcp` still takes objects only.
+- **Any answer goes to agents as text and as data,** since Blood v0.0.27. An older client, which can only read objects as data, takes the longer path and gets a list or a bare value as text alone.
 
 Listing tools still opens a session, at about 7.4 µs. Clients do that rarely, so it can wait.
 
@@ -113,7 +113,34 @@ No code changes. Old and new in turns on 29 December 2026, on a noisy machine th
 
 On a real server nothing changed: rounds of the same version differ by 10% or more. In memory it may be a few per cent faster. Checking from nothing takes a little over half the time.
 
-**Looked at and left out: OpenSSL.** This release adds OpenSSL backends for TLS and cryptography. Blood's HTTP client can take another TLS backend, but we found nothing ready-made that connects this one, so we'd have to write it. The second has no RS256 or ES256. Both run C code in our process, need a new grant, and call their own bindings unaudited.
+**Looked at and left out: OpenSSL.** This release adds OpenSSL backends for TLS and cryptography. Blood's HTTP client can take another TLS backend, but we found nothing ready-made that connects this one, so we'd have to write it. The second has no RS256 or ES256. Both run C code in our process, need a new grant, and call their own bindings unaudited. Since v0.0.27 the first one is connected, see below.
+
+## Checked: Blood v0.0.27
+
+Nothing got slower or faster: every difference is within the noise. `main` on the old version and the upgrade on the new one, in turns on 30 December 2026. This was a busy Mac, so don't compare it with the other tables.
+
+| | v0.0.26 | v0.0.27 |
+|---|---|---|
+| `GET`, in memory, median of 5 | 248 ns | 245 ns |
+| Not found, in memory | 252 ns | 257 ns |
+| MCP call, in memory | 921 ns | 906 ns |
+| `GET`, real server, our CPU time, median of 6 | 0.94 µs | 0.91 µs |
+| MCP call, real server, our CPU time | 1.67 µs | 1.56 µs |
+| Most memory used by the server | 4.3 MB | 4.3 MB |
+| `blood check .`, from nothing, median of 3 | 3.4 s | 3.2 s |
+
+What we use from it:
+
+- **TLS that the app chooses.** Only an app that calls a sign-in service has to, see `monorepo-plan.md`.
+- **Any JSON as data for agents,** where Blood's `mcp` used to take objects only.
+- **`mcp.client` and `mcp.oauth`, in tests.** They ask `rooms` in memory, as a new client and as an older one, so agents are tested without npm too. `mcp.oauth` also showed that we missed one of the places where a service may keep its settings.
+
+Looked at and left out:
+
+- **OpenSSL.** `tls.openssl` now fits Blood's HTTP client, so an app on Linux can choose it. It runs C code in the app's process and needs permission for that. Not tried.
+- **`crypto.Crypto` for checking tokens.** It has no RS256 or ES256 yet.
+- **`mcp.http` as our server.** It keeps a session for every older client, which several servers would have to share. Ours keeps none, and answers a plain call without Blood's `mcp`.
+- **The other MCP packages.** `mcp.testing` needs a session to talk to, `mcp.process` starts servers as programs, and `mcp.skills`, `mcp.events` and `mcp.tasks` are for things we don't offer.
 
 ## The price of being right
 

@@ -17,7 +17,7 @@
 ## list 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"tools":[{"name":"find_account","description":"Look up one account by id.","inputSchema":{"type":"object","properties":{"id":{"title":"AccountId","description":"An account's id.","type":"integer","minimum":0}},"required":["id"],"description":"Look up one account by id."},"outputSchema":{"type":"object","properties":{"id":{"title":"AccountId","description":"An account's id.","type":"integer","minimum":0},"name":{"type":"string"},"email":{"type":"string"}},"required":["id","name","email"]},"annotations":{"readOnlyHint":true}}]},"id":1}
 ## discover 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"supportedVersions":["2026-07-28","2025-11-25","2025-06-18"],"capabilities":{"tools":{}}},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"supportedVersions":["2026-07-28"],"capabilities":{"tools":{}}},"id":1}
 ## ping 
  404 application/json {"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found: ping"},"id":1}
 ## unknown method 
@@ -31,7 +31,7 @@
 ## no meta 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: MCP-Protocol-Version does not match the body"}}
 ## old version 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28","2025-11-25","2025-06-18"],"requested":"2024-01-01"}},"id":1}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2024-01-01"}},"id":1}
 ## bad json 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## batch 

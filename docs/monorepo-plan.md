@@ -180,6 +180,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
   Queries only have `get` and `query`. Commands only have `post`, `put`, `patch` and `delete`. These come from the traits `Reads` and `Writes`, so they can live in the HTTP package.
 - **Being a tool is part of the contract, not the binding.** The table takes two lists: bindings for people, tools for agents. An operation may be in either or both, so one can be for agents alone. A `Tool` holds its operation just as a `Binding` does, and there is no flag to get out of step. The contract keeps the tools, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
 - **A tool takes a JSON object, in every case.** Agents can send nothing else, and one tool that MCP refuses takes all the others down with it. So an enum without data can't be a tool, nor a union where one case is a bare word. The build stops at both. Put the word in a field, or give the union a tag.
+- **A tool answers with any JSON, as text and as data.** MCP allows that since 2026-07-28. Before, only an object could be data, so an older client gets a list or a bare value as text, and isn't told its shape.
 - **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
 - **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
 - **An input without fields goes whole, in the body.** A union, a list, a map, a bare word, or anything that may be `null` has no parts to spread over a request. The check, both clients, OpenAPI and our page all ask the same question, `Shape.has_fields`. The build stops if such an input is bound to GET or DELETE, or if the path wants a field from it.
@@ -198,9 +199,10 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
 - **Nobody waits for the sign-in service.** `akimbo.serve` fetches its keys in the background, starting from only its name, and `akimbo.SignedBy` checks tokens with whatever is there. When to ask is a pure function, `Ring.is_due`: every hour, or 30 seconds after the last time if a token names a key we lack. Made-up keys can't make us ask more often than that. Several servers share one set of keys inside `akimbo.with_fresh_keys`, so the service is still asked once.
+- **The app chooses its TLS.** Decided on 30 December 2026. Blood's HTTP client has no default since v0.0.27, so an app that follows a sign-in service provides one in `main`, such as `tls.Unaudited`. Akimbo offers none itself, because a choice made for you is one you don't see. Apps that call nobody aren't asked.
 - **A `SignIn` can be shared by threads.** Decided on 29 December 2026, so several servers can use one. Blood refuses an app's own `SignIn` if it holds something threads can't share. Signatures are checked outside the lock on the keys: under it, four servers were slower than one. See `performance.md`.
 - **When the service is down, we go on for a day.** After that its old keys count for nothing, because a key it withdrew could still open our doors. With no keys at all, open operations work and closed ones answer 500. We try again every 10 seconds.
-- **Its settings must name the same service.** Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
+- **Its settings are looked for wherever an agent would look,** in the order MCP gives. Those we find must name the same service. Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
 - **A kind of caller says which scopes it needs,** in `Caller.scopes`, and nowhere else. The check, the challenge, the sign-in pages, OpenAPI and the access list all read it from there. A `Scope` that a header couldn't carry stops the build.
 - **Two ways to be refused, because only one can be mended.** If a scope is missing, the answer is a 403 with `insufficient_scope`, naming every scope the operation needs. For agents that's a real 403 too, because it's how MCP clients know to go back for more. If the scopes are there but `from_claims` says no, there's no such hint: another token wouldn't help.
@@ -235,8 +237,9 @@ Known limits:
 - **Text in a path can't hold a slash,** not even an encoded one, and Blood answers that 400 itself, in plain text. Take such a value from the query string or the body.
 - **Token checking rests on cryptography nobody has audited.** Blood says so of its `jwt`, `tls` and `std.crypto`. Until that changes, let a gateway you trust check tokens for anything that matters.
 - `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart, or use `akimbo.SignedBy`.
+- **You can't swap the cryptography that checks tokens.** Blood's replaceable `crypto.Crypto` has Ed25519, but neither RS256 nor ES256, which most services sign with. Moving one of the three would look as if your choice covered them all. When it has all three, `Check.accepts` can move.
 - **A key the service withdraws works for up to an hour more,** or a day if we can't reach the service.
-- **Fetching keys rests on Blood's own HTTPS client,** which hasn't been audited either. It refused a certificate nobody vouched for and took a good one, tried once by hand on 28 December 2026. `./check` uses plain `http` on this machine. It has not been tried against a real sign-in service.
+- **Fetching keys rests on Blood's own HTTPS client,** which hasn't been audited either. Tried by hand on 30 December 2026 with v0.0.27: it fetched the keys of Google's and GitHub's real services, and refused a certificate nobody vouched for. `./check` uses plain `http` on this machine. A real service's token hasn't been tried.
 - `http.Client.Host` won't call a private address, so a sign-in service inside your own network needs an `http.ClientFetch` that may.
 - **Your own web app has to be named too,** even at the same address as the API, because browsers say which page a command comes from. Forget it and its commands get a 403.
 - **No scope includes another.** If `admin` should cover `staff`, the token must list both.
@@ -275,15 +278,15 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.26 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match.
-- `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly. It asks for them to find the system's certificates. Review any new grant.
+- Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
+- `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.
 - One version for all packages until 1.0.
 
 `./check` runs everything, and CI runs `./check`:
 
-1. `blood check` and `blood test`, including the allocation budgets
+1. `blood check` and `blood test`, including the allocation budgets. In memory, Blood's own MCP client uses `rooms` as a new client and as an older one
 2. The code keeps to `language.md` and `context-map.md`
 3. Every app builds
 4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what

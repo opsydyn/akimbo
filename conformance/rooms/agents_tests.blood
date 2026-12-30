@@ -1,0 +1,83 @@
+/// Blood's own MCP client talks to our agent side in memory, as a new client and as an older one. `conformance/mcp/client.mjs` does the same with the official one, over a real connection.
+namespace rooms
+
+/// Hand back what you're given. It can be any JSON.
+@derive(akimbo.Query)
+priv struct Echo { it: std.json.Value }
+impl akimbo.Answers<std.json.Value, akimbo.Never> for Echo {}
+@derive(akimbo.Routes)
+priv enum Echoing { Echo(Echo) }
+priv const ECHO: akimbo.Table = akimbo.table<Echoing>(ME, [Echo.operation().query("/echo")], [Echo.operation().tool()])
+priv layer Echoes: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } { match Echoing.parse(call)? { .Echo(q) => akimbo.always(q, q.it.clone()) } } }
+
+/// The client heard something else than it asked for.
+@derive(Show)
+priv struct Misheard { heard: Vec<mcp.client.Event> }
+
+/// Sends whatever the client has to say, as the headers and the body it wants, and gives back what it made of the answers.
+priv fn exchange(mut client: mcp.client.Client) -> Vec<mcp.client.Event> needs { http.App } {
+    let heard: Vec<mcp.client.Event> = []
+    while client.has_outbound() {
+        for each in client.take_outbound() {
+            let head = "Accept: application/json, text/event-stream\r\n${JSON}"
+            for (name, value) in [("MCP-Protocol-Version", each.context.protocol_version.clone()), ("Mcp-Method", each.context.method.clone()), ("Mcp-Name", each.context.mcp_name.clone())] {
+                if value is .Some(said) { head = "${head}${name}: ${said}\r\n" }
+            }
+            let answer = http.call(.Post, "/mcp", head, std.text.from_utf8_lossy(each.bytes))
+            if answer.status != 202 && client.feed(answer.body.as_bytes()) is .Some(event) { heard.push(event) }
+        }
+    }
+    heard
+}
+
+/// A client that has said hello. `era` is the one it should have settled on.
+priv fn meet(mode: mcp.client.ProtocolMode, era: mcp.Version.Era) -> mcp.client.Client needs { http.App } fails { mcp.client.Error, Misheard } {
+    let client = mcp.client.Client.new(mcp.client.Client.Config { mode, ..mcp.client.Client.Config.new("tests", "1") })?
+    let _ = client.start()?
+    let heard = exchange(mut client)
+    if heard.len() == 1 && heard[0] is .Ready { era: settled, .. } && settled == era { return client }
+    fail Misheard { heard }
+}
+priv fn offered(mut client: mcp.client.Client) -> Vec<mcp.client.Tool> needs { http.App } fails { mcp.client.Error, Misheard } {
+    let _ = client.list_tools_page()?
+    let heard = exchange(mut client)
+    if heard.len() == 1 && heard[0] is .Response { response: .Tools { page }, .. } && page.skipped.is_empty() { return page.tools.clone() }
+    fail Misheard { heard }
+}
+/// The answer as text and as data. `more` goes into `_meta`, and sends the call down the longer path.
+priv fn tool_says(mut client: mcp.client.Client, tool: str, arguments: str, more: Option<str>) -> (str, Option<str>) needs { http.App } fails { mcp.Error, mcp.client.Error, Misheard } {
+    let meta: Option<mcp.JsonObject> = match more { .Some(json) => .Some(mcp.JsonObject.parse(json)?), .None => .None }
+    let _ = client.call_tool(tool, .Some(mcp.JsonObject.parse(arguments)?), mcp.client.RequestOptions { meta })?
+    let heard = exchange(mut client)
+    if heard.len() == 1 && heard[0] is .Response { response: .CallTool { outcome: .Complete { result } }, .. } && !result.is_error && result.content.len() == 1 && result.content[0] is .Text { text } {
+        return (text.clone(), match result.structured { .Some(data) => .Some(data.as_str().to_owned()), .None => .None })
+    }
+    fail Misheard { heard }
+}
+priv const EITHER_PATH: [Option<str>; 2] = [.None, .Some("{\"x.io/other\":1}")]
+
+test "a new client gets every answer as data, whatever its shape" {
+    provide { std.sys.Stdio.Null, Echoes, akimbo.Server(ECHO) } {
+        let client = meet(.Auto, .Modern)?
+        for json in ["null", "true", "7", "2.5", "\"blue\"", "[]", "[\"blue\",[1]]", "{\"a\":null}"] {
+            for more in EITHER_PATH { assert tool_says(mut client, "echo", "{\"it\":${json}}", more)? == (json.clone(), .Some(json.clone())) }
+        }
+    }
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        let client = meet(.Auto, .Modern)?
+        for tool in offered(mut client)? { assert tool.output_schema is .Some(_) }
+        for more in EITHER_PATH { assert tool_says(mut client, "list_rooms", "{}", more)? == ("[\"blue\",\"red\"]", .Some("[\"blue\",\"red\"]")) }
+    }
+}
+
+test "an older client gets an object as data, and anything else as text" {
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        let client = meet(.Legacy, .Handshake)?
+        let with_shape: Vec<str> = Vec.new()
+        for tool in offered(mut client)? { if tool.output_schema is .Some(_) { with_shape.push(tool.name.clone()) } }
+        assert with_shape == ["suggest_room", "close_room"]
+        assert tool_says(mut client, "list_rooms", "{}", .None)? == ("[\"blue\",\"red\"]", .None)
+        let (text, data) = tool_says(mut client, "suggest_room", "{\"people\":3}", .None)?
+        assert text.contains("\"people\":3") && data == .Some(text)
+    }
+}

@@ -206,13 +206,13 @@ test "an operation can take nothing, never fail, and answer with a list" {
     }
 }
 
-test "agents get a list as text" {
+test "agents get a list as text and as data" {
     provide { std.sys.Stdio.Null } {
         for more in ["", ",\"traceparent\":\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\""] {
             let answer = call_tool("list_rooms", "{}", more)
-            assert answer.starts_with("200 ") && answer.contains("[\\\"blue\\\",\\\"red\\\"]") && !answer.contains("structuredContent")
+            assert answer.starts_with("200 ") && answer.contains("[\\\"blue\\\",\\\"red\\\"]") && answer.contains("\"structuredContent\":[\"blue\",\"red\"]")
         }
-        assert call_tool("search_bookings", "{\"ByRoom\":{\"room\":\"blue\"}}", "").contains("\"[1]\"")
+        assert call_tool("search_bookings", "{\"ByRoom\":{\"room\":\"blue\"}}", "").contains("\"structuredContent\":[1]")
     }
 }
 

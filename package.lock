@@ -57,6 +57,17 @@ Lock {
       deps: ["jsonrpc"]
     }
     LockedDep {
+      name: "mcp.client"
+      url: "https://github.com/anomalyco/blood.git"
+      version: "0.1.0"
+      ref: "refs/tags/v0.0.27"
+      commit: "635fdfc3b31d20361847ba01d5da6d3fd8193937"
+      hash: "blake3:f5b8d7df26a6cbdbc6341111a8b68575ee0b8c024daffe672e368a7def113476"
+      path: "pkg/mcp/client"
+      deps: ["jsonrpc", "mcp"]
+      test_only: true
+    }
+    LockedDep {
       name: "schedule"
       url: "https://github.com/anomalyco/blood.git"
       version: "0.1.0"

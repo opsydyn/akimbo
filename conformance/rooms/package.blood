@@ -7,4 +7,9 @@ Package {
         // An app that calls other services over https says which TLS it trusts. Blood's reads the system's certificates.
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
     ]
+    // Blood's own MCP client, to check our agent side with. It touches nothing outside.
+    test_deps: [
+        Dep { name: "mcp", source: .Blood }
+        Dep { name: "mcp.client", source: .Blood }
+    ]
 }

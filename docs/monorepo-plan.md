@@ -180,6 +180,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
   Queries only have `get` and `query`. Commands only have `post`, `put`, `patch` and `delete`. These come from the traits `Reads` and `Writes`, so they can live in the HTTP package.
 - **Being a tool is part of the contract, not the binding.** The table takes two lists: bindings for people, tools for agents. An operation may be in either or both, so one can be for agents alone. A `Tool` holds its operation just as a `Binding` does, and there is no flag to get out of step. The contract keeps the tools, and the agent side is only given the contract. Every operation needs a doc comment, so a tool always has a description.
 - **A tool takes a JSON object, in every case.** Agents can send nothing else, and one tool that MCP refuses takes all the others down with it. So an enum without data can't be a tool, nor a union where one case is a bare word. The build stops at both. Put the word in a field, or give the union a tag.
+- **A tool answers with any JSON, as text and as data.** MCP allows that since 2026-07-28. Before, only an object could be data, so an older client gets a list or a bare value as text, and isn't told its shape.
 - **The contract comes from the union of operations**, never from HTTP. `akimbo.draft` gives a `Draft`, which can't be served. Only `akimbo.table`, which checks it, gives a `Table`.
 - **Each field has one place.** A binding says whether a field comes from the path, the query string or the body, and the server and the generated client both read that. A body can't contradict the path.
 - **An input without fields goes whole, in the body.** A union, a list, a map, a bare word, or anything that may be `null` has no parts to spread over a request. The check, both clients, OpenAPI and our page all ask the same question, `Shape.has_fields`. The build stops if such an input is bound to GET or DELETE, or if the path wants a field from it.
@@ -277,7 +278,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match.
+- Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match. `mcp.client` is only for the tests in `conformance/rooms`.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.
@@ -285,7 +286,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 `./check` runs everything, and CI runs `./check`:
 
-1. `blood check` and `blood test`, including the allocation budgets
+1. `blood check` and `blood test`, including the allocation budgets. In memory, Blood's own MCP client uses `rooms` as a new client and as an older one
 2. The code keeps to `language.md` and `context-map.md`
 3. Every app builds
 4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what

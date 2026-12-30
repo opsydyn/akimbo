@@ -170,14 +170,11 @@ priv fn opened(app: App, room: u64) -> std.bytes.Bytes {
 }
 
 /// The same JSON goes out twice: as text for the model, and as data for the program around it.
-priv fn answered(app: App, id: [u8], json: str, as_data: bool) -> http.Response {
+priv fn answered(app: App, id: [u8], json: str) -> http.Response {
     let out = opened(app, json.len() * 3)
     std.json.push_str(mut out, json)
-    out.push_str("}]")
-    if as_data {
-        out.push_str(",\"structuredContent\":")
-        out.push_str(json)
-    }
+    out.push_str("}],\"structuredContent\":")
+    out.push_str(json)
     out.push_str("},\"id\":")
     finish(move out, id)
 }

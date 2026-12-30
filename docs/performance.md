@@ -75,7 +75,7 @@ Looked at and left out:
 
 - **Strict on purpose.** Every key must be known and appear once, and the headers must match. Anything else goes to Blood's `mcp`.
 - **A private operation still can't be called.** The fast path only looks through the list of tools.
-- **A list or a bare value goes to agents as text only.** MCP allows any JSON as data since 2026-07-28, and Blood's `mcp` since v0.0.27, but we don't send it yet.
+- **Any answer goes to agents as text and as data,** since Blood v0.0.27. An older client, which can only read objects as data, takes the longer path and gets a list or a bare value as text alone.
 
 Listing tools still opens a session, at about 7.4 µs. Clients do that rarely, so it can wait.
 
@@ -132,6 +132,8 @@ Nothing got slower or faster: every difference is within the noise. `main` on th
 What we use from it:
 
 - **TLS that the app chooses.** Only an app that calls a sign-in service has to, see `monorepo-plan.md`.
+- **Any JSON as data for agents,** where Blood's `mcp` used to take objects only.
+- **`mcp.client`, in tests.** It asks `rooms` in memory, as a new client and as an older one, so agents are tested without npm too.
 
 Looked at and left out:
 

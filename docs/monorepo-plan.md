@@ -225,7 +225,7 @@ impl akimbo.Failure for FindProblem.Case {
 - **The route union reads calls itself.** `@derive(akimbo.Routes)` gives `Route.parse(call)`, so the app layer is one one-line function. Arguments are read as the named operation's own type, so a caller can't name a different one.
 - **One derive word per type:** `Value`, `Newtype`, `Query`, `Command`, `Problems` or `Routes`. All but `Routes` include JSON and its schema. Derives write only what a person would otherwise retype, never behaviour.
 
-What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`. Also two operations that callers would know by one name, tested in v0.0.26.
+What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`. Also two operations that callers would know by one name, tested in v0.0.26, and an app that calls one of the framework's private helpers, tested in v0.0.27.
 
 `akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an app without a name or a version, an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, an input without fields in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name that Akimbo or another failure has, whatever its capitals.
 
@@ -255,7 +255,7 @@ Known limits:
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
 - Each save waits for the disk. Saving several at once would be the next step if that's too slow.
-- `x_name` and eight other helpers in `derive.blood` must be public, because a derive can't call a private function. They could be used to forge a name on purpose.
+- Three of the framework's own helpers are public, because another layer calls them: `x_describe`, `x_pointer` and `x_try`. With `x_pointer`, an app could point at a field that doesn't exist. The other two give it nothing it can't get anyway.
 - `FindAccount.get(...)`, without `operation()`, isn't possible: Blood refuses an `impl` for every type at once.
 - Two apps in one package can both have a `FindFailed`, but its `impl akimbo.Failure for` needs the full name, such as `app.rooms.FindFailed.Case`.
 - The cost is one input struct, one `Answers` line and usually one failure union with its problems per operation. This is the first thing to judge against "the smallest app stays small".

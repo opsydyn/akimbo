@@ -33,9 +33,9 @@ Working in the prototype:
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
 
-Runs on Blood v0.0.26, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
+Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
 
-Known gaps: fetching sign-in keys hasn't been tried against a real service. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`. The cryptography underneath hasn't been audited. `handoff.md` lists what has never been tried.
+Known gaps: we've fetched the keys of real sign-in services, but never checked a real one's token. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`. The cryptography underneath hasn't been audited. `handoff.md` lists what has never been tried.
 
 ## In hand
 
@@ -49,7 +49,7 @@ Another agent has these since 29 December 2026:
 
 In this order, unless the review says otherwise:
 
-1. **A real sign-in service.** Try `SignedBy` against one, over `https`.
+1. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's.
 2. **Several servers on a Mac,** if it's confirmed that one gets all the callers.
 3. **Messages in our own words** for JSON we can't read, with a pointer to the field.
 4. **Save several events at once,** so a slow disk limits us less.

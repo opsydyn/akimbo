@@ -8,7 +8,7 @@ pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
         let hints = mcp.Tool.Annotations { read_only_hint: .Some(op.purpose is .Query) }
         try {
             let tool = mcp.Tool.new(op.name.text(), op.about.clone(), mcp.Schema.from_value(as_object(op.input))?).with_annotations(hints)
-            out.push(if op.answers_object() { tool.with_output_schema(mcp.Schema.from_value(op.output)?) } else { tool })
+            out.push(if op.answers_object() { tool.with_output_schema(mcp.JsonObject.from_value(op.output)?) } else { tool })
         } catch {
             // One bad tool stops all of them, so say which it is.
             mcp.Error { kind, message } => fail mcp.Error { kind, message: op.complaint(message) }
@@ -17,7 +17,7 @@ pub fn tools(c: Contract) -> Vec<mcp.Tool> fails { mcp.Error } {
     out
 }
 
-/// Blood's `mcp` only carries objects as data, so an agent gets a list or a bare value as text alone.
+/// We only send objects as data, so an agent gets a list or a bare value as text alone.
 priv fn Described.answers_object(op: Described) -> bool { op.answer.is_object() }
 
 /// MCP wants the word "object" at the top, which the schema of a union leaves out.
@@ -155,7 +155,7 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
                 .CallTool(call) => {
                     let result = match contract.tool(call.name) {
                         .Some(at) => match run_tool(contract.tools()[at].operation(), move (admitted(contract.tools()[at].operation(), req) catch { Stopped { response } => return response }), call.name, call.arguments_raw) {
-                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.tools()[at].operation().answers_object() { .Some(mcp.JsonObject.parse(json)?) } else { .None } }
+                            .Ok(json) => mcp.Tool.Result { content: [.Text(json.clone())], structured: if contract.tools()[at].operation().answers_object() { .Some(mcp.JsonValue.parse(json)?) } else { .None } }
                             .Err(problem) => mcp.Tool.Result.error(problem)
                         }
                         .None => mcp.Tool.Result.error("there is no tool called ${call.name}")

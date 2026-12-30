@@ -118,7 +118,7 @@ def sealed(kind, reach, packages):
         manifests = "".join(packages[each]["package.blood"] for each in members)
         grants = r"(\n +Grant \{ via: \[\"http\", )(\"schedule\".*)"
         if 'name: "http"' not in manifests: wanted["workspace.blood"] = re.sub(r"\n +Grant \{ via: \[\"http\".*", "", wanted["workspace.blood"])
-        elif 'name: "tls"' not in manifests: wanted["workspace.blood"] = re.sub(grants, r'\1\2\1"tls"], caps: [.Fs] }', wanted["workspace.blood"])
+        elif 'name: "tls"' not in manifests: wanted["workspace.blood"] = re.sub(grants, r'\1\2\1"tls"], source: .Blood, caps: [.Fs] }', wanted["workspace.blood"])
         if fill(stage, wanted): blood("pkg", "lock", at=stage)
         made = blood("check", ".", "--all-errors", at=stage)
         return [] if made.returncode == 0 else [f"{name} uses something it may not, or a name another package keeps private:\n{(made.stdout + made.stderr).strip()}"]

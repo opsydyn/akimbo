@@ -6,7 +6,7 @@ Package {
         Dep { name: "mcp", source: .Blood }
         Dep { name: "jsonrpc", source: .Blood }
         Dep { name: "jwt", source: .Blood }
-        // For checking RS256 and ES256 signatures. It asks for files to find the system's certificates. Only `http` does that, when it fetches the keys.
+        // For checking RS256 and ES256 signatures. It asks for files to find the system's certificates. We never look for those: only the TLS an app chooses does, when it fetches the keys.
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
     ]
 }

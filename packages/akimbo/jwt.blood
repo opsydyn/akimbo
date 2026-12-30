@@ -149,7 +149,6 @@ pub layer Jwt(home: Home, keys: Keys): SignIn needs { std.sys.Clock } {
 // The maker's side, which only the tests need
 
 priv const NOW: i64 = 1_800_000_000
-priv fn maker(seed: u8) -> jwt.SigningKey { jwt.SigningKey.ed25519_from_array([seed; 32]) }
 priv fn published(seed: u8, id: str) -> str {
     let secret: [u8; 32] = [seed; 32]
     let x = ""
@@ -157,7 +156,13 @@ priv fn published(seed: u8, id: str) -> str {
     "{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"use\":\"sig\",\"kid\":\"${id}\",\"x\":\"${x}\"}"
 }
 priv fn two_keys() -> Keys fails { BadKeys } { Keys.parse("{\"keys\":[{\"kty\":\"EC\",\"crv\":\"P-521\",\"kid\":\"other\"},${published(1, "one")},${published(2, "two")}]}")? }
-priv fn made(seed: u8, id: str, payload: str) -> str fails { jwt.Error } { jwt.sign_raw_payload(jwt.Header.with_kid(.EdDSA, id), payload, maker(seed))? }
+/// Put together by hand, so that `jwt` only ever reads what someone else wrote.
+priv fn made(seed: u8, id: str, payload: str) -> str {
+    let secret: [u8; 32] = [seed; 32]
+    let said = "${in_base64("{\"alg\":\"EdDSA\",\"kid\":\"${id}\"}")}.${in_base64(payload)}"
+    "${said}.${std.enc.base64_str(std.crypto.ed25519_sign_bytes(secret, said), .UrlNoPad)}"
+}
+priv fn in_base64(text: str) -> str { std.enc.base64_str(text, .UrlNoPad) }
 priv fn answer_to(token: str) -> std.Result<Claims, jwt.Error> fails { BadHome, BadKeys } {
     let home = Home.at("https://api.example.com", "https://login.example.com/")?
     let keys = two_keys()?
@@ -166,34 +171,33 @@ priv fn answer_to(token: str) -> std.Result<Claims, jwt.Error> fails { BadHome, 
 priv const GOOD: str = "\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com/mcp\",\"exp\":1800000300,\"sub\":\"7\""
 
 test "a good token says who it is" {
-    let ada = answer_to(made(1, "one", "{${GOOD},\"scope\":\"staff  read\"}")?)?
+    let ada = answer_to(made(1, "one", "{${GOOD},\"scope\":\"staff  read\"}"))?
     assert ada is .Ok(who) && who.subject == "7" && who.scopes == ["staff", "read"]
     // The other key, a list of audiences, and scopes as a list.
-    let bob = answer_to(made(2, "two", "{\"iss\":\"https://login.example.com/\",\"aud\":[\"x\",\"https://api.example.com\"],\"exp\":1800000300,\"sub\":\"8\",\"scp\":[\"staff\",3]}")?)?
+    let bob = answer_to(made(2, "two", "{\"iss\":\"https://login.example.com/\",\"aud\":[\"x\",\"https://api.example.com\"],\"exp\":1800000300,\"sub\":\"8\",\"scp\":[\"staff\",3]}"))?
     assert bob is .Ok(who) && who.scopes == ["staff"]
-    assert answer_to(made(1, "one", "{${GOOD}}")?)? is .Ok(who) && who.scopes.is_empty()
+    assert answer_to(made(1, "one", "{${GOOD}}"))? is .Ok(who) && who.scopes.is_empty()
 }
 
 test "a token nobody we know has signed is refused" {
-    let good = made(1, "one", "{${GOOD}}")?
-    assert answer_to(made(3, "one", "{${GOOD}}")?)? is .Err(.InvalidSignature)
+    let good = made(1, "one", "{${GOOD}}")
+    assert answer_to(made(3, "one", "{${GOOD}}"))? is .Err(.InvalidSignature)
     // Signed by a key we know, but claiming to be by the other one.
-    assert answer_to(made(2, "one", "{${GOOD}}")?)? is .Err(.InvalidSignature)
+    assert answer_to(made(2, "one", "{${GOOD}}"))? is .Err(.InvalidSignature)
     let parts = std.text.split(good, ".")
-    let other = std.text.split(made(1, "one", "{${GOOD},\"scope\":\"staff\"}")?, ".")
+    let other = std.text.split(made(1, "one", "{${GOOD},\"scope\":\"staff\"}"), ".")
     assert answer_to("${parts[0]}.${other[1]}.${parts[2]}")? is .Err(.InvalidSignature)
     for broken in ["", "a", "a.b.c", "${parts[0]}.${parts[1]}.", "${parts[0]}.${parts[1]}", "${good}.x", " ${good}"] { assert answer_to(broken)? is .Err(_) }
 }
 
 test "a token can't choose how it's checked" {
-    let none = ""
-    std.enc.push_base64(mut none, "{\"alg\":\"none\"}", 14, .UrlNoPad)
-    let payload = std.text.split(made(1, "one", "{${GOOD}}")?, ".")[1].clone()
-    assert answer_to("${none}.${payload}.AAAA")? is .Err(.UnsupportedAlgorithm)
+    let payload = in_base64("{${GOOD}}")
+    assert answer_to("${in_base64("{\"alg\":\"none\"}")}.${payload}.AAAA")? is .Err(.UnsupportedAlgorithm)
     // The public key used as a shared secret, which is how such checks have been fooled before.
     let secret: [u8; 32] = [1; 32]
-    let shared = jwt.SigningKey.hs256(std.crypto.ed25519_public_slice(secret))?
-    assert answer_to(jwt.sign_raw_payload(jwt.Header.with_kid(.HS256, "one"), "{${GOOD}}", shared)?)? is .Err(.UnsupportedAlgorithm)
+    let said = "${in_base64("{\"alg\":\"HS256\",\"kid\":\"one\"}")}.${payload}"
+    let forged = std.crypto.hmac_sha256(std.crypto.ed25519_public_slice(secret), said)
+    assert answer_to("${said}.${std.enc.base64_str(forged, .UrlNoPad)}")? is .Err(.UnsupportedAlgorithm)
 }
 
 test "a token for someone else, or for another time, is refused" {
@@ -209,9 +213,9 @@ test "a token for someone else, or for another time, is refused" {
         "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1800000300}"
         "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1800000300,\"sub\":\"\"}"
     ]
-    for payload in bad { assert answer_to(made(1, "one", payload)?)? is .Err(_) }
+    for payload in bad { assert answer_to(made(1, "one", payload))? is .Err(_) }
     // Our clock and theirs may differ by a minute.
-    assert answer_to(made(1, "one", "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1799999950,\"sub\":\"7\"}")?)? is .Ok(_)
+    assert answer_to(made(1, "one", "{\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com\",\"exp\":1799999950,\"sub\":\"7\"}"))? is .Ok(_)
 }
 
 test "keys we can't use are left out, and none at all is a mistake" {

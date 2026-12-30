@@ -59,7 +59,7 @@ These are gaps in what we know, not known faults:
 - **More than two cores.** We only had two, and the load generator needs one.
 - **Safari and Firefox.** The explorer is tested in Chromium only.
 - **A screen reader.** We looked at what the browser would tell one, not at how it sounds.
-- **A real sign-in service.** Ours runs on the same machine, over plain `http`.
+- **A token from a real sign-in service.** Ours runs on the same machine, over plain `http`. Fetching keys over `https` has been tried, with Google's and GitHub's.
 - **A real client such as Claude.** Agents are tested with the official TypeScript client.
 - **QUERY through a proxy,** or on Azure Functions.
 - **An API with hundreds of operations.** The largest has eight.

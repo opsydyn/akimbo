@@ -55,8 +55,10 @@ With a sign-in service that signs its tokens, that's all but this:
 
 ```rust
 let home = akimbo.Home.at("https://api.example.com", "https://login.example.com")?
-provide { http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
+provide { tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
 ```
+
+You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. That reads the system's certificates, so list `tls` in your `package.blood` with `caps: [.Fs]`. On Linux, `tls.openssl` could take its place. We haven't tried that.
 
 `akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `http.serve`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
@@ -83,7 +85,7 @@ The servers share the capabilities you provide around them, here the storage, an
 With `akimbo.SignedBy`, share its keys too, and wrap the servers in something that keeps them fresh:
 
 ```rust
-provide { http.Client.Host, ..., akimbo.SignedBy(home) } {
+provide { tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home) } {
     akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door)))?
 }
 ```

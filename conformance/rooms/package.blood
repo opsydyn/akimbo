@@ -4,5 +4,7 @@ Package {
     deps: [
         Dep { name: "akimbo", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+        // An app that calls other services over https says which TLS it trusts. Blood's reads the system's certificates.
+        Dep { name: "tls", source: .Blood, caps: [.Fs] }
     ]
 }

@@ -205,12 +205,47 @@ Checking a signature is by far the slowest part of such a request. Done under th
 
 The other numbers on this page are for one server.
 
+## An operation that waits
+
+Measured on 30 December 2026 on a Mac: the smallest app, on one server, with a lookup that waits 5 ms as a database might make it. Medians of five rounds.
+
+| | Requests/s | Median |
+|---|---|---|
+| It waits, 1 caller | 140 | 8 ms |
+| It waits, 16 callers | 140 | 110 ms |
+| It waits, 64 callers | 140 | 460 ms |
+| Nothing to wait for, nobody else there | 32,000 | under 0.1 ms |
+| Nothing to wait for, while 16 others wait | 5 | 220 ms |
+
+- **One waits, everybody waits.** Blood's server runs one operation at a time, so more callers only make the queue longer.
+- **The fast numbers on this page are for operations that wait for nothing.**
+- A wait of 5 ms took about 7 on this Mac, hence 140 a second and not 200.
+- Four servers would manage four times as many at best. Not measured.
+
+What to do about it is first on the roadmap.
+
+## A large API
+
+Measured on 30 December 2026 on the same Mac: an API of eight operations and one of 300, each of them a tool too. CPU time for a request, ours and the kernel's together, medians of four rounds in turns.
+
+| | 8 operations | 300 operations |
+|---|---|---|
+| `GET`, the last in the table | 6.3 µs | 6.3 µs |
+| MCP call, the last tool | 6.2 µs | 7.6 µs |
+| Building it from nothing, once | 3 s | 6 s |
+| Memory for building it | 1.3 GB | 2.2 GB |
+
+Only an agent's call notices, by about a microsecond, because the tools are looked through one by one.
+
 ## Next, by what it buys
 
-1. **Saving several events at once.** Everyone waiting could share one trip to the disk. The hard part is a save that fails for all of them.
+1. **Operations that wait without holding up the rest.** See above.
 2. **Fewer kernel calls.** The kernel is about 70% of a request. Blood's server waits with `io_uring` but then reads each request with its own call. Receiving into shared buffers would remove that call. This belongs in Blood's `http`, so propose it upstream.
-3. **Operations by number.** The server knows which operation it is, turns it into a name, and `Route.parse` compares names again. Cheap with two operations, untested with two hundred.
-4. **Tool names by index.** An MCP call looks through the tools one by one. The same question for large APIs.
+
+Looked at and left out:
+
+- **Finding an operation by number, or a tool by index.** With 300 of them there's next to nothing to gain, see above.
+- **Saving several events at once.** Everyone waiting could share one trip to the disk, but only the `accounts` example would gain.
 
 ## Compiler settings
 

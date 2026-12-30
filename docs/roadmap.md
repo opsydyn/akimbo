@@ -1,6 +1,6 @@
 # Akimbo roadmap
 
-Last updated: 29 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`, and `handoff.md` says who is doing what.
+Last updated: 30 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`, and `handoff.md` says who is doing what.
 
 ## Principles
 
@@ -15,7 +15,7 @@ Working in the prototype:
 
 - `Route` union as the source of truth, using `std.JsonSchema`
 - A different answer and failure type for each operation, checked by the compiler
-- HTTP GET, POST and QUERY, with path and query-string inputs
+- HTTP GET, QUERY, POST, PUT, PATCH and DELETE, with fields from the path, the query string and the body
 - OpenAPI 3.2 for HTTP callers, printed from the same table
 - MCP 2026-07-28 over HTTP, and older clients too, tested with the official TypeScript client
 - Generated clients, one in plain TypeScript and one for Effect, type-checked and run. An operation with two addresses is one function, at the first
@@ -25,8 +25,9 @@ Working in the prototype:
 - An `accounts` example with the domain, the wire and storage kept apart. Its events are saved to a file and survive a power cut
 - Tools listed apart from addresses, so an operation can be for people, for agents or for both
 - Each app introduces itself to agents with its own name and version
-- Every wrong field in a request reported at once, each with a typed pointer
-- The table built and checked at compile time: about 280,000 requests a second on one core (see `performance.md`)
+- Every field whose value we refuse reported at once, each with a typed pointer
+- The table built and checked at compile time: about 280,000 requests a second on one core, if no operation has to wait (see `performance.md`)
+- Large APIs: one with 300 operations builds in seconds, and hardly answers any slower than one with eight
 - Several servers on one port that share one storage, proven with a race and `kill -9`
 - Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed, once for however many servers
 - Tests without a server: probe an operation as anyone, or replay a recorded call with the people taken out
@@ -35,27 +36,35 @@ Working in the prototype:
 
 Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
 
-Known gaps: we've fetched the keys of real sign-in services, but never checked a real one's token. Problem types aren't absolute URIs yet, and messages for unreadable JSON still show Blood's internal wording, such as `Token.Str`. The cryptography underneath hasn't been audited. `handoff.md` lists what has never been tried.
+Known gaps:
 
-## In hand
+- An operation that waits, such as for a database, holds up everyone else on its server.
+- Messages for JSON we can't read still show Blood's internal wording, such as `Token.Str`.
+- Using Akimbo from another project works, but only if you know which permissions to write down.
+- We've fetched the keys of real sign-in services, but never checked a real one's token.
+- The cryptography underneath hasn't been audited.
 
-Another agent has these since 29 December 2026:
-
-- [ ] Measure several servers on more than two cores. On Linux, because a Mac probably sends every caller to one of them
-- [ ] Code review, starting with the newest parts
-- [ ] Make it easy to try things by hand
+`handoff.md` lists what has never been tried.
 
 ## Next
 
-In this order, unless the review says otherwise:
+Nobody has started on any of these. In this order, since a review of this page on 30 December 2026:
 
-1. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's.
-2. **Several servers on a Mac,** if it's confirmed that one gets all the callers.
-3. **Messages in our own words** for JSON we can't read, with a pointer to the field.
-4. **Save several events at once,** so a slow disk limits us less.
-5. **A base address for problem types,** because the RFC recommends absolute URIs.
-6. **Safari and Firefox** for the explorer.
-7. **A guide for newcomers,** and a first release.
+1. **Slow operations that hold up nobody else.** Blood's server answers one request at a time. If an operation waits 5 ms, one server manages about 140 requests a second, and with 16 of those under way a request that needs no waiting takes about 200 ms: see `performance.md`. Blood's `http` has worker threads for this, `http.WorkerPool`, which we haven't tried. Prove it with an example that uses a real database, and do it before a release:
+   - An app may have to write more, because threads must be able to share whatever a worker uses.
+   - Agents send every call to `/mcp`, so the address alone can't say which ones are slow.
+2. **Messages in our own words** for JSON we can't read, with a pointer to the field. For an id of `abc`, people and agents now hear "expected u64, found Token.Str at byte 6". `std.json.Bad` gives the field, what it expected and what it found, but only for the first mistake.
+3. **Use from another project, then a first release.** `handoff.md` has a `package.blood` that works. Put it in the README, check that it stays true, and give people a version to ask for. The guide for newcomers can start with `blood run small.main` instead of `./setup`.
+4. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
+5. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
+
+These can wait:
+
+- **Several servers on more than two cores, and on a Mac.** The first item may change how many servers an app needs. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
+- **Safari itself, and a screen reader,** for the explorer.
+- **A base address for problem types.** RFC 9457 recommends absolute URIs where possible, and otherwise a full path, which ours are. It can become an option, so nobody's clients break.
+
+Dropped on 30 December 2026: saving several events at once. Only the `accounts` example would gain.
 
 ## Milestones
 
@@ -101,19 +110,21 @@ In this order, unless the review says otherwise:
 - [x] Problems written ahead of time (prototype)
 - [x] Allocation limits in `./check` (the budgets are in `examples/accounts/app/bench.blood`)
 - [x] Several servers on one port, sharing one storage (prototype: `akimbo.serve_together`). The gain from more cores isn't measured yet
-- [ ] Save several events at once, so a slow disk limits us less
+- [ ] An operation that waits holds up nobody else
 - [x] Several servers for apps that use `SignedBy`, with one set of keys (prototype: `akimbo.with_fresh_keys`)
 
 ### 6. API explorer
 
 - [x] Scalar at `/docs`, from our OpenAPI document (prototype: `API.documented(.Scalar)`)
 - [x] Our own explorer, in HTML made from the table (prototype: `API.documented()`)
-- [ ] Try ours in Safari and Firefox, and with a screen reader
+- [x] Try ours in Firefox, and in WebKit, Safari's engine (by hand, on 30 December 2026)
+- [ ] Try ours in Safari itself, and with a screen reader
 - [ ] Look at Blood UI again when it puts its text in the page
 
 ### 7. Open to others
 
 - [x] Public repo, MIT licence, CI on every push
+- [ ] Use from another project, written down and checked
 - [ ] A guide for newcomers
 - [ ] `CONTRIBUTING.md` and a first release
 
@@ -166,7 +177,7 @@ let (name, email) = akimbo.both(
 - `say_email` is a `match` from the domain's reason to the caller's words, so a new reason won't compile until it has some.
 - For three or more fields, nest it: `both(both(a, b), c)`.
 
-Still to do: a base address for problem types, because the RFC recommends absolute URIs. JSON of the wrong type, such as a number for a name, still stops at the first mistake and has no pointer, because Blood's decoder stops there.
+Still to do: our own words and a pointer for JSON of the wrong type, such as a number for a name. Blood's decoder stops at the first mistake, so we only hear of that one.
 
 ## Design: OpenAPI 3.2
 
@@ -308,7 +319,7 @@ And the useful parts:
 - **A token stays in the page's memory.** It's never saved or shown, and the browser lets the page talk to our server and nobody else.
 - **Nothing comes from outside.** It's 84 KB, and Scalar's script 4.9 MB. Our server doesn't zip what it sends. If a proxy does, it's 44 KB, and Scalar's 1.4 MB. The lettering is Jersey 10, under the Open Font License.
 
-Limits: tested in Chromium only. It keeps the last eight calls, until you reload. There's no light version. Commands from the page work on `localhost`; on a real address, name it in `open_to`, as with Scalar.
+Limits: `./check` tests it in Chromium only. On 30 December 2026 it passed the same tests in Firefox, and in WebKit but for one message: its console complains about a stylesheet for any `<select>` on a page with a policy as strict as ours. It keeps the last eight calls, until you reload. There's no light version. Commands from the page work on `localhost`; on a real address, name it in `open_to`, as with Scalar.
 
 **The spike, on 29 December 2026 with Blood v0.0.26: `ui.web` isn't ready for reading.** We made the page for `close_room` twice, in Blood UI and in plain HTML written from the table, and measured both in Chromium.
 
@@ -325,6 +336,6 @@ It can send a request, but only through a hook we added to Blood's own JavaScrip
 
 ## Open questions
 
-- What if two operations use the same failure name with different fields? Generated clients would clash.
+- ~~What if two operations use the same failure name with different fields?~~ The build stops: `Mistake.FailureMeansTwoThings`
 - Where do problem type URIs live, and should each one be a real docs page in the explorer?
 - ~~Does Scalar render QUERY operations from OpenAPI 3.2?~~ Yes, and it can send them. Tested with 1.89.0

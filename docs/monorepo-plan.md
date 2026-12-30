@@ -198,6 +198,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **What a known site may do isn't configured.** The router knows which methods an address takes, and a trusted page may send any header. Being known isn't being signed in.
 - **`/docs` is ours unless the app says `.Scalar`.** Both come from one call, `API.documented(by)`. Ours is made from the table when the server starts, so it can't fall behind. Its style and code are ordinary files in `explorer/`, packed into Blood by `tools/explorer.py`, because Blood can't put a file in a program.
 - **An app's own pages sit beside `/docs`.** `API.showing(pages)` adds to what the table shows already, so the order doesn't matter. Two at one address stop the server from starting: neither quietly takes the other's place.
+- **A server that can't start says why.** Decided on 30 December 2026. Blood only names a failure that leaves `main`, so a taken port used to end in `blood failure: std.sys.IoError` and nothing more. `serve_alone` and `serve` first say the reason on standard error. Then they pass the failure on unchanged, so an app can still act on it. `serve_together` leaves it to the app, as `DoorsClosed`.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
@@ -296,7 +297,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what
 5. The recorded HTTP and MCP requests get the same answers, from `accounts` and from the smallest app
 6. Both clients and the official MCP client work against a live server
-7. An account survives `kill -9`, also in the middle of a race for the same emails on several servers. A second program can't open the same file, or share the port
+7. An account survives `kill -9`, also in the middle of a race for the same emails on several servers. A second program can't open the same file, or share the port. Every app says so when its port is taken
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does

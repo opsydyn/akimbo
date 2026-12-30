@@ -90,6 +90,6 @@ pub fn main() fails { std.sys.IoError, http.RouteConflict } {
             std.sys.Stdio.write_out(akimbo.effect_client(API))?
             return ()
         }
-        http.serve(8096)?
+        akimbo.serve_alone(8096)?
     }
 }

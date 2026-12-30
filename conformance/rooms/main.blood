@@ -561,9 +561,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
             let home = akimbo.Home.at("http://127.0.0.1:8096", issuer)?
             provide { akimbo.SignedBy(home) } {
                 if std.sys.Env.var("ROOMS_ALONE") is .Some(_) {
-                    provide { Rooms, akimbo.Guarded(API) } {
-                        return akimbo.serve(8096) catch { std.sys.IoError { path, kind } => fail aloud("${std.sys.IoError { path, kind }}"), clash => fail clash }
-                    }
+                    provide { Rooms, akimbo.Guarded(API) } { return akimbo.serve(8096)? }
                 }
                 // One set of keys for all four.
                 return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door))) catch { closed => fail aloud(closed.why) }
@@ -573,7 +571,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
     provide { std.sys.Host } {
         if std.sys.Env.var("ROOMS_KEYS") is .Some(keys) {
             let home = akimbo.Home.at("http://127.0.0.1:8096", std.sys.Env.var("ROOMS_ISSUER") ?? "")?
-            provide { Rooms, akimbo.Jwt(home, akimbo.Keys.parse(keys)?), akimbo.Guarded(API) } { return http.serve(8096)? }
+            provide { Rooms, akimbo.Jwt(home, akimbo.Keys.parse(keys)?), akimbo.Guarded(API) } { return akimbo.serve_alone(8096)? }
         }
     }
     // The page that `conformance/browser` may use us from.
@@ -591,6 +589,6 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
         if std.sys.Env.var("PRINT_FETCH") is .Some(_) { return std.sys.Stdio.write_out(akimbo.fetch_client(API))? }
         if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }
-        http.serve(8096)?
+        akimbo.serve_alone(8096)?
     }
 }

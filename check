@@ -100,6 +100,9 @@ python3 conformance/small/send.py > build/small.txt
 same conformance/small/expected.txt build/small.txt
 stop
 
+step "A taken port, and every app says so"
+python3 conformance/taken.py build/small build/orders build/rooms
+
 step "Awkward types, read by both clients"
 serve build/rooms
 for client in effect fetch; do (cd "clients/$client" && node rooms.ts); done

@@ -101,7 +101,9 @@ try {
 
   // If the port is taken, that's all we say. The question we were asking is cut short, which is no fault of the service.
   mood = "hangs"
-  for (const more of [{}, { ROOMS_ALONE: "1" }]) assert.deepEqual(await beside(more), ["rooms: 127.0.0.1:8096: Address already in use\nblood failure: akimbo.DoorsClosed\n", 1])
+  const taken = "127.0.0.1:8096: Address already in use\n"
+  assert.deepEqual(await beside({}), [`rooms: ${taken}blood failure: akimbo.DoorsClosed\n`, 1])
+  assert.deepEqual(await beside({ ROOMS_ALONE: "1" }), [`akimbo: ${taken}blood failure: std.sys.IoError\n`, 1])
   mood = "well"
 
   // And one server alone, with `akimbo.serve`.

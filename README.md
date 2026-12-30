@@ -19,7 +19,13 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 ], [FindAccount.operation().tool()])
 ```
 
-The first list is for people over HTTP, the second for agents over MCP. An operation can be in either, or both.
+The first list is for people over HTTP, the second for agents over MCP. An operation can be in either, or both. To serve them:
+
+```rust
+provide { ..., akimbo.Server(API) } { akimbo.serve_alone(8096)? }
+```
+
+If the port is taken, it says so. See `examples/small` for a whole app.
 
 ## Ids and other values of their own kind
 
@@ -60,11 +66,11 @@ provide { tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Gu
 
 You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. That reads the system's certificates, so list `tls` in your `package.blood` with `caps: [.Fs]`. On Linux, `tls.openssl` could take its place. We haven't tried that.
 
-`akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `http.serve`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
+`akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
 ## Use every core
 
-`http.serve` runs on one core. To run several servers on one port:
+One server runs on one core. To run several on one port:
 
 ```rust
 provide { storage.LogFile(path), std.tasks.PoolTasks } {
@@ -80,7 +86,7 @@ This spreads the work on Linux. A Mac will probably send every caller to one of 
 
 The servers share the capabilities you provide around them, here the storage, and nothing else. Declare those as `pub shareable service`, and Blood refuses any that threads can't safely share. If one server stops, they all do. See `examples/accounts`.
 
-`DoorsClosed` says why they stopped, or that the port was taken. Print it, as that example does, because Blood only names a failure that leaves `main`.
+`DoorsClosed` says why they stopped, or that the port was taken. Print it, as that example does, because Blood only names a failure that leaves `main`. With one server, Akimbo prints it for you.
 
 With `akimbo.SignedBy`, share its keys too, and wrap the servers in something that keeps them fresh:
 
@@ -184,7 +190,7 @@ A web page can't use your API until you name the site it comes from, your own in
 
 ```rust
 let sites = akimbo.Sites.of(["https://app.example.com", "http://localhost:5173"])?
-provide { ..., akimbo.Server(API.open_to(sites)) } { http.serve(8096)? }
+provide { ..., akimbo.Server(API.open_to(sites)) } { akimbo.serve_alone(8096)? }
 ```
 
 ## Try it

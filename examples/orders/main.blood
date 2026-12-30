@@ -140,7 +140,7 @@ layer TwoSessions: akimbo.SignIn {
 pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict } {
     provide { std.sys.Host, TwoOrders, TwoSessions } {
         if std.sys.Env.var("RECORD_TO") is .Some(folder) {
-            provide { akimbo.Folder(folder), RecordedOrders, akimbo.Guarded(API.documented()) } { return http.serve(8096)? }
+            provide { akimbo.Folder(folder), RecordedOrders, akimbo.Guarded(API.documented()) } { return akimbo.serve_alone(8096)? }
         }
     }
     provide { std.sys.Host, TwoOrders, TwoSessions, Orders, akimbo.Guarded(API.documented()) } {
@@ -152,6 +152,6 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
             return found.settle()?
         }
         if std.sys.Env.var("PRINT_ACCESS") is .Some(_) { return std.sys.Stdio.write_out(akimbo.access_list(API))? }
-        http.serve(8096)?
+        akimbo.serve_alone(8096)?
     }
 }

@@ -32,7 +32,7 @@ Every request used to rebuild all bindings and their JSON Schemas: 1.25 µs and 
 ```rust
 const API: akimbo.Table = akimbo.table<Route>(app, [...])
 
-provide { ..., akimbo.Server(API) } { http.serve(8096)? }
+provide { ..., akimbo.Server(API) } { akimbo.serve_alone(8096)? }
 ```
 
 `akimbo.table` also checks itself, so a path naming a field that doesn't exist stops the build. Blood doesn't print why, so use `akimbo.mistakes(akimbo.draft(...))` to see.

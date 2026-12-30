@@ -103,12 +103,16 @@ pub fn freshen() needs { Keyring, http.Client, std.sys.Clock, std.sys.Stdio } {
     }
 }
 
-/// Serves like `http.serve`, and keeps the keys of `SignedBy` fresh meanwhile. Only the task in the background waits for the service.
+/// Serves like `serve_alone`, and keeps the keys of `SignedBy` fresh meanwhile. Only the task in the background waits for the service.
 pub fn serve(port: u16, options: http.ServeOptions = http.ServeOptions {}) needs { http.App, Keyring, http.Client, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, http.RouteConflict } {
     scope {
         let watching = fork { watch_over_keys() }
         defer watching.cancel()
-        http.serve_with(port, options, { _ => http.TickAction.Continue })?
+        // As in `serve_alone`, which is in a layer this one may not use.
+        http.serve_with(port, options, { _ => http.TickAction.Continue }) catch {
+            std.sys.IoError { path, kind } => { let bad = std.sys.IoError { path, kind }; std.sys.Stdio.eprintln("akimbo: ${bad}"); fail bad }
+            clash => { std.sys.Stdio.eprintln("akimbo: ${clash}"); fail clash }
+        }
     }
 }
 /// Keeps the keys of `SignedBy` fresh for as long as `run` takes, and gives back what it gave.

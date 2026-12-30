@@ -1,5 +1,13 @@
-/// Several servers in one program, on one port, so an app can use every core.
+/// Serving an app: alone, or with several servers in one program, on one port, so it can use every core.
 namespace akimbo
+
+/// Serves like `http.serve`. If it can't, because the port is taken for instance, it says why on standard error and passes the failure on: Blood only names one that leaves `main`.
+pub fn serve_alone(port: u16, options: http.ServeOptions = http.ServeOptions {}) needs { http.App, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } fails { std.sys.IoError, http.RouteConflict } {
+    http.serve_with(port, options, { _ => .Continue }) catch {
+        std.sys.IoError { path, kind } => { let bad = std.sys.IoError { path, kind }; std.sys.Stdio.eprintln("akimbo: ${bad}"); fail bad }
+        clash => { std.sys.Stdio.eprintln("akimbo: ${clash}"); fail clash }
+    }
+}
 
 /// One of several servers on the same port. Each has a thread to itself.
 @derive(Copy)
@@ -65,5 +73,31 @@ test "a port somebody else has is refused before anything starts" {
         defer std.sys.Net.close_quiet(move theirs)
         let port = std.sys.Net.local_port(theirs)?
         assert (try serve_together(port, 2, |_door| DoorsClosed { why: "started anyway" })) is .Err(bad) && bad.why.contains("in use")
+    }
+}
+
+/// An app with a page at each of these addresses.
+priv layer PagesAt(paths: Vec<str>): http.App {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { for i in 0..paths.len() { b.add(.Get, paths[i], i.to_u32())? } }
+    fn handle(mut req: http.Request) -> http.Response { http.Response.text(200, "a page") }
+}
+/// Why it can't be served, and what we say about that.
+priv fn cant_serve(port: u16, paths: Vec<str>) -> (str, str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.Malformed } {
+    provide { std.sys.Stdio.Capture, PagesAt(paths) } {
+        let why = try { serve_alone(port)?; "it can" } catch { std.sys.IoError { path, kind } => "${std.sys.IoError { path, kind }}", clash => "$clash" }
+        (why, std.sys.Stdio.Capture.stderr_text()?)
+    }
+}
+test "a server that can't start says why, and passes the failure on" {
+    provide { std.sys.Host } {
+        let theirs = http.listen_on(http.LOOPBACK, 0)?
+        defer std.sys.Net.close_quiet(move theirs)
+        let port = std.sys.Net.local_port(theirs)?
+        // The port is taken, or two pages have one address, as `showing` can give.
+        let cases: Vec<(Vec<str>, str)> = [(["/a"], "127.0.0.1:${port}: Address already in use"), (["/a", "/a"], "path: /a")]
+        for (paths, reason) in cases {
+            let (why, said) = cant_serve(port, paths)?
+            assert why.contains(reason) && said == "akimbo: ${why}\n"
+        }
     }
 }

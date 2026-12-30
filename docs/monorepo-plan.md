@@ -1,6 +1,6 @@
 # Akimbo monorepo plan
 
-Updated 28 December 2026. The framework is one package, and each example has its own. See also `roadmap.md` and `performance.md`.
+Updated 30 December 2026. The framework is one package, and each example has its own. See also `roadmap.md` and `performance.md`.
 
 ## North Star
 
@@ -253,8 +253,8 @@ Known limits:
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
 - Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
-- **A save holds up everyone else on the same server,** because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores.
-- **On a Mac, one of several servers probably gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. Not tried, see `handoff.md`.
+- **Whatever waits holds up everyone else on the same server,** such as a save or a question to a database, because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores. `performance.md` has what it costs, and it's first on the roadmap.
+- **On a Mac, one of several servers gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. See `handoff.md`.
 - **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
@@ -306,7 +306,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
 
-Later: a weekly run against the latest Blood, allowed to fail.
+On the roadmap: a regular run against the newest Blood, allowed to fail.
 
 ## Order of work
 

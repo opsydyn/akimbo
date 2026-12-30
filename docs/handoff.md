@@ -1,12 +1,12 @@
 # Where things stand
 
-For whoever picks this up next, a person or an agent. Written on 29 December 2026. When something here stops being true, change it or take it out.
+For whoever picks this up next, a person or an agent. Updated on 30 December 2026. When something here stops being true, change it or take it out.
 
 Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and `roadmap.md` for what's next.
 
 ## State
 
-- `main` passes `./check`, here on Linux and in CI on GitHub (Ubuntu 24.04, about three minutes).
+- `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about three minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
 - Nothing has been released. `conformance/promises/` holds a first version to compare with, not a promise to anyone.
 
@@ -14,16 +14,21 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
 
 | Work | Who |
 |---|---|
-| Measuring several servers on more cores | Another agent, since 29 December 2026 |
-| Code review | The same |
-| Making it easy to try things by hand | The same |
 | Everything under "Next" in `roadmap.md` | Nobody yet |
 
-More than one of us pushes here. Fetch before you start and again before you push, and work on a branch if it takes more than a sitting. Tick your row off here when it's done.
+Add a row when you start, and take it out when it's done. More than one of us pushes here. Fetch before you start and again before you push, and work on a branch if it takes more than a sitting.
 
 ## Try it by hand
 
-Run `./setup` once. Each app uses port 8096, so run one at a time.
+With Blood installed, this is enough. It's the smallest app:
+
+```sh
+blood pkg fetch
+blood run small.main
+curl http://127.0.0.1:8096/accounts/1     # in another terminal
+```
+
+`rooms`, `orders` and `accounts` start the same way. Each uses port 8096, so run one at a time. `./setup` is for `./check`: it also installs npm packages and a browser.
 
 **accounts**, several servers that share one file:
 
@@ -51,23 +56,45 @@ blood build rooms.main -o build/rooms && ./build/rooms
 
 **Without a server:** `PRINT_OPENAPI=1`, `PRINT_CLIENT=1`, `PRINT_FETCH=1` and `PRINT_ACCESS=1` print what an app publishes and stop. `rooms` and `accounts` have all four.
 
+## From another project
+
+Tried on 30 December 2026, straight from GitHub: the smallest app, in a project of its own. `blood pkg add` alone doesn't do it, because Akimbo needs permissions that only your own project can give. This `package.blood` works:
+
+```blood
+Package {
+    name: "shop"
+    src: "."
+    toolchain: "0.0.27"
+    deps: [
+        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", rev: "3a28343bb18547f4b43c0327e903ae4b9bbf84d6", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    grants: [
+        Grant { via: ["akimbo", "http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["akimbo", "tls"], source: .Blood, caps: [.Fs] }
+        Grant { via: ["akimbo", "http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+    ]
+}
+```
+
+Put `examples/small/main.blood` beside it, with `namespace shop`. Then run `blood pkg lock` and `blood build shop.main`. There's no version to ask for yet, so name a commit.
+
 ## Never tried
 
 These are gaps in what we know, not known faults:
 
-- **A Mac.** Nothing here has run on one. See below.
-- **More than two cores.** We only had two, and the load generator needs one.
-- **Safari and Firefox.** The explorer is tested in Chromium only.
-- **A screen reader.** We looked at what the browser would tell one, not at how it sounds.
+- **A real database.** Our examples answer from memory or save to a file. First on the roadmap.
+- **Several servers on more than two cores, on Linux.** We only had two there, and the load generator needs one.
+- **Safari itself, and a screen reader.** The explorer is tested in Chromium. On 30 December 2026 it also passed in Firefox and in WebKit, Safari's engine. We looked at what a browser would tell a screen reader, not at how it sounds.
 - **A token from a real sign-in service.** Ours runs on the same machine, over plain `http`. Fetching keys over `https` has been tried, with Google's and GitHub's.
-- **A real client such as Claude.** Agents are tested with the official TypeScript client.
+- **Claude calling a tool, or signing in.** Claude Code 2.1.329 connects to `rooms` and lists its tools, tried on 30 December 2026. The rest is only tested with the official TypeScript client.
 - **QUERY through a proxy,** or on Azure Functions.
-- **An API with hundreds of operations.** The largest has eight.
 
 ## On a Mac
 
-- **Several servers may not share the work.** `serve_together` gives each server its own listener on one port. Linux spreads callers over them. macOS lets them share the port but doesn't spread: [BIND saw one worker get everything](https://gitlab.isc.org/isc-projects/bind9/-/issues/2137). So numbers from a Mac will probably show no gain, which says nothing about Linux. Measure on Linux, or in a Linux container with several cores.
-- If that's confirmed, the fix is probably one listener that every server takes callers from. Blood's `http.serve_on` borrows its listener, so it may be a small change. Not tried.
+- **One of several servers gets every caller.** `serve_together` gives each server its own listener on one port. Linux spreads callers over them, macOS doesn't: measured on 29 December 2026 with `accounts`, 12 servers on 12 cores. [BIND saw the same](https://gitlab.isc.org/isc-projects/bind9/-/issues/2137). So numbers from a Mac say nothing about several servers on Linux.
+- **That hurts when something is slow.** While four people kept signing up, half of all reads took over 22 ms.
+- **One listener for all of them fixes it.** In a scratch copy the same reads took 0.16 ms. A `Door` then lends its server the listener, which `serve_together` opens with `http.listen_on` and closes at the end. We didn't measure that on Linux, so keep its separate listeners unless you do. It may not matter any more once slow operations hold up nobody else.
 - Saving should be slower. Blood asks a Mac's disk to really write, which takes longer than Linux's `fsync` on many machines.
 - `performance.md` pins programs to a core with `taskset`, which is Linux only.
 
@@ -85,11 +112,17 @@ Where a mistake would hurt most, and what already guards it:
 | `change.blood` | Calls a breaking change safe | Old clients meet new answers |
 | `explorer/page.js` | People paste tokens there | A real browser, and a strict content policy |
 
-Newest, so least looked at: `together.blood`, the two locks in `storage.blood`, `explorer.blood`, `explorer/page.js` and `fetch.blood`.
-
 Worth asking: what happens to the servers that share a program when one handler stops it with an overflow? They all go. That's known, see "Known limits" in `monorepo-plan.md`.
 
-An earlier independent review, on 27 December 2026, found serious faults that our own tests had missed. They're fixed. Expect this one to find some too.
+There have been two independent reviews. The first, on 27 December 2026, found serious faults that our own tests had missed. The second, on 29 and 30 December 2026, found a header that stopped the server, and smaller faults for agents, on the docs page, in recordings and in what the build lets through: see opsydyn/akimbo#1 and #3 to #16. All of that is fixed. Expect the next one to find some too.
+
+What the second one left, all small:
+
+- A name in a query string isn't escaped in its pointer, so one with a `/` in it reads as two steps.
+- A malformed optional field in `_meta`, such as `progressToken`, is a 200 with -32602, as in Blood's server. The official one sends a 400, and the specification doesn't say.
+- The list of changes doesn't mention a tool without an address that turned from a query into a command. By our own rule that breaks nobody, because agents read `readOnlyHint` again each time.
+- `serve.blood` and `agent.blood` each look for a second header themselves, and `together.blood` and `keyring.blood` each say why a server can't start. No layer that both may use has `http`, and adding one is a design change.
+- CI pins its actions by tag, and only runs on Ubuntu.
 
 ## Settled, unless you have a new reason
 
@@ -103,6 +136,7 @@ An earlier independent review, on 27 December 2026, found serious faults that ou
 
 ## Known to be stale or missing
 
+- Blood v0.0.28 came out on 30 December 2026, and we haven't tried it. We use nothing that it removed. Where `performance.md` speaks of `tls.openssl`, it now has `tls.awslc`.
 - `performance.md` was measured on several machines and days. Compare within a table, not between them.
 - There's no guide for someone new to Akimbo, only the README and the examples.
 - No `CONTRIBUTING.md`, issue templates or releases.

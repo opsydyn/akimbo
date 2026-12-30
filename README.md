@@ -82,7 +82,7 @@ fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { domain.LoadAccount, st
 }
 ```
 
-This spreads the work on Linux. A Mac will probably send every caller to one of them.
+This spreads the work on Linux. A Mac sends every caller to one of them.
 
 The servers share the capabilities you provide around them, here the storage, and nothing else. Declare those as `pub shareable service`, and Blood refuses any that threads can't safely share. If one server stops, they all do. See `examples/accounts`.
 

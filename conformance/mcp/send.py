@@ -78,3 +78,11 @@ post("missing compact",None,hc("find_account"),raw=C(call("find_account",{"id":9
 post("plain text",call("find_account",{"id":1}),{**hc("find_account"),"Content-Type":"text/plain"})
 # The é sits where "charset=" would end. Cutting it in two once stopped the whole server. Sent as bytes, because urllib would write it as Latin-1.
 post("two-byte letter in the type",call("find_account",{"id":1}),{**hc("find_account"),"Content-Type":"application/json; aaaaaaaé".encode()})
+# To an older client a 404 means that its session is over, so it gets a 200.
+post("unknown method, older client",rq("foo/bar",meta=None),{"MCP-Protocol-Version":"2025-11-25"})
+post("later version, said only in a header",rq("tools/list",meta=None),{"Mcp-Method":"tools/list","MCP-Protocol-Version":"2031-01-01"})
+post("no version in _meta",None,T,raw=C(call("find_account",{"id":1},meta={"io.modelcontextprotocol/clientCapabilities":{}})))
+post("caps as a list",None,T,raw=C(call("find_account",{"id":1},meta={**M,"io.modelcontextprotocol/clientCapabilities":[]})))
+post("bare notification",{"jsonrpc":"2.0","method":"notifications/cancelled"},{"Mcp-Method":"notifications/cancelled"})
+post("name in Base64",None,hc("=?base64?ZmluZF9hY2NvdW50?="),raw=ok)
+post("wrong name in Base64",None,hc("=?base64?bm9wZQ==?="),raw=ok)

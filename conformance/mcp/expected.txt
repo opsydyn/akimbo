@@ -23,32 +23,31 @@
 ## unknown method 
  404 application/json {"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found: foo/bar"},"id":1}
 ## header mismatch 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name does not match the body"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name does not match the body"},"id":1}
 ## method mismatch 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method does not match the body"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method does not match the body"},"id":1}
 ## no headers 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method does not match the body"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method does not match the body"},"id":1}
 ## no meta 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: MCP-Protocol-Version does not match the body"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"_meta must have io.modelcontextprotocol/protocolVersion, a string"},"id":1}
 ## old version 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2024-01-01"}},"id":1}
 ## bad json 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## batch 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: MCP-Protocol-Version does not match the body"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"send one message at a time"}}
 ## notification 
- 202 text/plain Accepted
-
+ 202 None 
 ## initialize 
  200 application/json {"jsonrpc":"2.0","result":{"protocolVersion":"2025-06-18","capabilities":{"tools":{}},"serverInfo":{"name":"accounts","version":"1.0.0"}},"id":1}
 ## origin 
  403 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"browser origins are not allowed"}}
 ## duplicate keys 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name does not match the body"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"}}
 ## escaped name 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## null id 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"request id must not be null"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"an id is text or a whole number"}}
 ## compact ok 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## compact bad args 
@@ -56,7 +55,7 @@
 ## dup args 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected a unique field, found Token.Str at byte 8\"}]}"}],"isError":true},"id":1}
 ## dup method 
- 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method does not match the body"}}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":1}
 ## dup arguments 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
 ## trailing junk 
@@ -74,24 +73,23 @@
 ## args null 
  200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"tool arguments must be a JSON object"},"id":1}
 ## jsonrpc 1.0 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":1}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":1}
 ## no jsonrpc 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":1}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":1}
 ## float id 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":null}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"}}
 ## big id 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":null}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"}}
 ## negative id 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":-5}
 ## bool id 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":null}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"}}
 ## unicode id 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":"\u0041é"}
 ## no id 
- 202 text/plain Accepted
-
+ 202 None 
 ## no caps 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"missing _meta.io.modelcontextprotocol/clientCapabilities"},"id":1}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"_meta must have io.modelcontextprotocol/clientCapabilities, an object"},"id":1}
 ## no info 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## bad info 
@@ -109,9 +107,9 @@
 ## extra params 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## lone surrogate 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## lone surrogate id 
- 200 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error"},"id":null}
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## control char 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32700,"message":"invalid JSON"}}
 ## deep args 
@@ -122,3 +120,17 @@
  415 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"send JSON, with Content-Type: application/json"}}
 ## two-byte letter in the type 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+## unknown method, older client 
+ 200 application/json {"jsonrpc":"2.0","error":{"code":-32601,"message":"Method not found: foo/bar"},"id":1}
+## later version, said only in a header 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"_meta must have io.modelcontextprotocol/protocolVersion, a string"},"id":1}
+## no version in _meta 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"_meta must have io.modelcontextprotocol/protocolVersion, a string"},"id":1}
+## caps as a list 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32602,"message":"_meta must have io.modelcontextprotocol/clientCapabilities, an object"},"id":1}
+## bare notification 
+ 202 None 
+## name in Base64 
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
+## wrong name in Base64 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name does not match the body"},"id":1}

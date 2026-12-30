@@ -149,8 +149,9 @@ priv fn id_or_token(mut read: std.json.Pull) -> Place fails { std.json.Bad } {
     let _ = ahead.read_i64()?
     take(mut read)?
 }
+/// The header is there once, and says what the body says.
 priv fn agrees(req: http.Request, header: str, want: str) -> bool {
-    match req.header(header) { .Some(got) => got == want, .None => false }
+    match mcp_header(req, header) { .Once(said) => is(said, want), .Missing | .Twice => false }
 }
 
 // The answer, written straight out

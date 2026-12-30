@@ -161,7 +161,27 @@ priv fn expect_modern(req: http.Request, method: str, params: std.json.Value) fa
 }
 /// Something between us and the agent may go by the headers alone, so they must say what the body says.
 priv fn expect_header(req: http.Request, name: str, want: str) fails { jsonrpc.RpcError } {
-    if (req.header(name) ?? "") != want { fail jsonrpc.RpcError.new(-32020, "Header mismatch: ${name} does not match the body") }
+    if (req.header(name) ?? "") != want { fail mismatch("${name} does not match the body") }
+}
+/// Of two we'd go by the first, and whatever stands between us perhaps by the last. So each may come once, even if both say the same.
+priv fn expect_once(req: http.Request) fails { jsonrpc.RpcError } {
+    for name in MCP_HEADERS { if mcp_header(req, name) is .Twice { fail mismatch("${name} comes more than once") } }
+}
+priv fn mismatch(why: str) -> jsonrpc.RpcError { jsonrpc.RpcError.new(-32020, "Header mismatch: ${why}") }
+
+priv const MCP_HEADERS: [str; 3] = ["MCP-Protocol-Version", "Mcp-Method", "Mcp-Name"]
+@derive(Copy)
+priv enum McpHeader { Missing, Once([u8]), Twice }
+priv fn mcp_header(req: http.Request, name: str) -> McpHeader from { req } {
+    let text = req.rx.view_of()
+    let lines = req.head.headers
+    let first = http.header_in(text, lines, name) catch { std.NotFound {} => return .Missing }
+    let start = first.off.to_u64()
+    let end = lines.off.to_u64() + lines.len.to_u64()
+    // Blood only ever gives the first, so we look again below it.
+    let next = http.line_end_of(text, start, end) + 2
+    if (try http.header_in(text, std.bytes.Span { off: next.to_u32(), len: (end - next).to_u32() }, name)) is .Ok(_) { return .Twice }
+    .Once(text[start..start + first.len.to_u64()])
 }
 
 /// We keep no sessions, so we repeat the hello that an older client already had with us.
@@ -185,14 +205,19 @@ priv fn status_of(answer: [u8], era: mcp.Version.Era) -> u16 {
 priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     let request = match only_message(req.body_bytes()) {
         .Request { request } => request
-        // We keep no sessions, so there's nothing it could change.
-        .Notification { .. } => return http.Response.empty(202)
+        .Notification { .. } => {
+            expect_once(req) catch { broken => return rpc_error(400, NO_ID, broken) }
+            // We keep no sessions, so there's nothing it could change.
+            return http.Response.empty(202)
+        }
         .Invalid { id, error } => return rpc_error(400, id_text(id), error)
     }
     let id = id_text(request.id)
     let params = match request.params { .Some(raw) => std.json.Value.parse(raw) ?? .Null, .None => std.json.Value.Null }
     let era = era_of(req, params)
     if era is .Modern { expect_modern(req, request.method, params) catch { broken => return rpc_error(400, id, broken) } }
+    // After the version, because a later one may have other rules for its headers.
+    expect_once(req) catch { broken => return rpc_error(400, id, broken) }
     try {
         let catalog = mcp.Catalog.new(tools: tools(contract, era)?)?
         // The quick path takes an id of any length, so this one does too.

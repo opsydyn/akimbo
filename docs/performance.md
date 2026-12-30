@@ -73,7 +73,7 @@ Looked at and left out:
 
 `plain_call.blood` recognises the one message agents nearly always send, checks it and writes the answer straight out. The official TypeScript client sends exactly that shape.
 
-- **Strict on purpose.** Every key must be known and appear once, and the headers must match. Anything else goes to Blood's `mcp`.
+- **Strict on purpose.** Every key must be known and appear once, and each header must match and come once. Anything else goes to Blood's `mcp`.
 - **A private operation still can't be called.** The fast path only looks through the list of tools.
 - **Any answer goes to agents as text and as data,** since Blood v0.0.27. An older client, which can only read objects as data, takes the longer path and gets a list or a bare value as text alone.
 
@@ -169,6 +169,10 @@ On 28 December 2026, every call began to carry who asked for it. For operations 
 ## The price of minding web pages
 
 Every request is now asked which page it comes from, even when no site is allowed. In memory, old and new in turns, five rounds, medians on 28 December 2026: `GET` 343 to 361 ns, not found 364 to 382 ns, MCP call 1,091 to 1,147 ns. Allocations didn't change. An app that has called `open_to` adds a few headers to each answer, which we haven't measured.
+
+## The price of looking for a second header
+
+Since 30 December 2026, each of MCP's three headers is looked for twice, so that a message can't carry two. On a real server, old and new in turns, nine rounds, medians of our own CPU time: a plain call 1.35 to 1.39 µs, the longer path 5.93 to 6.02 µs. Allocations didn't change. Reading all the headers in one pass of our own would cost next to nothing, but that's one more reader to keep right.
 
 ## Several servers, one storage
 

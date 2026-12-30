@@ -134,3 +134,15 @@
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## wrong name in Base64 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name does not match the body"},"id":1}
+## name twice 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name comes more than once"},"id":1}
+## another name after it, longer path 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Name comes more than once"},"id":1}
+## method twice, listing 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method comes more than once"},"id":1}
+## older version first, then today's 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: MCP-Protocol-Version comes more than once"},"id":1}
+## later version, method twice 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32022,"message":"Unsupported protocol version","data":{"supported":["2026-07-28"],"requested":"2031-01-01"}},"id":1}
+## notification, method twice 
+ 400 application/json {"jsonrpc":"2.0","error":{"code":-32020,"message":"Header mismatch: Mcp-Method comes more than once"}}

@@ -165,6 +165,29 @@ test "the headers must say what the body says" {
     }
 }
 
+test "each of MCP's headers may come once, even if both say the same" {
+    let fine = headers("2026-07-28", "tools/call", "list_rooms")
+    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+        for more in ["", ",\"x.io/other\":1"] {
+            let call = request("7", "tools/call", "{\"name\":\"list_rooms\",\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}${more}}}")
+            for other in ["", "Mcp-Names: x\r\n", "X-Mcp-Name: x\r\n", "X-Note: Mcp-Name: x\r\n"] { assert verdict("${other}${fine}${other}", call) == "200 - 7" }
+            for again in [
+                "MCP-Protocol-Version: 2026-07-28", "mcp-protocol-version: 2025-11-25", "Mcp-Method: tools/call", "MCP-METHOD: tools/list",
+                "Mcp-Name: list_rooms", "mcp-name: close_room", "Mcp-Name: =?base64?bGlzdF9yb29tcw==?=", "Mcp-Name:",
+            ] { for head in ["${fine}${again}\r\n", "${again}\r\n${fine}"] { assert verdict(head, call) == "400 -32020 7" } }
+        }
+        // We'd take this for an older client's and compare nothing. A gateway that reads the last version would trust the name.
+        assert verdict("MCP-Protocol-Version: 2025-11-25\r\n${fine}", request("7", "tools/call", "{\"name\":\"close_room\"}")) == "400 -32020 7"
+        for version in EVERY_VERSION {
+            for again in ["MCP-Protocol-Version: 2025-06-18\r\n", "Mcp-Method: tools/list\r\n", "Mcp-Name: a\r\n"] {
+                let head = "${headers(version, "", "")}${again}${again}"
+                assert verdict(head, "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"}") == "400 -32020 -"
+                if version < "2026-07-28" { assert verdict(head, request("7", "tools/list", "{}")) == "400 -32020 7" }
+            }
+        }
+    }
+}
+
 test "an answer names its request, whatever its id" {
     provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
         for id in ["0", "-5", "9223372036854775807", "\"\"", "\"a\\\"b\"", "\"é\"", "\"${"a".repeat(5000)}\""] {
@@ -181,7 +204,7 @@ test "a version we don't know is answered with the ones we do" {
     let later = request("7", "tools/list", "{\"_meta\":{${SAYS_VERSION.replace("2026-07-28", "2031-01-01")},${SAYS_ABILITIES}}}")
     provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
         // Its headers may follow other rules by then, so we don't ask after them.
-        for method in ["tools/list", ""] { assert verdict(headers("2031-01-01", method, ""), later) == "400 -32022 7" }
+        for method in ["tools/list", "", "tools/list\r\nMcp-Method: tools/list"] { assert verdict(headers("2031-01-01", method, ""), later) == "400 -32022 7" }
         let answer = http.call(.Post, "/mcp", headers("2031-01-01", "tools/list", ""), later)
         assert std.text.from_utf8_lossy(answer.body.as_bytes()).contains("\"data\":{\"supported\":[\"2026-07-28\"],\"requested\":\"2031-01-01\"}")
     }

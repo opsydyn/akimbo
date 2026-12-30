@@ -1,12 +1,16 @@
-import json,sys,urllib.request
+import http.client,json
 M={"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"b","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}
 H={"Content-Type":"application/json","Accept":"application/json, text/event-stream","MCP-Protocol-Version":"2026-07-28"}
-def post(name,body,h={},raw=None):
+# "more" is for headers that we send as well, even if they were there already.
+def post(name,body,h={},raw=None,more=[]):
     d=raw if raw is not None else json.dumps(body).encode()
-    r=urllib.request.Request("http://127.0.0.1:8096/mcp",data=d,headers={**H,**h},method="POST")
-    try: x=urllib.request.build_opener(urllib.request.ProxyHandler({})).open(r,timeout=5); s,b,t=x.status,x.read().decode(),x.headers.get("content-type")
-    except urllib.error.HTTPError as e: s,b,t=e.code,e.read().decode(),e.headers.get("content-type")
+    c=http.client.HTTPConnection("127.0.0.1",8096,timeout=5)
+    try:
+        c.putrequest("POST","/mcp")
+        for k,v in [*{**H,**h}.items(),*more,("Content-Length",len(d))]: c.putheader(k,v)
+        c.endheaders(d); x=c.getresponse(); s,b,t=x.status,x.read().decode(),x.getheader("content-type")
     except Exception as e: s,b,t=0,repr(e),""
+    c.close()
     print("##",name,"\n",s,t,b)
 def rq(m,p={},id=1,meta=M): return {"jsonrpc":"2.0","id":id,"method":m,"params":{**p,**({"_meta":meta} if meta is not None else {})}}
 def call(n,a,**k): return rq("tools/call",{"name":n,"arguments":a},**k)
@@ -76,7 +80,7 @@ post("control char",None,T,raw=ok.replace(b'{"id":1}',b'{"id":1,"z":"\x01"}'))
 post("deep args",None,T,raw=ok.replace(b'{"id":1}',b'{"id":1,"z":'+b'['*300+b']'*300+b'}'))
 post("missing compact",None,hc("find_account"),raw=C(call("find_account",{"id":9})))
 post("plain text",call("find_account",{"id":1}),{**hc("find_account"),"Content-Type":"text/plain"})
-# The é sits where "charset=" would end. Cutting it in two once stopped the whole server. Sent as bytes, because urllib would write it as Latin-1.
+# The é sits where "charset=" would end. Cutting it in two once stopped the whole server. Sent as bytes, because Python would write it as Latin-1.
 post("two-byte letter in the type",call("find_account",{"id":1}),{**hc("find_account"),"Content-Type":"application/json; aaaaaaaé".encode()})
 # To an older client a 404 means that its session is over, so it gets a 200.
 post("unknown method, older client",rq("foo/bar",meta=None),{"MCP-Protocol-Version":"2025-11-25"})
@@ -86,3 +90,10 @@ post("caps as a list",None,T,raw=C(call("find_account",{"id":1},meta={**M,"io.mo
 post("bare notification",{"jsonrpc":"2.0","method":"notifications/cancelled"},{"Mcp-Method":"notifications/cancelled"})
 post("name in Base64",None,hc("=?base64?ZmluZF9hY2NvdW50?="),raw=ok)
 post("wrong name in Base64",None,hc("=?base64?bm9wZQ==?="),raw=ok)
+# Each of MCP's headers may come once, even if both say the same: we'd go by the first, and a gateway perhaps by the last.
+post("name twice",None,T,raw=ok,more=[("Mcp-Name","find_account")])
+post("another name after it, longer path",call("find_account",{"id":1},meta={**M,"traceparent":7}),T,more=[("mcp-name","register_account")])
+post("method twice, listing",rq("tools/list"),{"Mcp-Method":"tools/list"},more=[("Mcp-Method","tools/list")])
+post("older version first, then today's",call("find_account",{"id":1},meta=None),{**T,"MCP-Protocol-Version":"2025-11-25"},more=[("MCP-Protocol-Version","2026-07-28")])
+post("later version, method twice",rq("tools/list",meta={**M,"io.modelcontextprotocol/protocolVersion":"2031-01-01"}),{"Mcp-Method":"tools/list","MCP-Protocol-Version":"2031-01-01"},more=[("Mcp-Method","tools/list")])
+post("notification, method twice",{"jsonrpc":"2.0","method":"notifications/cancelled"},{"Mcp-Method":"notifications/cancelled"},more=[("Mcp-Method","notifications/cancelled")])

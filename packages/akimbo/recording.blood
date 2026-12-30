@@ -169,7 +169,7 @@ priv fn RecordedAsker.back(a: RecordedAsker) -> Asker {
 pub fn ends_as_recorded() -> bool needs { Api, Playback } {
     let recording = Playback.start()
     let sent = recording.arguments.encode()
-    let reply = Api.call(Call { name: recording.operation, arguments: sent, asker: recording.asker.back() }) catch { _ => return false }
+    let reply = Api.call(Call { name: recording.operation, arguments: sent, asker: recording.asker.back() }) catch { Invalid { .. } | Refused.NotSignedIn | Refused.NotAllowed | Refused.Unreadable(_) => return false }
     reply.ending() == recording.ended
 }
 

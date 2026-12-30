@@ -80,6 +80,7 @@ akimbo/
   conformance/
     http/                recorded HTTP requests and answers
     mcp/                 recorded MCP requests, the official client, and changing sign-in keys
+    small/               recorded requests to the smallest app, from a person and an agent
     openapi/             the OpenAPI documents, and a check that they are true
     access/              who can ask for what, one line an operation
     promises/            what callers of the last release rely on
@@ -289,11 +290,11 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 `./check` runs everything, and CI runs `./check`:
 
-1. `blood check` and `blood test`, including the allocation budgets. In memory, Blood's own MCP client uses `rooms` as a new client and as an older one
+1. `blood check`, `blood lint` and `blood test`, including the allocation budgets. A warning from lint stops it, advice doesn't. In memory, Blood's own MCP client uses `rooms` as a new client and as an older one
 2. The code keeps to `language.md` and `context-map.md`
 3. Every app builds
 4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what
-5. The recorded HTTP and MCP requests get the same answers
+5. The recorded HTTP and MCP requests get the same answers, from `accounts` and from the smallest app
 6. Both clients and the official MCP client work against a live server
 7. An account survives `kill -9`, also in the middle of a race for the same emails on several servers. A second program can't open the same file, or share the port
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists

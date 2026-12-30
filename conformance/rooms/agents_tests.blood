@@ -84,7 +84,8 @@ test "an older client gets an object as data, and anything else as text" {
 }
 
 test "Blood's own OAuth client finds its way from our refusal to the sign-in service" {
-    provide { std.sys.Stdio.Null, Rooms, SignedIn, akimbo.Guarded(API) } {
+    let home = akimbo.Home.at("https://rooms.example.com", "https://login.example.com")?
+    provide { std.sys.Stdio.Null, Rooms, SignedIn(home), akimbo.Guarded(API) } {
         let (head, body) = tool_request("", "close_room", "{}", "")
         let refusal = http.call(.Post, "/mcp", head, body)
         let place = mcp.oauth.protected_resource_metadata_urls("https://rooms.example.com/mcp")?[0].clone()

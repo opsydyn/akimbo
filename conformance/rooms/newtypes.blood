@@ -49,7 +49,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "newtypes", ver
 layer Looks: akimbo.Api {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } {
         let .Look(q) = Route.parse(call)?
-        let many = std.json.decode<Many>(MANY) catch { _ => return akimbo.Reply.broken("MANY is wrong") }
+        let many = std.json.decode<Many>(MANY) catch { bad => return akimbo.Reply.broken("MANY is wrong: ${bad.format()}") }
         akimbo.always(q, Many { id: q.id, some: q.share, paint: q.paint, ..many })
     }
 }

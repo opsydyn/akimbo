@@ -2,40 +2,59 @@
 namespace akimbo
 
 /// For an app where anyone may ask for anything. An operation that wants to know who's asking is shut to everyone here.
-pub layer Server(table: Table): http.App needs { Api, std.sys.Stdio } {
+pub layer Server(table: Table): http.App, Worker needs { Api, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { lay_out(table, mut b)? }
     fn handle(mut req: http.Request) -> http.Response { provide { Nobody } { respond_to(table, req) } }
+    fn answer(req: http.Request) -> http.Response { provide { Nobody } { respond_to(table, req) } }
+    fn decline(req: http.Request) -> http.Response { no_room(table, req) }
 }
 /// For an app that needs to know who's asking.
-pub layer Guarded(table: Table): http.App needs { Api, SignIn, std.sys.Stdio } {
+pub layer Guarded(table: Table): http.App, Worker needs { Api, SignIn, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         lay_out(table, mut b)?
         if SignIn.home() is .Some(_) { add_pages(mut b)? }
     }
     fn handle(mut req: http.Request) -> http.Response { respond_to(table, req) }
+    fn answer(req: http.Request) -> http.Response { respond_to(table, req) }
+    fn decline(req: http.Request) -> http.Response { no_room(table, req) }
 }
 
+/// Whatever runs an operation goes to a worker, if there are any. Without them, `.Worker` changes nothing.
 priv fn lay_out(table: Table, mut b: http.RouterBuilder) fails { http.RouteConflict } {
     let id: u32 = 0
     for each in table.bindings() {
-        b.add(each.method, each.path.text(), id)?
+        b.add_with_plan(each.method, each.path.text(), id, .Worker {})?
         id = id + 1
     }
-    b.add(.Post, MCP_PATH, MCP_ID)?
+    b.add_with_plan(.Post, MCP_PATH, MCP_ID, .Worker {})?
     for i in 0..table.pages().len() { b.add(.Get, table.pages()[i].path, FIRST_PAGE_ID + i.to_u32())? }
 }
 priv fn respond_to(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
-    let origin = req.header("origin")
     // Most calls come from no page at all, and then there's nothing to add.
-    if origin is .None && table.sites().is_empty() { return hand_over(table, req) }
-    let visitor = if is_our_own_page(table, origin, req) { Visitor.NoPage } else { table.sites().visitor(origin) }
+    if req.header("origin") is .None && table.sites().is_empty() { return hand_over(table, req) }
+    let visitor = whose_page(table, req)
     let response = match visitor {
         .NoPage => hand_over(table, req)
         .Stranger => turned_away(table, req) ?? hand_over(table, req)
-        .Welcome(site) => welcomed(if is_preflight(req) { permission(req) } else { hand_over(table, req) }, site)
+        .Welcome(_) => if is_preflight(req) { permission(req) } else { hand_over(table, req) }
     }
+    shown_to(visitor, table, move response)
+}
+/// Too many requests are waiting for a worker, so nobody looks at this one.
+priv fn no_room(table: Table, req: http.Request) -> http.Response {
+    let response = if req.route_id() == MCP_ID { mcp_no_room(req) } else { http.problem(503, NO_ROOM) }
+    shown_to(whose_page(table, req), table, response.with_header("Retry-After", "1"))
+}
+
+priv fn whose_page(table: Table, req: http.Request) -> Visitor {
+    let origin = req.header("origin")
+    if is_our_own_page(table, origin, req) { .NoPage } else { table.sites().visitor(origin) }
+}
+/// A page we know may read the response, whatever it is.
+priv fn shown_to(visitor: Visitor, table: Table, move response: http.Response) -> http.Response {
+    let shown = match visitor { .Welcome(site) => welcomed(move response, site), .NoPage | .Stranger => response }
     // A shared cache must not give one site's answer to another.
-    if table.sites().is_empty() { response } else { response.with_added_header("Vary", "Origin") }
+    if table.sites().is_empty() { shown } else { shown.with_added_header("Vary", "Origin") }
 }
 
 /// The page we show ourselves, when it's opened on the machine we run on, so trying things out works straight away.
@@ -58,7 +77,7 @@ priv fn turned_away(table: Table, req: http.Request) -> Option<http.Response> {
 }
 /// Lets the page read the answer, whatever it is, and the headers of ours that a page may need.
 priv fn welcomed(move response: http.Response, site: str) -> http.Response {
-    response.with_header("Access-Control-Allow-Origin", site).with_header("Access-Control-Expose-Headers", "Accept, Accept-Query, Allow, WWW-Authenticate")
+    response.with_header("Access-Control-Allow-Origin", site).with_header("Access-Control-Expose-Headers", "Accept, Accept-Query, Allow, Retry-After, WWW-Authenticate")
 }
 /// Before most requests a browser first asks whether the page may. The router has already found which methods the address takes.
 priv fn is_preflight(req: http.Request) -> bool { req.match_status == 405 && req.head.method is .Options && req.header("access-control-request-method") is .Some(_) }

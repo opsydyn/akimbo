@@ -507,6 +507,28 @@ test "documenting and opening up go together, in either order" {
     }
 }
 
+/// An app with too many requests already, so there's no room for any.
+priv layer Full: http.App needs { http.App, akimbo.Worker } {
+    fn handle(mut req: http.Request) -> http.Response { akimbo.Worker.decline(req) }
+    ..
+}
+test "when there's no room, people, agents and pages each hear it in a way they understand" {
+    let sites = akimbo.Sites.of([OURS])?
+    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API.open_to(sites)), Full } {
+        let person = http.call(.Get, "/rooms", "", "")
+        assert person.status == 503 && person.header("retry-after") == .Some("1") && person.header("content-type") == .Some(http.PROBLEM_MEDIA_TYPE)
+        assert std.text.from_utf8_lossy(person.body.as_bytes()) == "{\"title\":\"Service Unavailable\",\"status\":503,\"detail\":\"too many requests are waiting, so try again in a moment\"}"
+        // An agent's client goes by the id, or it can't tell which call this is about.
+        let (head, body) = tool_request("", "list_rooms", "{}", "")
+        let agent = http.call(.Post, "/mcp", head, body)
+        assert agent.status == 503 && agent.header("retry-after") == .Some("1")
+        assert std.text.from_utf8_lossy(agent.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32000,\"message\":\"too many requests are waiting, so try again in a moment\"},\"id\":1}"
+        // Only a page we know can read it, and when to come back.
+        assert visit(OURS, .Get, "/rooms", "") == "503 ${OURS} - - Origin" && visit("https://evil.com", .Get, "/rooms", "") == "503 - - - Origin"
+        assert (http.call(.Get, "/rooms", "Origin: ${OURS}\r\n", "").header("access-control-expose-headers") ?? "").contains("Retry-After")
+    }
+}
+
 /// A page of an app's own, that only says where it is.
 priv fn own_page(path: str) -> akimbo.Page { akimbo.Page { path: path.clone(), media: "text/plain; charset=utf-8", text: "This is ${path}", policy: "default-src 'none'" } }
 
@@ -547,7 +569,7 @@ fn aloud(why: str) -> akimbo.DoorsClosed needs { std.sys.Stdio } {
 
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 /// With `ROOMS_KEYS` it takes signed tokens from a real sign-in service, for `conformance/mcp/sign_in.mjs`. With `ROOMS_FOLLOWS` it fetches that service's keys itself.
-pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys, akimbo.DoorsClosed } {
+pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys, akimbo.DoorsClosed, http.WorkerLimitExceeded } {
     // How an app follows a real service.
     provide { tls.Unaudited, http.Client.Host } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) && issuer.starts_with("https://") {
@@ -563,6 +585,9 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
                 if std.sys.Env.var("ROOMS_ALONE") is .Some(_) {
                     provide { Rooms, akimbo.Guarded(API) } { return akimbo.serve(8096)? }
                 }
+                if std.sys.Env.var("ROOMS_WORKERS") is .Some(_) {
+                    provide { Rooms, akimbo.Guarded(API) } { return akimbo.with_fresh_keys(|| akimbo.serve_with_workers(8096, 4)?) }
+                }
                 // One set of keys for all four.
                 return akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door))) catch { closed => fail aloud(closed.why) }
             }
@@ -571,7 +596,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
     provide { std.sys.Host } {
         if std.sys.Env.var("ROOMS_KEYS") is .Some(keys) {
             let home = akimbo.Home.at("http://127.0.0.1:8096", std.sys.Env.var("ROOMS_ISSUER") ?? "")?
-            provide { Rooms, akimbo.Jwt(home, akimbo.Keys.parse(keys)?), akimbo.Guarded(API) } { return akimbo.serve_alone(8096)? }
+            provide { Rooms, akimbo.Jwt(home, akimbo.Keys.parse(keys)?), akimbo.Guarded(API), std.tasks.PoolTasks } { return akimbo.serve_with_workers(8096, 4)? }
         }
     }
     // The page that `conformance/browser` may use us from.

@@ -1,6 +1,6 @@
 # Akimbo performance
 
-Updated 30 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting.
+Updated 31 December 2026. Measured on the `accounts` example in a 2-core cloud machine (Xeon 2.3 GHz, Linux 6.18): server on one core, `wrk` on the other, 64 connections, no database. Good for comparing changes, not for quoting. `accounts` has had workers since then, so measure `small` to compare with these.
 
 ## Where the time goes
 
@@ -176,7 +176,7 @@ Since 30 December 2026, each of MCP's three headers is looked for twice, so that
 
 ## Several servers, one storage
 
-Measured on 29 December 2026, on a disk slowed down to 5 ms a save, while four people kept signing up. 16 connections asked for an account.
+Measured on 29 December 2026, on a disk slowed down to 5 ms a save, while four people kept signing up. 16 connections asked for an account. `accounts` has one server with workers now, see "An operation that waits".
 
 | | Reads/s | Median | Slowest 1% | Saves/s |
 |---|---|---|---|---|
@@ -203,26 +203,43 @@ Measured on 29 December 2026. Each request carried a signed token, over 32 conne
 
 Checking a signature is by far the slowest part of such a request. Done under the shared lock, four servers were slower than one. So each request now copies the keys, lets go, and then checks.
 
-The other numbers on this page are for one server.
+The other numbers on this page are for one server without workers, unless they say so.
 
 ## An operation that waits
 
-Measured on 30 December 2026 on a Mac: the smallest app, on one server, with a lookup that waits 5 ms as a database might make it. Medians of five rounds.
+Measured on 31 December 2026 on a Mac with 12 cores: the smallest app, with a lookup that waits 5 ms as a database might make it. Rounds in turns, medians of two or three.
 
-| | Requests/s | Median |
+| | Alone | 8 workers | 32 workers |
+|---|---|---|---|
+| Slow lookups a second, 16 callers | 170 | 1,370 | 2,590 |
+| Slow lookups a second, 64 callers | 170 | 1,360 | 5,500 |
+| A quick lookup, while 16 wait | 180 ms | 7 ms | 0.03 ms |
+| A quick lookup, while 64 wait | 390 ms | 42 ms | 6 ms |
+| A quick lookup, nobody else there | 0.02 ms | 0.03 ms | 0.03 ms |
+| Quick lookups a second, 16 callers | 197,000 | 107,000 | 109,000 |
+| CPU for a quick lookup, ours and the kernel's | 6 µs | 18 µs | 19 µs |
+| Memory after all this | 3 MB | 4 MB | 7 MB |
+
+- **Alone, one waits and everybody waits.** Blood's server then runs one operation at a time, so more callers only make the queue longer. A wait of 5 ms takes about 6 on this Mac.
+- **With workers, as many can wait as there are workers.** A quick lookup notices nothing until all of them are busy. Then it queues for the next one to be free.
+- **Agents' calls behave the same.** The differences are within the noise.
+- **Handing a request over and back costs about 12 µs.** That's nothing beside a wait of 5 ms and a lot beside a quick lookup, so an app with only quick ones should stay with `serve_alone`. The other numbers on this page are for that.
+
+`accounts` waits for the disk at every sign-up. Before, it had 12 servers, and a Mac sends every caller to the same one. Three rounds, while four people kept signing up:
+
+| | 12 servers | One server, 32 workers |
 |---|---|---|
-| It waits, 1 caller | 140 | 8 ms |
-| It waits, 16 callers | 140 | 110 ms |
-| It waits, 64 callers | 140 | 460 ms |
-| Nothing to wait for, nobody else there | 32,000 | under 0.1 ms |
-| Nothing to wait for, while 16 others wait | 5 | 220 ms |
+| A lookup, median | 14 ms | 0.02 ms |
+| A lookup, slowest 1% | 27 ms | 0.06 ms |
+| Sign-ups a second | 230 | 270 |
 
-- **One waits, everybody waits.** Blood's server runs one operation at a time, so more callers only make the queue longer.
-- **The fast numbers on this page are for operations that wait for nothing.**
-- A wait of 5 ms took about 7 on this Mac, hence 140 a second and not 200.
-- Four servers would manage four times as many at best. Not measured.
+If 40 sign up at once, that's more than there are workers. They all wait for the disk then, and a lookup takes 35 ms. With 12 servers it took 313. Saves go one at a time either way, about 260 a second.
 
-What to do about it is first on the roadmap.
+**When there's no room.** 1,500 callers asked at the same moment for something that takes 20 ms, with 8 workers. 1,008 got their answer, the last one after 2.9 s. The other 492 heard within 26 ms that too many were waiting. But when 5,000 asked for something quick at once, all of them got their answer, within 40 ms.
+
+**A real database.** In a scratch copy on the same day we tried Blood's own SQLite, `bsqlite`, with a connection for each of 32 workers. When 16 callers searched 20,000 rows, they got 8,800 answers a second, against 990 alone. A lookup by id meanwhile took 0.2 ms, against 30.
+
+None of this has been measured on Linux, or on a machine with few cores.
 
 ## A large API
 
@@ -239,8 +256,8 @@ Only an agent's call notices, by about a microsecond, because the tools are look
 
 ## Next, by what it buys
 
-1. **Operations that wait without holding up the rest.** See above.
-2. **Fewer kernel calls.** The kernel is about 70% of a request. Blood's server waits with `io_uring` but then reads each request with its own call. Receiving into shared buffers would remove that call. This belongs in Blood's `http`, so propose it upstream.
+1. **Fewer kernel calls.** The kernel is about 70% of a request. Blood's server waits with `io_uring` but then reads each request with its own call. Receiving into shared buffers would remove that call. This belongs in Blood's `http`, so propose it upstream.
+2. **Cheaper workers.** Handing a request over and back takes about 12 µs of CPU. We haven't looked at where that goes.
 
 Looked at and left out:
 

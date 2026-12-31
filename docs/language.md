@@ -52,6 +52,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Tool | An operation deliberately offered to agents. It needs no address | `Tool` |
 | Server | The table, served to people and agents. `Guarded` when it has to know who is asking | `Server` `Guarded` |
 | Door | One of several servers on the same port, each with a thread to itself | `Door` `DoorsClosed` |
+| Worker | A thread that runs a server's operations, so one that waits holds nobody else up | `Worker` |
 | Publication | Something generated from a contract: OpenAPI, a client, docs | Not a type yet |
 | Explorer | The page where people read an API and try it: ours or Scalar | `Explorer` |
 | Page | Something fixed that the server shows to anyone, such as a publication | `Page` |

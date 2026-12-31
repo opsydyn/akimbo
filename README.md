@@ -25,7 +25,7 @@ The first list is for people over HTTP, the second for agents over MCP. An opera
 provide { ..., akimbo.Server(API) } { akimbo.serve_alone(8096)? }
 ```
 
-If the port is taken, it says so. See `examples/small` for a whole app.
+If the port is taken, it says so. This runs one operation at a time, so if yours have to wait for something, see "Operations that wait". `examples/small` is a whole app.
 
 ## Ids and other values of their own kind
 
@@ -68,35 +68,50 @@ You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. Th
 
 `akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
-## Use every core
+## Operations that wait
 
-One server runs on one core. To run several on one port:
+While an operation waits for a database or a disk, `akimbo.serve_alone` answers nobody else. So give the server workers, which are threads that run your operations:
 
 ```rust
-provide { storage.LogFile(path), std.tasks.PoolTasks } {
+provide { storage.LogFile(path), Accounts, akimbo.Server(API), std.tasks.PoolTasks } {
+    akimbo.serve_with_workers(8096, 32)?
+}
+```
+
+- **Now 32 operations can wait at once,** whether people or agents asked for them, and quick ones carry on meanwhile. See `examples/accounts`.
+- **Ask for as many workers as may have to wait at the same moment.** A worker with nothing to do costs next to nothing.
+- **If all of them are busy,** up to 1,000 more requests wait for one. Whoever comes after that hears at once to try again in a second.
+- **A quick operation takes about three times as much CPU this way.** If all of yours are quick, stay with `serve_alone`. `docs/performance.md` has the numbers.
+
+Every service your operations use is a `shareable service`, even in an app without workers. Blood then refuses one that threads can't safely share.
+
+With `akimbo.SignedBy`, put this around it, so its keys stay fresh:
+
+```rust
+akimbo.with_fresh_keys(|| akimbo.serve_with_workers(8096, 32)?)
+```
+
+## More quick requests than one core can take
+
+Run several servers on one port:
+
+```rust
+provide { InMemory, OneEmail, std.tasks.PoolTasks } {
     akimbo.serve_together(8096, 4, |door| serve(door))?
 }
 
-fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { domain.LoadAccount, storage.SignUp, ... } {
+fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { LoadAccount, CheckEmail, ... } {
     provide { Accounts, akimbo.Server(API) } { door.serve() }
 }
 ```
 
-This spreads the work on Linux. A Mac sends every caller to one of them.
+This spreads the work on Linux. A Mac sends every caller to one of them. Each still runs one operation at a time, so this is for quick ones.
 
-The servers share the capabilities you provide around them, here the storage, and nothing else. Declare those as `pub shareable service`, and Blood refuses any that threads can't safely share. If one server stops, they all do. See `examples/accounts`.
+The servers share the capabilities you provide around them and nothing else. If one server stops, they all do.
 
-`DoorsClosed` says why they stopped, or that the port was taken. Print it, as that example does, because Blood only names a failure that leaves `main`. With one server, Akimbo prints it for you.
+`DoorsClosed` says why they stopped, or that the port was taken. Print it, as `conformance/rooms` does, because Blood only names a failure that leaves `main`. With one server, Akimbo prints it for you.
 
-With `akimbo.SignedBy`, share its keys too, and wrap the servers in something that keeps them fresh:
-
-```rust
-provide { tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home) } {
-    akimbo.with_fresh_keys(|| try akimbo.serve_together(8096, 4, |door| serve(door)))?
-}
-```
-
-However many servers there are, the sign-in service is asked once.
+`akimbo.with_fresh_keys(|| try akimbo.serve_together(...))?` keeps the keys fresh here too. However many servers there are, the sign-in service is asked once.
 
 ## Describe it
 
@@ -147,7 +162,7 @@ No server and no token, but the real rules. The answer comes in the operation's 
 
 ```rust
 @derive(akimbo.Recordable)
-service LoadOrder { fn by_id(id: OrderId) -> Option<Placed> }
+shareable service LoadOrder { fn by_id(id: OrderId) -> Option<Placed> }
 ```
 
 That writes `LoadOrder.Recorded`, which keeps every answer, and `LoadOrder.Replayed`, which gives them again without a database. A recording holds no names, texts or ids, only made-up ones that match where the real ones did. It lists every plain number and word it left as it was, so read that before you share it.

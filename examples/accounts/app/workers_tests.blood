@@ -1,4 +1,4 @@
-/// What several servers rely on when they share one storage. The storage's own package can't start a thread, so this is here.
+/// What workers rely on when they share one storage. The storage's own package can't start a thread, so this is here.
 namespace accounts
 
 priv const FILE: str = "/data/accounts.jsonl"

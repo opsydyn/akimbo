@@ -1,6 +1,6 @@
 # Akimbo monorepo plan
 
-Updated 30 December 2026. The framework is one package, and each example has its own. See also `roadmap.md` and `performance.md`.
+Updated 31 December 2026. The framework is one package, and each example has its own. See also `roadmap.md` and `performance.md`.
 
 ## North Star
 
@@ -114,6 +114,9 @@ Added when needed: `packages/access`.
 - **Capabilities, not repositories:** each workflow asks for the few things it uses, as small services. There is no general `Users` service with find, add, update and delete.
 - **Decisions are pure:** `register(everyone, form)` takes what has happened so far and gives an event or a refusal. Storage runs it and saves the event as one step, under its lock.
 - **Servers share storage, not programs.** `akimbo.serve_together` runs several servers as threads of one program. The capabilities they share are `shareable`, so Blood refuses a storage that threads can't share. Decided on 29 December 2026. Separate programs would each need their own copy of every account, and a look at the file on every read.
+- **An operation that waits holds nobody else up, if the app asks for workers.** Decided on 31 December 2026. `akimbo.serve_with_workers(8096, 32)` runs operations on 32 threads, and the server's own thread talks to everyone and shows the pages. It's all operations or none. If only the slow ones went to workers, one forgotten mark would hold everybody up again, and agents send every call to the same address. The price is about 12 µs of CPU for each request, so an app with only quick operations is better off with `serve_alone`.
+- **Every capability is a `shareable service`,** with workers or without. Decided on the same day. Blood insists on it, because workers may ask any of them at once. It costs an app one word for each. After that only `main` says how it's served.
+- **When all workers are busy, up to 1,000 requests wait for one.** Anyone after that hears so at once: a 503 with `Retry-After`, as a problem over HTTP and as a JSON-RPC error for agents. Blood's own answer would be plain text. The number isn't a setting, because a longer queue would mostly hold callers who have given up.
 - **Access can't be skipped or faked.** A workflow that needs a `Customer` says so in its signature, and a request only brings one inside a `By`, which only Akimbo can make:
 
 ```rust
@@ -198,13 +201,13 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **What a known site may do isn't configured.** The router knows which methods an address takes, and a trusted page may send any header. Being known isn't being signed in.
 - **`/docs` is ours unless the app says `.Scalar`.** Both come from one call, `API.documented(by)`. Ours is made from the table when the server starts, so it can't fall behind. Its style and code are ordinary files in `explorer/`, packed into Blood by `tools/explorer.py`, because Blood can't put a file in a program.
 - **An app's own pages sit beside `/docs`.** `API.showing(pages)` adds to what the table shows already, so the order doesn't matter. Two at one address stop the server from starting: neither quietly takes the other's place.
-- **A server that can't start says why.** Decided on 30 December 2026. Blood only names a failure that leaves `main`, so a taken port used to end in `blood failure: std.sys.IoError` and nothing more. `serve_alone` and `serve` first say the reason on standard error. Then they pass the failure on unchanged, so an app can still act on it. `serve_together` leaves it to the app, as `DoorsClosed`.
+- **A server that can't start says why.** Decided on 30 December 2026. Blood only names a failure that leaves `main`, so a taken port used to end in `blood failure: std.sys.IoError` and nothing more. `serve_alone`, `serve` and `serve_with_workers` first say the reason on standard error. Then they pass the failure on unchanged, so an app can still act on it. `serve_together` leaves it to the app, as `DoorsClosed`.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
 - **Where to sign in belongs to `SignIn`.** It gives a `Home`: where the API lives, and which service makes its tokens. The public pages and the check on every token read the same value, so they can't disagree. People and agents each get a page, because a client refuses one that names another address than the one it called.
 - **A token must be made for us.** `akimbo.Jwt` checks the signature first, then who made it, whom it was made for and when it ends. A token for another API is refused, even from the same service. Only public-key signatures count (RS256, ES256 and EdDSA), and the key decides which kind, never the token.
-- **Nobody waits for the sign-in service.** `akimbo.serve` fetches its keys in the background, starting from only its name, and `akimbo.SignedBy` checks tokens with whatever is there. When to ask is a pure function, `Ring.is_due`: every hour, or 30 seconds after the last time if a token names a key we lack. Made-up keys can't make us ask more often than that. Several servers share one set of keys inside `akimbo.with_fresh_keys`, so the service is still asked once.
+- **Nobody waits for the sign-in service.** `akimbo.serve` fetches its keys in the background, starting from only its name, and `akimbo.SignedBy` checks tokens with whatever is there. When to ask is a pure function, `Ring.is_due`: every hour, or 30 seconds after the last time if a token names a key we lack. Made-up keys can't make us ask more often than that. Workers and several servers share one set of keys inside `akimbo.with_fresh_keys`, so the service is still asked once.
 - **The app chooses its TLS.** Decided on 30 December 2026. Blood's HTTP client has no default since v0.0.27, so an app that follows a sign-in service provides one in `main`, such as `tls.Unaudited`. Akimbo offers none itself, because a choice made for you is one you don't see. Apps that call nobody aren't asked.
-- **A `SignIn` can be shared by threads.** Decided on 29 December 2026, so several servers can use one. Blood refuses an app's own `SignIn` if it holds something threads can't share. Signatures are checked outside the lock on the keys: under it, four servers were slower than one. See `performance.md`.
+- **A `SignIn` can be shared by threads.** Decided on 29 December 2026, so several servers can use one, and workers too. Blood refuses an app's own `SignIn` if it holds something threads can't share. Signatures are checked outside the lock on the keys: under it, four servers were slower than one. See `performance.md`.
 - **When the service is down, we go on for a day.** After that its old keys count for nothing, because a key it withdrew could still open our doors. With no keys at all, open operations work and closed ones answer 500. We try again every 10 seconds.
 - **Its settings are looked for wherever an agent would look,** in the order MCP gives. Those we find must name the same service. Otherwise nothing in them is used. The keys must come over `https`, and a redirect isn't followed.
 - **The door comes first.** A caller nobody knows gets a 401 before anything else about the request is read. If the check itself is broken, that's a 500 and not a 401.
@@ -252,10 +255,14 @@ Known limits:
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
-- Only one program can use the `accounts` file, with as many servers in it as you like. Several machines need a database, behind the same two capabilities.
-- **Whatever waits holds up everyone else on the same server,** such as a save or a question to a database, because Blood's server answers one at a time. So `accounts` runs at least four, even on fewer cores. `performance.md` has what it costs, and it's first on the roadmap.
+- Only one program can use the `accounts` file, with as many workers in it as you like. Several machines need a database, behind the same two capabilities.
+- **Without workers, whatever waits holds up everyone else,** such as a save or a question to a database, because Blood's server answers one at a time. `performance.md` has what that costs.
+- **When every worker waits, so does everyone else.** `accounts` saves one at a time, so if 40 people sign up at once, all 32 workers wait for the disk and a lookup has to queue.
+- **An operation runs even if its caller has left.** A worker isn't told. So when a crowd gives up, its requests are still worked through.
+- **A layer around `http.App` never sees what workers answer.** To change every answer, put one around `akimbo.Worker` too.
+- **A server with workers has one thread that talks to everyone.** On a Mac that was enough for about 108,000 quick requests a second. Several servers with workers each can't be had yet.
 - **On a Mac, one of several servers gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. See `handoff.md`.
-- **A trap in a workflow stops the whole server.** That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
+- **A trap in a workflow stops the whole server,** on a worker too. That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
 - Each save waits for the disk. Saving several at once would be the next step if that's too slow.
@@ -275,7 +282,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 | `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood`, `probe.blood` | `contract` |
 | `mask.blood`, `recording.blood` | `recording`, for apps that want it |
 | `jwt.blood`, `ring.blood`, `keyring.blood` | `jwt`, for apps that want it |
-| `table.blood`, `serve.blood`, `together.blood` | `http` |
+| `table.blood`, `serve.blood`, `together.blood`, `workers.blood` | `http` |
 | `server.blood` | `akimbo` |
 | `agent.blood`, `plain_call.blood` | `agent` |
 | `effect.blood`, `fetch.blood`, `openapi.blood`, `change.blood` | `publishing` |
@@ -297,12 +304,12 @@ The files already divide along these lines, and `./check` keeps it that way.
 4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what
 5. The recorded HTTP and MCP requests get the same answers, from `accounts` and from the smallest app
 6. Both clients and the official MCP client work against a live server
-7. An account survives `kill -9`, also in the middle of a race for the same emails on several servers. A second program can't open the same file, or share the port. Every app says so when its port is taken
+7. An account survives `kill -9`, also in the middle of a race for the same emails on several workers. A second program can't open the same file, or share the port. Every app says so when its port is taken
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
 11. A page in a real browser can use the API from a site it knows, and from no other. Our own `/docs` asks with either hand and with both, keeps a token to itself and contacts nobody else. So does Scalar's. Ours takes a token wherever one is needed, and asks about the id that was typed, however big
-12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart. If the port is taken, the app says so and doesn't blame the service
+12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart. One server gets its keys the same way, alone or with workers. If the port is taken, the app says so and doesn't blame the service
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
 

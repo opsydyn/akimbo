@@ -59,6 +59,12 @@ priv fn our_fault(id: [u8], why: str) -> http.Response needs { std.sys.Stdio } {
 /// For a web page from a site we weren't told about. MCP wants a 403 for it.
 pub fn mcp_refusal() -> http.Response { rpc_error(403, NO_ID, jsonrpc.RpcError.invalid_request_msg("browser origins are not allowed")) }
 
+/// For a call that there's no room for. It says whose it is if that's quick to see, because we're busy.
+pub fn mcp_no_room(req: http.Request) -> http.Response {
+    let error = jsonrpc.RpcError.new(-32000, NO_ROOM.clone())
+    match plain_call(req) { .Some(plain) => rpc_error(503, within(plain.id, req.body_bytes()), error), .None => rpc_error(503, NO_ID, error) }
+}
+
 /// Whoever calls this has already turned strangers' web pages away.
 pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
     match MediaType.of(req.header("content-type")) {

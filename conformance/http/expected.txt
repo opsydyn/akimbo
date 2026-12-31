@@ -89,22 +89,22 @@
  HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
  {"title":"Not Found","status":404}
 ## GET /accounts 
- HTTP/1.1 405 Method Not Allowed | Allow: POST | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ HTTP/1.1 405 Method Not Allowed | Content-Type: application/problem+json | Allow: POST | Connection: close | Content-Length: 43 
  {"title":"Method Not Allowed","status":405}
 ## HEAD /accounts/1 
  HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
  
 ## DELETE /accounts/1 
- HTTP/1.1 405 Method Not Allowed | Allow: GET, HEAD | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ HTTP/1.1 405 Method Not Allowed | Content-Type: application/problem+json | Allow: GET, HEAD | Connection: close | Content-Length: 43 
  {"title":"Method Not Allowed","status":405}
 ## PUT /accounts 
- HTTP/1.1 405 Method Not Allowed | Allow: POST | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ HTTP/1.1 405 Method Not Allowed | Content-Type: application/problem+json | Allow: POST | Connection: close | Content-Length: 43 
  {"title":"Method Not Allowed","status":405}
 ## OPTIONS /accounts/1 
- HTTP/1.1 405 Method Not Allowed | Allow: GET, HEAD | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ HTTP/1.1 405 Method Not Allowed | Content-Type: application/problem+json | Allow: GET, HEAD | Connection: close | Content-Length: 43 
  {"title":"Method Not Allowed","status":405}
 ## GET /mcp 
- HTTP/1.1 405 Method Not Allowed | Allow: POST | Content-Type: application/problem+json | Connection: close | Content-Length: 43 
+ HTTP/1.1 405 Method Not Allowed | Content-Type: application/problem+json | Allow: POST | Connection: close | Content-Length: 43 
  {"title":"Method Not Allowed","status":405}
 ## ok 
  HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
@@ -176,16 +176,16 @@
  HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 138 
  {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send JSON, with Content-Type: application/json"}],"status":400}
 ## type text 
- HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ HTTP/1.1 415 Unsupported Media Type | Content-Type: application/problem+json | Accept: application/json | Connection: close | Content-Length: 105 
  {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
 ## type form 
- HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ HTTP/1.1 415 Unsupported Media Type | Content-Type: application/problem+json | Accept: application/json | Connection: close | Content-Length: 105 
  {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
 ## type wrong charset 
- HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ HTTP/1.1 415 Unsupported Media Type | Content-Type: application/problem+json | Accept: application/json | Connection: close | Content-Length: 105 
  {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
 ## type two at once 
- HTTP/1.1 415 Unsupported Media Type | Accept: application/json | Content-Type: application/problem+json | Connection: close | Content-Length: 105 
+ HTTP/1.1 415 Unsupported Media Type | Content-Type: application/problem+json | Accept: application/json | Connection: close | Content-Length: 105 
  {"title":"Unsupported Media Type","status":415,"detail":"send JSON, with Content-Type: application/json"}
 ## type charset 
  HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 

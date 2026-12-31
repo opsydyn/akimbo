@@ -49,7 +49,7 @@ try {
   }
   await pick("close_room", { why: "" })
   assert.deepEqual((await ask()).slice(0, 3), ["400", "HTTP: Invalid", "Agent: Invalid"])
-  assert.match(await page.locator("#close_room-why + .told").textContent(), /`why`/, "a mistake shows at its field")
+  assert.equal(await page.locator("#close_room-why + .told").textContent(), "is missing", "a mistake shows at its field")
   assert.equal(await page.locator(".tally output").textContent(), "3/3")
   assert.equal(await page.locator("#close_room .seen").count(), 3)
 
@@ -72,15 +72,17 @@ try {
   await pick("search_bookings", { all: "{oops" }); const calls = called.length; await send.click(); await page.waitForTimeout(300)
   assert.equal(called.length, calls)
   assert.match(await page.locator("#search_bookings-all + .told").textContent(), /nothing was sent/)
+  await pick("search_bookings", { all: '{"ByRoom":{"room":7}}' }); assert.deepEqual(await ask(), ["400", "HTTP: Invalid", "Agent: Invalid", "ByRoom/room must be text, not a number"]); await agree()
   await pick("suggest_room", { people: "4" }); assert.deepEqual(await ask(), ["200", "Agent: it worked"]); assert(await http.isDisabled(), "it has no address")
   await pick("cancel_booking", { id: "404" }); assert.deepEqual(await ask(), ["404", "HTTP: NoSuchBooking"]); assert(await agent.isDisabled(), "agents aren't offered it")
   const row = await page.locator("#cancel_booking tr[data-problem=NoSuchBooking]").elementHandle(), rename = (name) => row.evaluate((it, name) => { it.dataset.problem = name }, name)
   await rename("SKUTaken"); assert.deepEqual(await ask(), ["404", "HTTP: SKUTaken"], "a failure is known by its type, whatever its name"); await rename("NoSuchBooking")
   await pick("cancel_booking", { id: "7", reason: "ill & tired?" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
-  await pick("find_room", { room: "blue", people: "x" }); assert.deepEqual((await ask()).slice(0, 2), ["400", "HTTP: Invalid"])
-  await pick("find_room", { people: "4" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
+  await pick("find_room", { room: "blue", people: "x", tall: "007" }); assert.deepEqual(await ask(), ["400", "HTTP: Invalid", "must be a whole number, not text", "must be a number, not text"])
+  await pick("find_room", { people: "4", tall: "2.5" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
   await pick("describe_room", { room: "a b?c%", colour: "Blue" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
   assert.equal(JSON.parse(await page.locator(".answer pre").textContent()).name, "a b?c%")
+  await pick("move_booking", { id: "7", slot: '{"from":"9"}' }); assert.deepEqual(await ask(), ["400", "HTTP: Invalid", "from must be a whole number, not text", "to is missing"], "in the order they were found")
   await pick("move_booking", { id: "7", slot: '{"from":9,"to":10}' }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
 
   // Something to copy

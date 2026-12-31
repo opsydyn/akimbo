@@ -77,24 +77,17 @@ pub enum Source { Path, Query, Body }
 /// One field of the input, worked out when the table is built. Path fields come first, in path order.
 pub struct Slot { priv name: str, priv opening: str, priv takes: Takes, priv source: Source }
 @derive(Copy, Eq, Show)
-priv enum Takes { Whole, Fraction, Truth, Text, Nested }
+priv enum Takes { Number, Truth, Text, Nested }
 
 pub fn Slot.field(s: Slot) -> view str from { s } { s.name }
 pub fn Slot.from(s: Slot) -> Source { s.source }
-priv fn whole(raw: str) -> bool {
-    let up: Option<u64> = try std.num.parse_u64(raw)
-    let down: Option<i64> = try std.num.parse_i64(raw)
-    up is .Some(_) || down is .Some(_)
-}
-priv fn fraction(raw: str) -> bool { let read: Option<f64> = try std.num.parse_f64(raw); read is .Some(_) }
 
-/// Writes the field as JSON, from the text a URL gave for it.
+/// Writes the field as JSON, from the text a URL gave for it. What isn't a number goes in as text, and is refused as text.
 pub fn Slot.write(slot: Slot, mut out: str, raw: str) {
     if out.len() > 1 { out.push(",") }
     out.push(slot.opening)
     let bare = match slot.takes {
-        .Whole => whole(raw)
-        .Fraction => fraction(raw)
+        .Number => is_json_number(raw)
         .Truth => raw == "true" || raw == "false"
         .Text | .Nested => false
     }
@@ -106,8 +99,7 @@ priv fn slot(op: Described, name: str, source: Source) -> Slot {
         // `mistakes` reports a path field the operation doesn't have.
         .None => .Text
         .Some(schema) => match Shape.of(schema).present().plainly() {
-            .Whole { .. } => .Whole
-            .Fraction => .Fraction
+            .Whole { .. } | .Fraction => .Number
             .Truth => .Truth
             .Text | .Choice(_) => .Text
             .List(_) | .Named(_) | .Fields(_) | .OneOf(_) | .Newtype { .. } | .OrNull(_) | .Anything => .Nested

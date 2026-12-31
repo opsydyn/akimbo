@@ -139,6 +139,7 @@ Where Blood differs from F#: `needs` replaces passing dependencies as function p
 
 - Domain types don't derive JSON. The operation union is the wire format, kept in `wire.blood`, and it is parsed into domain types at the edge.
 - Checking a request collects every mistake, not just the first. A checked value's reasons for refusing are a union in the domain, such as `EmailRejected`, and `wire.blood` puts them into words.
+- **JSON we can't read is told about in our own words,** with every mistake at once and a pointer to each. Blood's reader stops at the first mistake and says it in the names of its own types. So only after it has refused, `unreadable.blood` goes through the text again, beside the operation's schema. What the schema doesn't show, such as a `where`, is told one at a time.
 - A domain failure becomes a problem in `wire.blood`, through a `match`. A new failure won't compile until someone decides what callers are told.
 - One file per workflow. Everything it needs to be understood sits together.
 - Commands return events. Turning events into a response or a saved record happens at the edge.
@@ -286,7 +287,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 | File in `packages/akimbo` | Goes to |
 |---|---|
-| `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood`, `probe.blood` | `contract` |
+| `operation.blood`, `problem.blood`, `access.blood`, `derive.blood`, `schema.blood`, `unreadable.blood`, `probe.blood` | `contract` |
 | `mask.blood`, `recording.blood` | `recording`, for apps that want it |
 | `jwt.blood`, `ring.blood`, `keyring.blood` | `jwt`, for apps that want it |
 | `table.blood`, `serve.blood`, `together.blood`, `workers.blood` | `http` |

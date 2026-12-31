@@ -41,6 +41,22 @@ test "each arrives as it was sent" {
     }
 }
 
+test "what's wrong with it is told in the same way" {
+    provide { std.sys.Stdio.Null } {
+        for (method, path, body, told) in [
+            (http.Method.Query, "/busy", "\"Never\"", "[{\"detail\":\"must be Today or ThisWeek\",\"pointer\":\"#\"}]")
+            (http.Method.Query, "/found", "{\"Far\":{}}", "[{\"detail\":\"must be All, or an object with only `Near`\",\"pointer\":\"#\"}]")
+            (http.Method.Query, "/found", "{\"Near\":{\"place\":7}}", "[{\"detail\":\"must be text, not a number\",\"pointer\":\"#/Near/place\"}]")
+            (http.Method.Post, "/followed", "\"12\"", "[{\"detail\":\"must be a whole number, not text\",\"pointer\":\"#\"}]")
+            (http.Method.Query, "/sorted", "{\"by\":\"Age\"}", "[{\"detail\":\"must be an object whose `by` is Name or Distance\",\"pointer\":\"#\"}]")
+            (http.Method.Put, "/labels", "{\"a\":\"b\",\"c\":4}", "[{\"detail\":\"must be text, not a number\",\"pointer\":\"#/c\"}]")
+            // It takes any JSON, so only text that isn't JSON is wrong.
+            (http.Method.Patch, "/kept", "[1,2", "[{\"detail\":\"send valid JSON: this ends too early\"}]")
+            (http.Method.Put, "/place", "[]", "[{\"detail\":\"must be an object, not a list\",\"pointer\":\"#\"}]")
+        ] { assert heard(method, path, body) == "{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":${told},\"status\":400}" }
+    }
+}
+
 test "the OpenAPI document asks for all of it" {
     let paths = std.json.Value.parse(akimbo.openapi(API))?.get("paths")?
     for b in API.bindings() {

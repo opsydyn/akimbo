@@ -5,8 +5,8 @@
  404 Not Found | Content-Type: application/problem+json | Content-Length: 82 
  {"type":"/problems/no-such-account","title":"No such account","id":9,"status":404}
 ## not an id 
- 400 Bad Request | Content-Type: application/problem+json | Content-Length: 143 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+ 400 Bad Request | Content-Type: application/problem+json | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number, not text","pointer":"#/id"}],"status":400}
 ## registering 
  201 Created | Content-Type: application/json | Content-Length: 8 
  {"id":2}
@@ -14,8 +14,8 @@
  409 Conflict | Content-Type: application/problem+json | Content-Length: 95 
  {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}
 ## no email 
- 400 Bad Request | Content-Type: application/problem+json | Content-Length: 150 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `email`: expected str, found Token.Missing at byte 0"}],"status":400}
+ 400 Bad Request | Content-Type: application/problem+json | Content-Length: 122 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"is missing","pointer":"#/email"}],"status":400}
 ## what agents can do 
  200 OK | Content-Type: application/json | Content-Length: 605 
  {"jsonrpc":"2.0","result":{"resultType":"complete","ttlMs":0,"cacheScope":"private","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"small","version":"1.0.0"}},"tools":[{"name":"find_account","description":"Look up one account by id.","inputSchema":{"type":"object","properties":{"id":{"title":"AccountId","type":"integer","minimum":0}},"required":["id"],"description":"Look up one account by id."},"outputSchema":{"type":"object","properties":{"id":{"title":"AccountId","type":"integer","minimum":0},"name":{"type":"string"}},"required":["id","name"]},"annotations":{"readOnlyHint":true}}]},"id":1}

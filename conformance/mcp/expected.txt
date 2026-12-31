@@ -5,9 +5,9 @@
 ## missing 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/no-such-account\",\"title\":\"No such account\",\"id\":9}"}],"isError":true},"id":1}
 ## bad args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Str at byte 7\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"must be a whole number, not text\",\"pointer\":\"#/id\"}]}"}],"isError":true},"id":1}
 ## no args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected AccountId, found Token.Missing at byte 0\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"is missing\",\"pointer\":\"#/id\"}]}"}],"isError":true},"id":1}
 ## extra args 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## private tool 
@@ -51,9 +51,9 @@
 ## compact ok 
  200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}"}],"structuredContent":{"id":1,"name":"Ada","email":"ada@x.io"}},"id":1}
 ## compact bad args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected u64, found Token.Str at byte 6\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"must be a whole number, not text\",\"pointer\":\"#/id\"}]}"}],"isError":true},"id":1}
 ## dup args 
- 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"field `id`: expected a unique field, found Token.Str at byte 8\"}]}"}],"isError":true},"id":1}
+ 200 application/json {"jsonrpc":"2.0","result":{"resultType":"complete","_meta":{"io.modelcontextprotocol/serverInfo":{"name":"accounts","version":"1.0.0"}},"content":[{"type":"text","text":"{\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"is there twice\",\"pointer\":\"#/id\"}]}"}],"isError":true},"id":1}
 ## dup method 
  400 application/json {"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid Request"},"id":1}
 ## dup arguments 

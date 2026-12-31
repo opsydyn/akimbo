@@ -328,11 +328,3 @@ priv fn Walk.cases(mut w: Walk, a: [CaseShape], b: [CaseShape], at: str) {
     }
     for new in b { if !a.any({ each => each.name == new.name }) { w.note(.WordAdded { at: at.clone(), word: new.name.clone() }, !w.sent) } }
 }
-
-priv fn Shape.words(s: Shape) -> str {
-    match s {
-        .Text => "text", .Whole { .. } => "a whole number", .Fraction => "a number", .Truth => "true or false"
-        .Choice(_) => "one of a few words", .List(_) => "a list", .Named(_) => "a map", .Fields(_) => "an object", .OneOf(_) => "a union"
-        .OrNull(value) => "${value[0].words()} or null", .Newtype { name, .. } => name.clone(), .Anything => "anything"
-    }
-}

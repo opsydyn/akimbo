@@ -1,13 +1,15 @@
 /// The HTTP hand: requests become calls, and replies become responses.
 namespace akimbo
 
-priv fn respond(b: Binding, move asker: Asker, args: [u8]) -> http.Response needs { Api, std.sys.Stdio } {
+/// `joined` is the body, if its fields stand behind the path's in `args`.
+priv fn respond(b: Binding, move asker: Asker, args: [u8], joined: [u8]) -> http.Response needs { Api, std.sys.Stdio } {
     let op = b.op
     let reply = Api.call(Call { name: op.name.lent(), arguments: args, asker }) catch {
         Invalid { errors } => return problem_response(Invalid { errors }.explain())
         Refused.NotSignedIn => return problem_response(Refused.NotSignedIn.explain())
         Refused.NotAllowed => return problem_response(Refused.NotAllowed.explain())
-        Refused.Unreadable(bad) => return problem_response(bad.explain())
+        // There, line and column aren't those of the body as it was sent.
+        Refused.Unreadable(bad) => return problem_response((if joined.len() > 0 { not_an_object(joined) ?? bad } else { bad }).explain())
     }
     match (move reply).outcome() {
         .Ok(json) => json_response(b.success.number(), move json)
@@ -76,9 +78,12 @@ priv fn read(b: Binding, move asker: Asker, req: http.Request) -> http.Response 
 
 priv fn run(b: Binding, move asker: Asker, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
     let all_in_body = has_body(b.method) && !b.slots.any({ each => each.from() is .Path })
-    if all_in_body && req.body_bytes().len() > 0 { return respond(b, move asker, req.body_bytes()) }
+    if all_in_body && req.body_bytes().len() > 0 { return respond(b, move asker, req.body_bytes(), b"") }
     match try gathered(b, req) {
-        .Ok(args) => respond(b, move asker, args)
+        .Ok(args) => {
+            let joined: [u8] = if has_body(b.method) { req.body_bytes() } else { b"" }
+            respond(b, move asker, args, joined)
+        }
         .Err(bad) => problem_response(bad.explain())
     }
 }
@@ -106,10 +111,10 @@ priv fn badly_written(field: str) -> Invalid { Invalid { errors: [InvalidField {
 
 /// The body's own fields, after the path's. Blood's decoder refuses a name said twice, so the path can't be contradicted.
 priv fn push_body(mut out: str, body: [u8]) fails { Invalid } {
-    let text = std.text.from_utf8_slice(body) catch { _ => fail unreadable("the body isn't UTF-8") }
+    let text = std.text.from_utf8_slice(body) catch { _ => fail unreadable("send UTF-8") }
     let object = text.trim()
     if object == "" { return () }
-    if object.len() < 2 || !object.starts_with("{") || !object.ends_with("}") { fail unreadable("the body must be a JSON object") }
+    if object.len() < 2 || !object.starts_with("{") || !object.ends_with("}") { fail not_an_object(body) ?? unreadable("send a JSON object") }
     let fields = object[1..object.len() - 1].trim()
     if fields == "" { return () }
     if out.len() > 1 { out.push(",") }

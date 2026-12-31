@@ -5,20 +5,20 @@
  HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 82 
  {"type":"/problems/no-such-account","title":"No such account","id":9,"status":404}
 ## GET /accounts/abc 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number, not text","pointer":"#/id"}],"status":400}
 ## GET /accounts/-1 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 146 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Number at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 127 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be at least 0","pointer":"#/id"}],"status":400}
 ## GET /accounts/007 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 145 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Other at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number, not text","pointer":"#/id"}],"status":400}
 ## GET /accounts/+1 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 145 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Other at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number, not text","pointer":"#/id"}],"status":400}
 ## GET /accounts/1.0 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 131 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number","pointer":"#/id"}],"status":400}
 ## GET /accounts/ 
  HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
  {"title":"Not Found","status":404}
@@ -32,17 +32,17 @@
  HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 100 
  {"type":"/problems/no-such-account","title":"No such account","id":9223372036854775808,"status":404}
 ## GET /accounts/99999999999999999999 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 145 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be at most 18446744073709551615","pointer":"#/id"}],"status":400}
 ## GET /accounts/%31 
  HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
  {"id":1,"name":"Ada","email":"ada@x.io"}
 ## GET /accounts/1%22,%22x 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number, not text","pointer":"#/id"}],"status":400}
 ## GET /accounts/%22 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number, not text","pointer":"#/id"}],"status":400}
 ## GET /accounts/%5C 
  HTTP/1.1 404 Not Found | Content-Type: application/problem+json | Connection: close | Content-Length: 34 
  {"title":"Not Found","status":404}
@@ -53,8 +53,8 @@
  HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 133 
  {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"has a bad percent escape","pointer":"#/id"}],"status":400}
 ## GET /accounts/%C3%A9 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 143 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `id`: expected u64, found Token.Str at byte 6"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be a whole number, not text","pointer":"#/id"}],"status":400}
 ## GET /accounts/1?id=9 
  HTTP/1.1 200 OK | Content-Type: application/json | Connection: close | Content-Length: 40 
  {"id":1,"name":"Ada","email":"ada@x.io"}
@@ -119,38 +119,38 @@
  HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 134 
  {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"isn't an email address","pointer":"#/email"}],"status":400}
 ## empty 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 149 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected str, found Token.Missing at byte 0"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 165 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"is missing","pointer":"#/name"},{"detail":"is missing","pointer":"#/email"}],"status":400}
 ## brace 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 140 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected a JSON value, found Token.End at byte 1"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 128 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send valid JSON: this ends too early"}],"status":400}
 ## null 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 144 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected RegisterAccount, found Token.Null at byte 0"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 133 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be an object, not null","pointer":"#"}],"status":400}
 ## array 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 148 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected RegisterAccount, found Token.OpenList at byte 0"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 135 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be an object, not a list","pointer":"#"}],"status":400}
 ## number name 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 148 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected str, found Token.Number at byte 8"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 137 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"must be text, not a number","pointer":"#/name"}],"status":400}
 ## missing 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 150 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `email`: expected str, found Token.Missing at byte 0"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 122 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"is missing","pointer":"#/email"}],"status":400}
 ## dup 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 157 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected a unique field, found Token.Str at byte 12"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 125 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"is there twice","pointer":"#/name"}],"status":400}
 ## extra 
  HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
  {"id":3}
 ## trailing 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 151 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"expected the end of the input, found Token.Other at byte 29"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 141 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send valid JSON: this breaks at line 1, column 30"}],"status":400}
 ## spaces 
  HTTP/1.1 409 Conflict | Content-Type: application/problem+json | Connection: close | Content-Length: 95 
  {"type":"/problems/email-taken","title":"Email already in use","email":"ada@x.io","status":409}
 ## bad utf8 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 145 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected str, found Token.Str at byte 8"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 102 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send UTF-8"}],"status":400}
 ## utf8 
  HTTP/1.1 201 Created | Content-Type: application/json | Connection: close | Content-Length: 8 
  {"id":4}
@@ -170,8 +170,8 @@
  HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 138 
  {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send JSON, with Content-Type: application/json"}],"status":400}
 ## type missing, no body 
- HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 149 
- {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"field `name`: expected str, found Token.Missing at byte 0"}],"status":400}
+ HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 165 
+ {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"is missing","pointer":"#/name"},{"detail":"is missing","pointer":"#/email"}],"status":400}
 ## type empty 
  HTTP/1.1 400 Bad Request | Content-Type: application/problem+json | Connection: close | Content-Length: 138 
  {"type":"/problems/invalid","title":"Invalid request","errors":[{"detail":"send JSON, with Content-Type: application/json"}],"status":400}

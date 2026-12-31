@@ -1,0 +1,265 @@
+/// What's wrong with JSON we can't read, in words for whoever sent it.
+namespace akimbo
+
+/// Nobody reads more than this, and somebody could send a million mistakes.
+priv const ENOUGH: u64 = 2000
+priv const MISSING: str = "is missing"
+priv const TWICE: str = "is there twice"
+
+/// Every mistake in it, each with where it is. `stopped` is where Blood's reader gave up: it only ever finds the first, and its words are for us.
+fn whats_wrong(text: [u8], shape: Shape, stopped: std.json.Bad) -> Invalid {
+    let start = std.json.skip_ws(text, stopped.at)
+    let search = Search { stopped: stopped.clone(), start, empty: start + 1 < text.len() && text[start] == '"' && text[start + 1] == '"' }
+    let read = std.json.Pull.new(text)
+    try { search.value(shape, mut read)?; nothing_after(text, read)? } catch { bad => return not_json(text, bad) }
+    let more = search.unexplained()
+    if more is .Some(each) { search.found.push(each) }
+    Invalid { errors: search.found }
+}
+/// Why it can't hold any fields, if it can't.
+pub fn not_an_object(text: [u8]) -> Option<Invalid> {
+    let read = std.json.Pull.new(text)
+    let kind = try { let kind = read.peek_kind()?; read.skip_value()?; nothing_after(text, read)?; kind } catch { bad => return .Some(not_json(text, bad)) }
+    if kind is .Object { .None } else { .Some(Invalid { errors: [InvalidField { at: .Some(x_pointer("")), detail: must_be("an object", kind) }] }) }
+}
+
+priv fn nothing_after(text: [u8], read: std.json.Pull) fails { std.json.Bad } {
+    if !read.at_end() { fail std.json.Bad { at: std.json.skip_ws(text, read.offset()), field: .None, expected: "the end", found: .Other } }
+}
+/// Text that isn't JSON gets one message. Whatever else is wrong with it would only follow from that.
+priv fn not_json(text: [u8], bad: std.json.Bad) -> Invalid {
+    if (try std.text.from_utf8_slice(text)).is_err() { return unreadable("send UTF-8") }
+    if bad.found is .End { return unreadable("send valid JSON: this ends too early") }
+    if bad.expected.ends_with("levels of nesting") { return unreadable("send JSON with ${bad.expected}") }
+    let place = bad.location(text)
+    unreadable("send valid JSON: this breaks at line ${place.line}, column ${place.column}")
+}
+
+// One walk over the text, beside the shape it should have
+
+priv struct Search {
+    stopped: std.json.Bad
+    /// The first sign from there on.
+    start: u64
+    /// Whether that's a text with nothing in it.
+    empty: bool
+    /// What we call the place where it stopped, once we've been there.
+    place: Option<str> = .None
+    /// Where the field belongs that it missed.
+    gap: Option<str> = .None
+    /// The steps to where we are.
+    path: Vec<str> = []
+    found: Vec<InvalidField> = []
+    said: u64 = 0
+}
+priv fn Search.here(s: Search) -> str {
+    let out = "#"
+    for each in s.path { out.push(step(each)) }
+    out
+}
+priv fn Search.stopped_here(mut s: Search) { if s.place is .None { s.place = .Some(s.here()) } }
+priv fn Search.say(mut s: Search, detail: str) {
+    let raw = s.here()
+    s.said += raw.len() + detail.len()
+    s.found.push(InvalidField { at: .Some(Pointer { raw }), detail: detail.clone() })
+}
+
+/// Reads past one value, whatever it is.
+priv fn Search.value(mut s: Search, shape: Shape, mut read: std.json.Pull) fails { std.json.Bad } {
+    if s.said > ENOUGH { return read.skip_value()? }
+    let (kind, depth) = (read.peek_kind()?, s.path.len())
+    if read.offset() == s.start { s.stopped_here() }
+    match shape {
+        .Newtype { holds, .. } => s.value(holds[0], mut read)?
+        .OrNull(inner) => if kind is .Null { read.skip_value()? } else { s.value(inner[0], mut read)? }
+        .OneOf(cases) => if !cases.all(from_blood) { read.skip_value()? } else if which(cases, read)? is .Some(i) { s.value(cases[i], mut read)? } else {
+            s.say("must be ${ways(cases)}")
+            read.skip_value()?
+        }
+        .Fields(all) if kind is .Object => s.fields(all, mut read)?
+        .Named(each) if kind is .Object => {
+            read.enter_object()?
+            while s.next_name(mut read)? is .Some(_) {
+                s.value(each[0], mut read)?
+                s.path.truncate(depth)
+            }
+        }
+        .List(each) if kind is .Array => {
+            read.enter_array()?
+            let i: u64 = 0
+            while read.next_elem_kind()? is .Some(_) {
+                s.path.push("${i}")
+                s.value(each[0], mut read)?
+                s.path.truncate(depth)
+                i += 1
+            }
+        }
+        .Choice(words) if kind is .Str => if !words.contains(read.read_str()?) { s.say("must be ${one_of(words)}") }
+        .Whole { least, most } if kind is .Number => if misfit(std.text.from_utf8_lossy(read.read_raw()?), least, most) is .Some(why) { s.say(why) }
+        .Text if kind is .Str => read.skip_value()?
+        .Fraction if kind is .Number => read.skip_value()?
+        .Truth if kind is .Bool => read.skip_value()?
+        .Anything => read.skip_value()?
+        .Text | .Whole { .. } | .Fraction | .Truth | .Choice(_) | .List(_) | .Named(_) | .Fields(_) => {
+            let wanted = match shape { .Choice(words) => one_of(words), .Named(_) => "an object", _ => shape.words() }
+            s.say(must_be(wanted, kind))
+            read.skip_value()?
+        }
+    }
+    // A type with its own way of reading may only stop after the value.
+    if read.offset() == s.stopped.at { s.stopped_here() }
+}
+/// The next name in an object. It becomes the last step of the path.
+priv fn Search.next_name(mut s: Search, mut read: std.json.Pull) -> Option<str> fails { std.json.Bad } {
+    let before = read.offset()
+    let .Some(raw) = read.next_field_key()? else { return .None }
+    let name = std.json.key_str(raw)?
+    s.path.push(name.clone())
+    // Blood's reader can stop at a name too, such as one that a strict type doesn't know.
+    if before <= s.start && s.start < read.offset() { s.stopped_here() }
+    .Some(name)
+}
+priv fn Search.fields(mut s: Search, all: Vec<ShapeField>, mut read: std.json.Pull) fails { std.json.Bad } {
+    let there: Vec<bool> = all.map({ _ => false })
+    let (depth, strange) = (s.path.len(), false)
+    read.enter_object()?
+    while s.next_name(mut read)? is .Some(name) {
+        match all.find_index({ each => each.name == name }) {
+            .Some(i) => if there[i] { s.say(TWICE); read.skip_value()? } else { there[i] = true; s.value(all[i].shape, mut read)? }
+            .None => { strange = true; s.value(.Anything, mut read)? }
+        }
+        s.path.truncate(depth)
+    }
+    for i in 0..all.len() {
+        if there[i] || !all[i].required { continue }
+        s.path.push(all[i].name.clone())
+        // A strange name may be another one for this field: `@std.Json(alias: "mail")` isn't in the schema. Then it's only missing if Blood's reader says so.
+        if !strange { s.say(MISSING) } else if s.stopped.found is .Missing && s.stopped.field == .Some(all[i].name.clone()) && (s.place is .Some(place) && holds(place, s.here())) { s.gap = .Some(s.here()) }
+        s.path.truncate(depth)
+    }
+}
+
+/// What Blood's reader stopped at, if nothing we found explains it. The shape doesn't show a `where`, or that a type is strict about names.
+priv fn Search.unexplained(s: Search) -> Option<InvalidField> {
+    let (detail, name) = (in_words(s.stopped, s.empty), (s.stopped.field ?? "").clone())
+    let .Some(place) = s.place else {
+        // A type with its own way of reading may not say where it stopped.
+        return if !s.found.is_empty() { .None } else { .Some(InvalidField { at: .None, detail: if name == "" { detail } else { "`${name}` ${detail}" } }) }
+    }
+    // If something is missing, it stopped at the object, or at the union around that.
+    let missed = if s.stopped.found is .Missing { step(name) } else { "" }
+    if s.found.any({ each => each.at is .Some(at) && (holds(at.raw, place) || holds(place, at.raw) && at.raw.ends_with(missed)) }) { return .None }
+    .Some(InvalidField { at: .Some(Pointer { raw: match s.gap { .Some(gap) => gap.clone(), .None => "${place}${missed}" } }), detail })
+}
+priv fn holds(outer: str, inner: str) -> bool { outer == inner || inner.starts_with("${outer}/") }
+
+// Unions, as Blood writes them
+
+/// A word, an object with only one field, or one with a tag. A schema written by hand may allow anything else, and then we'd only guess.
+priv fn from_blood(case: Shape) -> bool { case is .Choice(_) || tag_of(case) is .Some(_) || case is .Fields(all) && all.len() == 1 }
+/// Which case this is. It only looks ahead, so the value is still to be read.
+priv fn which(cases: Vec<Shape>, read: std.json.Pull) -> Option<u64> fails { std.json.Bad } {
+    let ahead = read
+    let kind = ahead.peek_kind()?
+    if kind is .Str {
+        let word = ahead.read_str()?
+        return cases.find_index({ each => each is .Choice(words) && words.contains(word) })
+    }
+    if !(kind is .Object) { return .None }
+    ahead.enter_object()?
+    let (found, names): (Option<u64>, u64) = (.None, 0)
+    while ahead.next_field_key()? is .Some(raw) {
+        let name = std.json.key_str(raw)?
+        let word = if ahead.peek_kind()? is .Str { ahead.read_str()? } else { ahead.skip_value()?; "" }
+        let tagged = cases.find_index({ each => tag_of(each) is .Some(tag) && tag.0 == name && tag.1 == word })
+        if tagged is .Some(_) { return tagged }
+        names += 1
+        // Without a tag, its only name says which it is.
+        found = if names > 1 { .None } else { cases.find_index({ each => tag_of(each) is .None && each is .Fields(all) && all.any({ f => f.name == name }) }) }
+    }
+    found
+}
+/// With `@std.Json(tag: "kind")` every case has a field that says which one it is.
+priv fn tag_of(case: Shape) -> Option<(str, str)> {
+    let .Fields(all) = case else { return .None }
+    for each in all { if each.shape is .Choice(words) && words.len() == 1 { return .Some((each.name.clone(), words[0].clone())) } }
+    .None
+}
+priv fn ways(cases: Vec<Shape>) -> str {
+    let (words, names, tags): (Vec<str>, Vec<str>, Vec<str>) = ([], [], [])
+    let field = ""
+    for each in cases {
+        if tag_of(each) is .Some(tag) { field = tag.0.clone(); tags.push(tag.1.clone()); continue }
+        match each {
+            .Choice(all) => for word in all { words.push(word.clone()) }
+            .Fields(all) => for f in all { names.push("`${f.name}`") }
+            .Text | .Whole { .. } | .Fraction | .Truth | .List(_) | .Named(_) | .OneOf(_) | .OrNull(_) | .Newtype { .. } | .Anything => ()
+        }
+    }
+    let out: Vec<str> = Vec.new()
+    if !words.is_empty() { out.push(one_of(words)) }
+    if !names.is_empty() { out.push("an object with only ${one_of(names)}") }
+    if !tags.is_empty() { out.push("an object whose `${field}` is ${one_of(tags)}") }
+    std.text.join(out, ", or ")
+}
+
+// The words
+
+priv fn must_be(wanted: str, found: std.json.Kind) -> str {
+    let not = match found { .Null => "null", .Bool => "true or false", .Number => "a number", .Str => "text", .Array => "a list", .Object => "an object" }
+    "must be ${wanted}, not ${not}"
+}
+priv fn one_of(words: Vec<str>) -> str {
+    let out = ""
+    for i in 0..words.len() {
+        if i > 0 { out.push(if i + 1 == words.len() { " or " } else { ", " }) }
+        out.push(words[i])
+    }
+    out
+}
+/// Blood's schema gives no limits for a 64-bit number, except that a `u64` starts at 0.
+priv fn misfit(raw: str, least: Option<i64>, most: Option<u64>) -> Option<str> {
+    if raw.contains(".") || raw.contains("e") || raw.contains("E") { return .Some("must be a whole number") }
+    let low = least ?? -9223372036854775808
+    let high = most ?? if least is .Some(_) { 18446744073709551615 } else { 9223372036854775807 }
+    let (down, up): (Option<i64>, Option<u64>) = (try std.num.parse_i64(raw), try std.num.parse_u64(raw))
+    let below = raw.starts_with("-")
+    if match down { .Some(n) => n < low, .None => below } { return .Some("must be at least ${low}") }
+    if match up { .Some(n) => n > high, .None => !below } { return .Some("must be at most ${high}") }
+    .None
+}
+
+/// For what the shape can't explain. None of Blood's own names may get through.
+priv fn in_words(stopped: std.json.Bad, empty: bool) -> str {
+    if stopped.found is .Missing { return MISSING }
+    match stopped.expected {
+        "a known field" => "isn't a field here"
+        "a unique field" => TWICE
+        "str" => "must be text"
+        "bool" => "must be true or false"
+        "f32" | "f64" | "Number" => if stopped.found is .Number { "is too large" } else { "must be a number" }
+        "u8" | "u16" | "u32" | "u64" | "i8" | "i16" | "i32" | "i64" => "must be a whole number"
+        // What starts with a small letter was written for people, by a type with its own way of reading. Otherwise it's a type's name, maybe with its rule about `self`.
+        wanted => {
+            let for_people = wanted.len() > 0 && std.text.is_ascii_lower(wanted.byte(0)) && !wanted.contains("self")
+            // Blood tells the rule for a number, but not for a text.
+            rule_in_words(wanted) ?? if for_people { "must be ${wanted}" } else if empty { "can't be empty" } else { "isn't an allowed value" }
+        }
+    }
+}
+/// A `where` comes as `Percent (1 <= self && self <= 100)`. Comparisons with a number are all we can put into words.
+priv fn rule_in_words(wanted: str) -> Option<str> {
+    let from = wanted.find("(") catch { std.NotFound {} => return .None }
+    // The text may be anybody's, and a cut in the wrong place would stop the server.
+    let rule = wanted.get_view(from + 1, wanted.len() - 1)?.to_owned()
+    let said: Vec<str> = Vec.new()
+    for each in std.text.split(rule, " && ") {
+        let parts = std.text.split(each, " ")
+        if parts.len() != 3 { return .None }
+        let (sign, number) = if parts[0] == "self" { (parts[1].clone(), parts[2].clone()) } else { (turned(parts[1]), parts[0].clone()) }
+        if !is_json_number(number) { return .None }
+        said.push(match sign { "<=" => "at most", ">=" => "at least", "<" => "less than", ">" => "more than", "!=" => "anything but", _ => return .None }.concat(" ").concat(number))
+    }
+    .Some("must be ${std.text.join(said, " and ")}")
+}
+priv fn turned(sign: str) -> str { match sign { "<=" => ">=", ">=" => "<=", "<" => ">", ">" => "<", _ => sign.clone() } }

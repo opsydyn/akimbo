@@ -1,0 +1,446 @@
+/// What callers hear when we can't read what they sent. People and agents get the same words, so most of this asks neither.
+namespace rooms.unreadable
+
+type Hundred = u8 where 1 <= self && self <= 100
+type Even = u32 where self % 2 == 0
+type Warm = f64 where self > 0.0 && self < 40.5
+type Filled = str where self.len() > 0 && self.len() < 6
+@derive(akimbo.Value)
+enum Size { Small, Medium, @std.Json(rename: "extra large") ExtraLarge }
+@derive(akimbo.Value)
+struct Line { code: str, count: u8 }
+@derive(akimbo.Value)
+enum Pay { Cash, OnAccount, Card { last4: str, year: u16 }, Points { spent: u32 } }
+@derive(akimbo.Value)
+@std.Json(tag: "by")
+enum Way { Foot, Bike { gears: u8 }, Van { plate: str } }
+@derive(akimbo.Value)
+@std.Json(deny_unknown_fields: true)
+struct Strict { a: Option<u32> }
+@derive(akimbo.Newtype)
+struct OrderId { raw: u64 }
+@derive(akimbo.Newtype)
+struct Share { raw: Hundred }
+
+/// Send an order with one of everything in it.
+@derive(akimbo.Command)
+struct SendOrder {
+    id: OrderId
+    share: Share
+    off: i32
+    far: i64
+    size: Size
+    pay: Pay
+    way: Way
+    lines: Vec<Line>
+    tags: Map<str, Vec<bool>>
+    gift: bool
+    price: f64
+    note: Option<str>
+    strict: Strict
+    even: Even
+    warm: Warm
+    name: Filled
+    any: std.json.Value
+}
+impl akimbo.Answers<bool, akimbo.Never> for SendOrder {}
+
+/// Find an order.
+@derive(akimbo.Query)
+struct FindOrder { id: OrderId }
+impl akimbo.Answers<bool, akimbo.Never> for FindOrder {}
+
+@derive(akimbo.Value)
+struct Person { @std.Json(alias: "mail") email: str, age: u8 }
+/// Write to people. `email` was once called `mail`, and old callers still say that.
+@derive(akimbo.Command)
+struct WriteTo { @std.Json(alias: "mail") email: str, first: Person, rest: Vec<Person>, count: u8 }
+impl akimbo.Answers<bool, akimbo.Never> for WriteTo {}
+
+/// An amount with a way of reading of its own. It says where it stopped in three ways: at the amount, after it, and not at all. "say x" makes it say x.
+struct Money { cents: u64 }
+impl std.Json for Money {
+    fn to_json(m: Self, mut out: [u8], mut at: u64) { std.Json.to_json(m.cents, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at<Money>(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } {
+        let from = at
+        let raw = std.Json.from_json_at<str>(bytes, mut at, depth)?
+        let .Some(cents) = in_cents(raw) else {
+            let expected = if raw.starts_with("say ") { raw[4..raw.len()].clone() } else { "an amount such as 12.50" }
+            fail std.json.Bad { at: match raw { "late" => at, "nowhere" => 1000, _ => from }, field: .None, expected, found: .Str }
+        }
+        Money { cents }
+    }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, field: .None, expected: "Money", found: .Missing } }
+}
+priv fn in_cents(raw: str) -> Option<u64> { try std.num.parse_u64(raw.replace(".", "")) }
+impl std.JsonSchema for Money { fn json_schema() -> std.json.Value { std.JsonSchema.json_schema<str>() } }
+/// Its schema is written by hand, and says it can be text, a number or one of two objects.
+struct Tip { raw: std.json.Value }
+impl std.Json for Tip {
+    fn to_json(tip: Self, mut out: [u8], mut at: u64) { std.Json.to_json(tip.raw, mut out, mut at) }
+    fn from_json(bytes: [u8], mut at: u64) -> Self fails { std.json.Bad } { std.Json.from_json_at<Tip>(bytes, mut at, 0)? }
+    fn from_json_at(bytes: [u8], mut at: u64, depth: u64) -> Self fails { std.json.Bad } { Tip { raw: std.Json.from_json_at<std.json.Value>(bytes, mut at, depth)? } }
+    fn absent() -> Self fails { std.json.Bad } { fail std.json.Bad { at: 0, field: .None, expected: "Tip", found: .Missing } }
+}
+impl std.JsonSchema for Tip { fn json_schema() -> std.json.Value { schema("{\"oneOf\":[{\"type\":\"string\"},{\"type\":\"integer\"},{\"type\":\"object\",\"properties\":{\"a\":{},\"b\":{}},\"required\":[\"a\",\"b\"]},{\"type\":\"object\",\"properties\":{\"a\":{}}}]}") } }
+priv fn schema(text: str) -> std.json.Value { std.json.decode<std.json.Value>(text) ?? .Null }
+/// Pay somebody.
+@derive(akimbo.Command)
+struct PayOut { amount: Money, @std.Json(rename: "to/whom") to: str, tip: Option<Tip> }
+impl akimbo.Answers<bool, akimbo.Never> for PayOut {}
+
+@derive(akimbo.Routes)
+enum Route { SendOrder(SendOrder), FindOrder(FindOrder), WriteTo(WriteTo), PayOut(PayOut) }
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "unreadable", version: "1" }, [
+    SendOrder.operation().post("/orders"),
+    FindOrder.operation().get("/orders/{id}"),
+    WriteTo.operation().put("/letters/{count}"),
+    PayOut.operation().post("/paid"),
+], [SendOrder.operation().tool(), WriteTo.operation().tool()])
+/// Says yes to all it can read.
+layer Agrees: akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused, akimbo.Invalid } {
+        match Route.parse(call)? { .SendOrder(c) => akimbo.always(c, true), .FindOrder(c) => akimbo.always(c, true), .WriteTo(c) => akimbo.always(c, true), .PayOut(c) => akimbo.always(c, true) }
+    }
+}
+
+priv fn mistakes(name: str, text: [u8]) -> Vec<akimbo.InvalidField> {
+    match try Route.parse(akimbo.Call { name, arguments: text }) { .Err(.Unreadable(bad)) => bad.errors, .Ok(_) | .Err(.NotSignedIn) | .Err(.NotAllowed) => [] }
+}
+/// Each mistake as "where what", and none if it can be read.
+priv fn told(name: str, text: str) -> Vec<str> { mistakes(name, text).map({ each => match each.at { .Some(at) => "${at.text()} ${each.detail}", .None => each.detail.clone() } }) }
+priv fn heard(name: str, text: str) -> str { std.text.join(told(name, text), "; ") }
+
+priv const ORDER: str = "{\"id\":7,\"share\":5,\"off\":-3,\"far\":-9,\"size\":\"Small\",\"pay\":\"Cash\",\"way\":{\"by\":\"Foot\"},\"lines\":[{\"code\":\"a\",\"count\":1},{\"code\":\"b\",\"count\":2}],\"tags\":{\"x\":[true]},\"gift\":false,\"price\":1.5,\"note\":null,\"strict\":{},\"even\":2,\"warm\":20.5,\"name\":\"Ada\",\"any\":{\"k\":[1]}}"
+/// The good order, with one part of its text swapped for another.
+priv fn with(old: str, new: str) -> str { assert ORDER.contains(old); heard("send_order", ORDER.replace(old, new)) }
+
+test "each mistake is told in plain words, with where it is" {
+    assert heard("send_order", ORDER) == ""
+    for (old, new, told) in [
+        // Numbers
+        ("\"id\":7", "\"id\":\"7\"", "#/id must be a whole number, not text")
+        ("\"id\":7", "\"id\":null", "#/id must be a whole number, not null")
+        ("\"id\":7", "\"id\":7.0", "#/id must be a whole number")
+        ("\"id\":7", "\"id\":-7", "#/id must be at least 0")
+        ("\"id\":7", "\"id\":18446744073709551616", "#/id must be at most 18446744073709551615")
+        ("\"off\":-3", "\"off\":-3000000000", "#/off must be at least -2147483648")
+        ("\"far\":-9", "\"far\":-9223372036854775809", "#/far must be at least -9223372036854775808")
+        ("\"far\":-9", "\"far\":9223372036854775808", "#/far must be at most 9223372036854775807")
+        ("\"price\":1.5", "\"price\":\"1.5\"", "#/price must be a number, not text")
+        ("\"price\":1.5", "\"price\":1e999", "#/price is too large")
+        // A range of the app's own
+        ("\"share\":5", "\"share\":0", "#/share must be at least 1 and at most 100")
+        ("\"warm\":20.5", "\"warm\":40.5", "#/warm must be more than 0.0 and less than 40.5")
+        ("\"even\":2", "\"even\":3", "#/even isn't an allowed value")
+        ("\"Ada\"", "\"\"", "#/name can't be empty"), ("\"Ada\"", "\"Adelheid\"", "#/name isn't an allowed value")
+        // Everything else
+        ("\"Ada\"", "3", "#/name must be text, not a number")
+        ("\"gift\":false", "\"gift\":\"false\"", "#/gift must be true or false, not text")
+        ("\"note\":null", "\"note\":true", "#/note must be text, not true or false")
+        ("\"Small\"", "\"small\"", "#/size must be Small, Medium or extra large")
+        ("\"Small\"", "[]", "#/size must be Small, Medium or extra large, not a list")
+        ("\"strict\":{}", "\"strict\":{\"b\":1}", "#/strict/b isn't a field here")
+        ("\"id\":7,", "", "#/id is missing")
+        ("\"id\":7", "\"id\":7,\"id\":7", "#/id is there twice")
+        // Further in
+        ("\"count\":2", "\"count\":256", "#/lines/1/count must be at most 255")
+        (",\"count\":2", "", "#/lines/1/count is missing")
+        ("{\"code\":\"b\",\"count\":2}", "7", "#/lines/1 must be an object, not a number")
+        ("{\"x\":[true]}", "{\"x\":true}", "#/tags/x must be a list, not true or false")
+        ("{\"x\":[true]}", "[true]", "#/tags must be an object, not a list")
+        ("{\"x\":[true]}", "{\"a/b ~é\":[true,1]}", "#/tags/a~1b%20~0%C3%A9/1 must be true or false, not a number")
+        // Unions
+        ("\"Cash\"", "\"Cheque\"", "#/pay must be Cash or OnAccount, or an object with only `Card` or `Points`")
+        ("\"Cash\"", "{\"Cheque\":{}}", "#/pay must be Cash or OnAccount, or an object with only `Card` or `Points`")
+        ("\"Cash\"", "\"Card\"", "#/pay must be Cash or OnAccount, or an object with only `Card` or `Points`")
+        ("\"Cash\"", "{\"Card\":{\"last4\":\"1234\",\"year\":2030},\"Points\":{\"spent\":1}}", "#/pay must be Cash or OnAccount, or an object with only `Card` or `Points`")
+        ("\"Cash\"", "{\"Points\":{\"spent\":-1}}", "#/pay/Points/spent must be at least 0")
+        ("\"Cash\"", "{\"Card\":{\"last4\":\"1234\"}}", "#/pay/Card/year is missing")
+        ("{\"by\":\"Foot\"}", "{\"by\":\"Boat\"}", "#/way must be an object whose `by` is Foot, Bike or Van")
+        ("{\"by\":\"Foot\"}", "{\"gears\":3}", "#/way must be an object whose `by` is Foot, Bike or Van")
+        ("{\"by\":\"Foot\"}", "{\"gears\":\"3\",\"by\":\"Bike\"}", "#/way/gears must be a whole number, not text")
+        ("{\"by\":\"Foot\"}", "{\"by\":\"Van\"}", "#/way/plate is missing")
+        ("{\"by\":\"Foot\"}", "{\"by\":\"Foot\",\"by\":\"Foot\"}", "#/way/by is there twice")
+    ] {
+        assert "${new}: ${with(old, new)}" == "${new}: ${told}"
+    }
+}
+
+priv fn is_bloods(detail: str) -> bool {
+    ["Token", "byte", "expected", "found", "self", "u8", "u16", "u32", "u64", "i32", "i64", "f64", "Hundred", "Even", "Warm", "Filled", "{", "}"].any({ word => detail.contains(word) })
+}
+
+/// Every value in it: where its text starts and ends, and what we call it.
+priv fn parts(mut read: std.json.Pull, path: str, mut out: Vec<(u64, u64, str)>) fails { std.json.Bad } {
+    let kind = read.peek_kind()?
+    let from = read.offset()
+    if kind is .Object {
+        read.enter_object()?
+        while true {
+            let step = if read.next_field_key()? is .Some(raw) { std.json.key_str(raw)? } else { break }
+            let inner = "${path}/${step}"
+            parts(mut read, inner, mut out)?
+        }
+    } else if kind is .Array {
+        read.enter_array()?
+        let i: u64 = 0
+        while read.next_elem_kind()? is .Some(_) {
+            let inner = "${path}/${i}"
+            parts(mut read, inner, mut out)?
+            i += 1
+        }
+    } else { read.skip_value()? }
+    out.push((from, read.offset(), path.clone()))
+}
+/// The good order with a card, a bike and nothing left out, so there's more to get wrong.
+priv fn full_order() -> str {
+    let card = ORDER.replace("\"Cash\"", "{\"Card\":{\"last4\":\"1234\",\"year\":2030}}").replace("\"Foot\"", "\"Bike\",\"gears\":3")
+    card.replace("\"note\":null", "\"note\":\"hi\"").replace("\"strict\":{}", "\"strict\":{\"a\":1}")
+}
+/// One part of it swapped for something else, and what's told about that.
+struct Swap { from: u64, to: u64, path: str, other: str, told: Vec<str> }
+priv fn swaps(order: str) -> Vec<Swap> {
+    let (all, out): (Vec<(u64, u64, str)>, Vec<Swap>) = (Vec.new(), Vec.new())
+    let read = std.json.Pull.new(order)
+    parts(mut read, "#", mut all) catch { std.json.Bad { .. } => assert false }
+    for (from, to, path) in all {
+        for other in ["null", "true", "0", "-1.5", "1e999", "123456789012345678901234567890", "\"zz\"", "[]", "[[7]]", "{}", "{\"zz\":{\"zz\":7}}", "{\"Card\":{\"year\":1},\"Points\":{}}", "{\"by\":\"Van\",\"by\":\"Bike\"}"] {
+            out.push(Swap { from, to, path: path.clone(), other: other.clone(), told: told("send_order", "${order[0..from]}${other}${order[to..order.len()]}") })
+        }
+    }
+    out
+}
+
+test "whatever part is wrong, that's where we point, and in no words of Blood's" {
+    let (order, odd, wrong): (str, Vec<str>, u64) = (full_order(), Vec.new(), 0)
+    assert heard("send_order", order) == ""
+    for each in swaps(order) {
+        if !each.told.is_empty() { wrong += 1 }
+        for said in each.told {
+            // Without a good `by`, nobody can say which `Way` it is.
+            let there = said.starts_with("${each.path} ") || said.starts_with("${each.path}/") || each.path == "#/way/by" && said.starts_with("#/way ")
+            if !there || is_bloods(said) { odd.push("${each.path} as ${each.other}: ${said}") }
+        }
+    }
+    assert odd == [] && wrong > 300
+}
+
+test "two wrong parts are told together as each is alone" {
+    let (order, odd, nth, pairs): (str, Vec<str>, u64, u64) = (full_order(), Vec.new(), 0, 0)
+    let all = swaps(order).filter({ each => !each.told.is_empty() })
+    for a in all {
+        for b in all {
+            nth += 1
+            if a.to > b.from || nth % STEP != 0 { continue }
+            // Without a good `by`, nobody looks at the rest.
+            if a.path == "#/way/by" && b.path.starts_with("#/way/") { continue }
+            pairs += 1
+            let both = told("send_order", "${order[0..a.from]}${a.other}${order[a.to..b.from]}${b.other}${order[b.to..order.len()]}")
+            let alone = a.told.clone()
+            for each in b.told { alone.push(each.clone()) }
+            for each in both { if !alone.contains(each) { odd.push("${a.path} as ${a.other}, ${b.path} as ${b.other}: ${each}") } }
+            for each in alone { if !both.contains(each) && !only_blood_knows(each, a.other) && !only_blood_knows(each, b.other) { odd.push("${a.path} as ${a.other}, ${b.path} as ${b.other}: not ${each}") } }
+        }
+    }
+    assert odd == [] && pairs > 1000
+}
+/// Blood's reader stops at the first mistake, so what nobody else knows comes one at a time: a rule of the app's own, and what's missing beside a name that isn't in the schema.
+priv fn only_blood_knows(said: str, other: str) -> bool {
+    ["at least 1 and", "more than 0.0", "isn't an allowed", "isn't a field", "is too large"].any({ word => said.contains(word) }) || said.ends_with("is missing") && other != "{}"
+}
+/// Only some of the pairs each time. All of them take several seconds.
+priv const STEP: u64 = 41
+
+test "however badly damaged it arrives, there's an answer in our words" {
+    let (seed, wrong, odd): (u64, u64, Vec<str>) = (20261231, 0, Vec.new())
+    let signs: [u8] = "{}[]\",:\\0123456789.-+eEtfnu /~%\n"
+    let order = full_order()
+    for round in 0..ROUNDS {
+        let text = std.bytes.of_str(order)
+        for _ in 0..1 + round % 4 {
+            if text.is_empty() { break }
+            // The numbers needn't be good, only different.
+            seed = (seed * 1103515245 + 12345) % 2147483648
+            let (what, at, sign) = (seed / 65536 % 4, seed / 7 % text.len(), signs[seed / 1024 % signs.len()])
+            match what {
+                0 => text[at] = sign
+                1 => { let _ = text.remove(at)? }
+                2 => text.insert(at, sign)?
+                _ => if round % 50 == 0 { text.truncate(at + 1) } else { text[at] = (seed / 4096 % 256).to_u8() }
+            }
+        }
+        match try Route.parse(akimbo.Call { name: "send_order", arguments: text }) {
+            .Ok(_) => ()
+            .Err(.Unreadable(bad)) => {
+                wrong += 1
+                if bad.errors.is_empty() || bad.errors.any({ each => is_bloods(each.detail) }) { odd.push("${std.text.from_utf8_lossy(text)}: ${bad}") }
+            }
+            .Err(.NotSignedIn) | .Err(.NotAllowed) => odd.push("refused")
+        }
+    }
+    assert odd == [] && wrong > ROUNDS / 2
+}
+priv const ROUNDS: u64 = 5000
+
+test "what's right is never called wrong, however close it comes" {
+    for (id, off, far, count, share) in [("0", "-2147483648", "-9223372036854775808", "0", "1"), ("18446744073709551615", "2147483647", "9223372036854775807", "255", "100")] {
+        let order = ORDER.replace("\"id\":7", "\"id\":${id}").replace("\"off\":-3", "\"off\":${off}").replace("\"far\":-9", "\"far\":${far}").replace("\"count\":2", "\"count\":${count}").replace("\"share\":5", "\"share\":${share}")
+        assert heard("send_order", order) == ""
+        assert heard("send_order", order.replace("\"gift\":false", "\"gift\":0")) == "#/gift must be true or false, not a number"
+    }
+}
+
+test "every mistake is told at once" {
+    assert heard("write_to", "{}") == "#/email is missing; #/first is missing; #/rest is missing; #/count is missing"
+    let bad = ORDER.replace("\"count\":1", "\"count\":\"1\"").replace("\"gift\":false", "\"gift\":0")
+    assert heard("send_order", bad.replace("\"id\":7,", "")) == "#/lines/0/count must be a whole number, not text; #/gift must be true or false, not a number; #/id is missing"
+    // Only Blood's reader knows a range of the app's own, and it stops at the first mistake. So one can be told, and `even` has to wait.
+    assert heard("send_order", bad.replace("\"share\":5", "\"share\":101").replace("\"even\":2", "\"even\":3"))
+        == "#/lines/0/count must be a whole number, not text; #/gift must be true or false, not a number; #/share must be at least 1 and at most 100"
+}
+
+test "what isn't what it should be at all is pointed at as a whole" {
+    for (text, told) in [("null", "null"), ("[]", "a list"), ("3", "a number"), (" \"x\"", "text"), ("false", "true or false")] { assert heard("send_order", text) == "# must be an object, not ${told}" }
+}
+
+test "text that isn't JSON is told apart, with the place where it breaks" {
+    for (text, told) in [
+        ("{\"id\":7", "send valid JSON: this ends too early"), ("{\"id\":\"7", "send valid JSON: this ends too early"), ("", "send valid JSON: this ends too early")
+        ("{\"id\":7}x", "send valid JSON: this breaks at line 1, column 9"), ("{\"id\":7}{}", "send valid JSON: this breaks at line 1, column 9"), ("{\"id\":007}", "send valid JSON: this breaks at line 1, column 7")
+        ("{id:7}", "send valid JSON: this breaks at line 1, column 2"), ("{\n  \"id\": 7,\n}", "send valid JSON: this breaks at line 3, column 1")
+        // Whatever else is wrong with it, that comes first.
+        ("{\"id\":\"x\",\"id\":", "send valid JSON: this ends too early")
+    ] { assert heard("send_order", text) == told }
+    let deep = ""
+    for _ in 0..200 { deep.push("[") }
+    for _ in 0..200 { deep.push("]") }
+    assert heard("send_order", deep) == "send JSON with at most 128 levels of nesting"
+    let odd = std.bytes.Bytes.with_capacity(16)
+    odd.push_str("{\"id\":\""); odd.push_byte(255); odd.push_str("\"}")
+    assert akimbo.Invalid { errors: mistakes("send_order", odd.view_of()) } == akimbo.unreadable("send UTF-8")
+}
+
+test "a second name for a field is never held against anybody" {
+    let ann = "{\"mail\":\"a@x.io\",\"age\":9}"
+    assert heard("write_to", "{\"mail\":\"a@x.io\",\"first\":${ann},\"rest\":[${ann}],\"count\":1}") == ""
+    // Only `count` is wrong here, although `email` is nowhere to be seen.
+    assert heard("write_to", "{\"mail\":\"a@x.io\",\"first\":${ann},\"rest\":[${ann}],\"count\":\"1\"}") == "#/count must be a whole number, not text"
+    assert heard("write_to", "{\"mail\":7,\"first\":${ann},\"rest\":[],\"count\":1}") == "#/mail must be text"
+    assert heard("write_to", "{\"mail\":\"a\",\"email\":\"b\",\"first\":${ann},\"rest\":[],\"count\":1}") == "#/email is there twice"
+    // Beside a name we don't know, only what Blood's reader misses is certain. It's the outer `email` that isn't there, or the last one in the list.
+    assert heard("write_to", "{\"nail\":\"a@x.io\",\"first\":${ann},\"rest\":[${ann}],\"count\":1}") == "#/email is missing"
+    assert heard("write_to", "{\"mail\":\"a@x.io\",\"first\":${ann},\"rest\":[${ann},{\"nail\":\"a\",\"age\":9}],\"count\":1}") == "#/rest/1/email is missing"
+    assert with("\"Cash\"", "{\"Card\":{\"last4\":\"1234\",\"yaer\":2030}}") == "#/pay/Card/year is missing"
+}
+
+test "a type with a way of reading of its own is quoted, not explained" {
+    assert heard("pay_out", "{\"amount\":\"12.50\",\"to/whom\":\"Ada\"}") == ""
+    assert heard("pay_out", "{\"amount\": \"lots\",\"to/whom\":3}") == "#/to~1whom must be text, not a number; #/amount must be an amount such as 12.50"
+    for gap in ["", " "] { assert heard("pay_out", "{\"amount\":${gap}\"late\"${gap},\"to/whom\":\"Ada\"}") == "#/amount must be an amount such as 12.50" }
+    assert heard("pay_out", "{\"to/whom\":\"Ada\",\"amount\":\"late\"}") == "#/amount must be an amount such as 12.50"
+    assert heard("pay_out", "{\"amount\":\"nowhere\",\"to/whom\":\"Ada\"}") == "`amount` must be an amount such as 12.50"
+    assert heard("pay_out", "{\"amount\":3,\"to/whom\":\"Ada\"}") == "#/amount must be text, not a number"
+}
+
+test "a schema written by hand can allow more than one kind" {
+    let whole = akimbo.Shape.Whole { least: .None, most: .None }
+    for (text, shape) in [
+        ("{\"type\":[\"string\",\"integer\"]}", akimbo.Shape.OneOf([.Text, whole.clone()])), ("{\"anyOf\":[{\"type\":\"string\"},{\"type\":\"integer\"}]}", .OneOf([.Text, whole.clone()]))
+        ("{\"type\":[\"null\",\"string\",\"integer\"]}", .OrNull([.OneOf([.Text, whole.clone()])])), ("{\"type\":[\"string\",\"null\"]}", .OrNull([.Text])), ("{\"type\":[\"string\"]}", .Text)
+        ("{\"const\":5}", .Anything), ("{\"type\":[]}", .Anything), ("{}", .Anything)
+    ] { assert akimbo.Shape.of(schema(text)) == shape }
+    for tip in ["3", "\"3\"", "{\"a\":1}", "null"] { assert heard("pay_out", "{\"amount\":\"12.50\",\"to/whom\":3,\"tip\":${tip}}") == "#/to~1whom must be text, not a number" }
+}
+
+test "whatever such a type says, it can't break the answer or give a type's name away" {
+    for (said, told) in [
+        ("an even number", "must be an even number"), ("Hundred (1 <= self)", "must be at least 1"), ("Hundred (self != 0 && 9 > self)", "must be anything but 0 and less than 9")
+        ("hundred (1 <= self && self <= 100)", "must be at least 1 and at most 100"), ("hundred (even(self))", "")
+        ("Hundred", ""), ("Hundred (self <= other)", ""), ("Hundred (even(self))", ""), ("Hundred ()", ""), ("Hundred (", ""), ("(", ""), ("()", ""), (")(", ""), ("", ""), (" ", ""), ("`,`", ""), ("Preis (in €", ""), ("€", "")
+    ] { assert "${said}: ${heard("pay_out", "{\"amount\":\"say ${said}\",\"to/whom\":\"Ada\"}")}" == "${said}: #/amount ${if told == "" { "isn't an allowed value" } else { told }}" }
+}
+
+test "a million mistakes don't make a long answer" {
+    let lines = "3"
+    for _ in 0..5000 { lines.push(",3") }
+    let said = with("[{\"code\":\"a\",\"count\":1},{\"code\":\"b\",\"count\":2}]", "[${lines}]")
+    assert said.starts_with("#/lines/0 must be an object, not a number; #/lines/1 must") && said.len() < 2200
+}
+
+priv const JSON: str = "Content-Type: application/json\r\n"
+/// The mistakes in an answer, as callers get them.
+priv fn errors_in(answer: str) -> str {
+    let problem = std.json.Value.parse(answer) catch { std.json.Bad { .. } => return answer.clone() }
+    match problem.get_view("errors") { .Some(errors) => errors.encode(), .None => answer.clone() }
+}
+priv fn over_http(method: http.Method, path: str, body: str) -> str needs { std.sys.Stdio } {
+    provide { Agrees, akimbo.Server(API) } { errors_in(std.text.from_utf8_lossy(http.call(method, path, JSON, body).body.as_bytes())) }
+}
+/// `http.call` only sends text.
+priv fn put_bytes(path: str, body: [u8]) -> str needs { std.sys.Stdio } {
+    let (rx, tx, scan) = (std.bytes.Bytes.with_capacity(512), std.bytes.Bytes.with_capacity(512), 0u64)
+    rx.push_str("PUT ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\n${JSON}Content-Length: ${body.len()}\r\n\r\n")
+    rx.push_bytes(body)
+    provide { Agrees, akimbo.Server(API) } {
+        let .Ok(router) = try http.compile_app() else { return "" }
+        if http.next_request(rx.view_of(), mut scan, 65536) is http.Parsed.Whole { req } {
+            let whole = http.Request.from_wire(req, move rx)
+            let _ = http.response_service(router, mut whole, b"", mut tx)
+        }
+    }
+    std.text.from_utf8_lossy(tx.view_of())
+}
+priv fn over_mcp(name: str, arguments: str) -> str needs { std.sys.Stdio } {
+    let head = "${JSON}MCP-Protocol-Version: 2026-07-28\r\nMcp-Method: tools/call\r\nMcp-Name: ${name}\r\n"
+    let about = "\"_meta\":{\"io.modelcontextprotocol/protocolVersion\":\"2026-07-28\",\"io.modelcontextprotocol/clientCapabilities\":{}}"
+    let body = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"${name}\",\"arguments\":${arguments},${about}}}"
+    let answer = provide { Agrees, akimbo.Server(API) } { std.text.from_utf8_lossy(http.call(.Post, "/mcp", head, body).body.as_bytes()) }
+    errors_in(text_in(answer) catch { std.json.Bad { .. } | std.NotFound {} => answer.clone() })
+}
+/// What the agent reads.
+priv fn text_in(answer: str) -> str fails { std.json.Bad, std.NotFound } {
+    std.json.Value.parse(answer)?.get("result")?.get("content")?.at(0)?.get("text")?.as_str() ?? answer.clone()
+}
+
+test "people and agents hear the same" {
+    provide { std.sys.Stdio.Null } {
+        for (old, new) in [("\"id\":7", "\"id\":\"7\""), ("\"id\":7,", ""), ("\"share\":5", "\"share\":0"), ("\"Cash\"", "{\"Card\":{}}"), ("{\"x\":[true]}", "{\"a/b é\":[1,2]}")] {
+            let order = ORDER.replace(old, new)
+            let heard = over_http(.Post, "/orders", order)
+            assert heard.starts_with("[{\"detail\":\"") && heard.contains("\"pointer\":\"#/") && heard == over_mcp("send_order", order)
+        }
+    }
+}
+
+test "a body that adds to the path is told about as it was sent" {
+    let letter = "{\"email\":\"a@x.io\",\"first\":{\"email\":\"b@x.io\",\"age\":9},\"rest\":[]}"
+    provide { std.sys.Stdio.Null } {
+        assert over_http(.Put, "/letters/3", letter) == "true"
+        for (body, told) in [
+            ("[]", "[{\"detail\":\"must be an object, not a list\",\"pointer\":\"#\"}]")
+            (" null", "[{\"detail\":\"must be an object, not null\",\"pointer\":\"#\"}]")
+            ("{\"email\":1} {}", "[{\"detail\":\"send valid JSON: this breaks at line 1, column 13\"}]")
+            ("\n{\n  \"email\" 1}", "[{\"detail\":\"send valid JSON: this breaks at line 3, column 11\"}]")
+            ("{\"email\":", "[{\"detail\":\"send valid JSON: this ends too early\"}]"), ("{\"email\":\"}", "[{\"detail\":\"send valid JSON: this ends too early\"}]")
+            ("x\"email\":1y", "[{\"detail\":\"send valid JSON: this breaks at line 1, column 1\"}]")
+            (letter.replace("9", "\"9\""), "[{\"detail\":\"must be a whole number, not text\",\"pointer\":\"#/first/age\"}]")
+            (letter.replace("[]", "[],\"count\":3"), "[{\"detail\":\"is there twice\",\"pointer\":\"#/count\"}]")
+            ("", "[{\"detail\":\"is missing\",\"pointer\":\"#/email\"},{\"detail\":\"is missing\",\"pointer\":\"#/first\"},{\"detail\":\"is missing\",\"pointer\":\"#/rest\"}]")
+        ] { assert "${body}: ${over_http(.Put, "/letters/3", body)}" == "${body}: ${told}" }
+        let odd = std.bytes.Bytes.with_capacity(64)
+        odd.push_str(letter.replace("[]}", "[],\"")); odd.push_byte(255); odd.push_str("\":1}")
+        assert put_bytes("/letters/3", odd.view_of()).contains("\"errors\":[{\"detail\":\"send UTF-8\"}]")
+        // Nobody asks for a body here, so nobody looks at it.
+        assert over_http(.Get, "/orders/3", "junk") == "true"
+        assert over_http(.Get, "/orders/abc", "junk") == "[{\"detail\":\"must be a whole number, not text\",\"pointer\":\"#/id\"}]"
+        // An address has only text, so what isn't a number there is told as text.
+        for (count, told) in [("abc", ", not text"), ("007", ", not text"), ("+7", ", not text"), ("NaN", ", not text"), ("7.0", ""), ("7e0", "")] {
+            assert "${count}: ${over_http(.Put, "/letters/${count}", letter)}" == "${count}: [{\"detail\":\"must be a whole number${told}\",\"pointer\":\"#/count\"}]"
+        }
+        for (count, told) in [("-1", "at least 0"), ("256", "at most 255"), ("99999999999999999999", "at most 255")] {
+            assert "${count}: ${over_http(.Put, "/letters/${count}", letter)}" == "${count}: [{\"detail\":\"must be ${told}\",\"pointer\":\"#/count\"}]"
+        }
+    }
+}

@@ -259,7 +259,7 @@ priv fn name_of(s: std.meta.Schema, ty: std.meta.Ty) -> str {
 priv fn x_query() -> Purpose { .Query }
 priv fn x_command() -> Purpose { .Command }
 priv fn x_name(raw: str, type_: str) -> OperationName { OperationName { raw: raw.clone(), type_: type_.clone() } }
-pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#/${name}" } } }
+pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#${step(name)}" } } }
 priv fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }
 /// The schema of what a newtype holds, under the newtype's name and with its own comment.
 priv fn x_titled(schema: std.json.Value, name: str, about: str) -> std.json.Value {
@@ -276,7 +276,7 @@ priv fn x_outside(bytes: [u8], from: u64, what: str) -> std.json.Bad {
     let found = if at < bytes.len() { std.json.lex(bytes, mut end) } else { std.json.Token.Missing }
     std.json.Bad { at, field: .None, expected: what.clone(), found }
 }
-priv fn x_argument<Q: std.Json>(call: Call) -> Q fails { Refused } {
-    std.json.decode_bytes<Q>(call.arguments) catch { bad => fail Refused.Unreadable(unreadable(bad.format())) }
+priv fn x_argument<Q: std.Json + std.JsonSchema>(call: Call) -> Q fails { Refused } {
+    std.json.decode_bytes<Q>(call.arguments) catch { bad => fail Refused.Unreadable(whats_wrong(call.arguments, Shape.of(std.JsonSchema.json_schema<Q>()), bad)) }
 }
 priv fn x_unknown<Route>(call: Call) -> Route fails { Refused } { fail Refused.Unreadable(unreadable("there is no operation called ${call.name}")) }

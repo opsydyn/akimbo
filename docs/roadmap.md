@@ -49,9 +49,9 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, and a token from a real sign-in service: GitHub's, for a CI run.
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, a real token that GitHub signs for a CI run, and a morning run with Blood's latest release.
 
-1. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
+1. **The move to Blood v0.0.28.** On 31 December 2026 everything passed with it, without a change. So `./setup --newest` and new version numbers in the docs are all it takes. It also has a TLS for Linux, macOS and Windows, `tls.awslc`, that an app could choose instead of `tls.Unaudited`. We haven't tried that one.
 
 These can wait:
 
@@ -99,6 +99,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Record and replay: turn a request into a test that needs no database (prototype: `akimbo.Recordable`)
 - [x] Probe: try an operation as different callers without starting a server (prototype: `akimbo.probe`)
 - [x] Contract comparison: show which changes would break existing clients, and run it in CI (prototype: `akimbo.changes`)
+- [x] Every morning, the whole check with Blood's latest release (`.github/workflows/newest-blood.yml`)
 
 ### 5. Fast
 

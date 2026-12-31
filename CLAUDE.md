@@ -45,7 +45,7 @@ blood lint
 - **An allocation budget:** raise it only with a reason. To find the cause: `blood profile accounts.main --alloc --lines`.
 - **A grant in `workspace.blood`, or `caps` in a `package.blood`:** it widens what a dependency may touch. Ask first.
 - **A release:** follow "A release" in `docs/monorepo-plan.md`. Ask before publishing one, and never move a tag.
-- **A newer Blood:** the README's steps stay with the last release. Only the next release changes them.
+- **A newer Blood:** `./setup --newest` moves your checkout to it. The README's steps stay with the last release. Only the next release changes them.
 - **A decision:** update `docs/monorepo-plan.md` in the same commit.
 
 ## Traps

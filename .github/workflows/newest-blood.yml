@@ -1,0 +1,21 @@
+name: Newest Blood
+# The whole check, every morning, with Blood's latest release instead of the one we're pinned to. It may fail, and nothing waits for it.
+on:
+  schedule: [{ cron: "23 5 * * *" }]
+  workflow_dispatch:
+  # Shows what a change to this run does, before it's merged.
+  pull_request: { paths: [.github/workflows/newest-blood.yml, setup] }
+permissions:
+  contents: read
+jobs:
+  newest-blood:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    # A red run in the morning gets noticed. In a pull request it would only be in the way.
+    continue-on-error: ${{ github.event_name == 'pull_request' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - run: ./setup --newest
+      - run: ./check

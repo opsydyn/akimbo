@@ -315,7 +315,7 @@ Limits: no retries, no caching and no streaming. Pass a `signal` for a time limi
 Built. `API.documented()` shows ours at `/docs`, and `API.documented(.Scalar)` shows Scalar. The look is a hall in a 90s first-person shooter, but every joke has a job:
 
 - **A door for each operation.** Wood only looks, iron changes something, and a hatch is for agents alone. You ask by shooting the door or with Send, and walk to another by clicking on it.
-- **The door shows what happened,** and stays that way. It opens on a 200 and is bricked up on a 404. A refusal leaves holes in it, a wrong request holes beside it, and a 500 blood. If nobody answers, the torches go out.
+- **The door shows what happened,** and stays that way. It opens on a 200 and is bricked up on a 404. A refusal leaves holes in it, a wrong request holes beside it, and a 500 blood. If nobody answers, the torches go out. A beam over the answer looks the same, so you see it further down the page too.
 - **Two guns, one for each hand.** The left asks over HTTP, the right as an agent. With both, the page says whether they got the same answer. For a command it warns that it happens twice.
 - **A padlock means it needs a token.** Click it to put yours in. If your token isn't enough, the padlock stays on.
 - **A bar at the bottom,** with the status, the time, the key you hold, and how many of the operation's failures you've seen. The start page counts them for the whole API.

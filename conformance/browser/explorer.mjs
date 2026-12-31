@@ -45,6 +45,7 @@ try {
   await http.click()
   assert.equal(await send.textContent(), "Send both")
   assert.match(await page.locator(".ask .told").textContent(), /twice/)
+  const untouched = await page.evaluate(() => crypt.beam("command", "stopped", "POST").toDataURL()), beams = new Set([untouched]), beam = async () => beams.add(await page.locator(".beam").first().evaluate((it) => it.toDataURL()))
   for (const [who, on, ...expected] of [
     ["", "Locked. It wants a token.", "401", "HTTP: NotSignedIn", "Agent: NotSignedIn"],
     ["guest", "Your key doesn't fit. It wants staff.", "403", "HTTP: NotAllowed", "Agent: NotAllowed"],
@@ -53,10 +54,11 @@ try {
   ]) {
     await token.fill(who)
     assert.deepEqual(await ask(), expected)
-    await agree(on)
+    await agree(on); await beam()
   }
   await pick("close_room", { why: "" })
-  assert.deepEqual((await ask()).slice(0, 3), ["400", "HTTP: Invalid", "Agent: Invalid"])
+  assert.deepEqual((await ask()).slice(0, 3), ["400", "HTTP: Invalid", "Agent: Invalid"]); await beam()
+  assert.equal(beams.size, 5, "what became of the door shows over the answer too: a padlock, blood, light, or a shot in the wall")
   assert.equal(await page.locator("#close_room-why + .told").textContent(), "is missing", "a mistake shows at its field")
   assert.equal(await page.locator(".tally output").textContent(), "3/3")
   assert.equal(await page.locator("#close_room .seen").count(), 3)
@@ -167,7 +169,7 @@ try {
   // Calm mode is remembered
   await page.reload()
   assert(await hall.isHidden() && await page.locator(".face").isHidden() && await page.locator(".loud").isHidden())
-  await pick("list_rooms"); await ask(); assert.match(await verdict.textContent(), /^It worked: 200 in \d+ ms\.$/, "in plain words")
+  await pick("list_rooms"); await ask(); assert.match(await verdict.textContent(), /^It worked: 200 in \d+ ms\.$/, "in plain words"); assert(await page.locator(".beam").isHidden())
 
   // On a phone nothing sticks out, and a first tap says what a second would change
   const phone = await browser.newPage({ viewport: { width: 360, height: 700 }, isMobile: true, hasTouch: true }), sent = []
@@ -185,7 +187,7 @@ try {
   const still = await browser.newPage({ reducedMotion: "reduce" }), door = still.locator(".scene canvas"), look = () => door.evaluate((it) => it.toDataURL())
   const light = () => door.evaluate((it) => it.getContext("2d").getImageData(it.width / 2 - 8, it.height * .66, 16, 8).data.reduce((all, each, i) => i % 4 === 3 ? all : all + each, 0))
   await still.goto(`${at}/docs#list_rooms`); await still.waitForTimeout(300); const [first, shut] = [await look(), await light()]; await still.waitForTimeout(500); assert.equal(await look(), first)
-  await door.click(); await still.locator(".answer").waitFor(); assert(await light() > shut * 2, "the door opens, and there's light behind it")
+  await door.click(); await still.locator(".answer").waitFor(); await still.waitForTimeout(100); assert(await light() > shut * 2, "the door opens, and there's light behind it")
   const plain = await (await browser.newContext({ javaScriptEnabled: false })).newPage()
   await plain.goto(`${at}/docs`)
   assert.equal(await plain.locator("section:visible").count(), 9)

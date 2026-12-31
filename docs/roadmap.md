@@ -42,17 +42,16 @@ Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public a
 Known gaps:
 
 - If JSON has another name for a field, with `@std.Json(rename: ...)`, an app's own check still points at the name in Blood.
-- We've fetched the keys of real sign-in services, but never checked a real one's token.
+- The only real sign-in service whose tokens we've checked is GitHub's, for CI runs. We haven't tried one where people sign in.
 - The cryptography underneath hasn't been audited.
 
 `handoff.md` lists what has never been tried.
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, and a first release.
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, and a token from a real sign-in service: GitHub's, for a CI run.
 
-1. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
-2. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
+1. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
 
 These can wait:
 
@@ -81,6 +80,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Agents find out by themselves where to sign in: protected resource metadata (RFC 9728), proven with the official MCP client (prototype)
 - [x] A ready-made `SignIn` for JWTs signed with RS256, ES256 or EdDSA (prototype: `akimbo.Jwt`)
 - [x] Fetch the service's keys, and fetch them again when they change, without anyone waiting (prototype: `akimbo.SignedBy` and `akimbo.serve`)
+- [x] A token from a real sign-in service, checked in CI: GitHub's (`conformance/real_token.py`)
 - [x] `insufficient_scope`, so an agent learns which scopes to ask for next, proven with the official MCP client (prototype: `Caller.scopes`)
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
 - [x] CORS, including preflight for QUERY, proven in a real browser (prototype: `API.open_to(sites)`)

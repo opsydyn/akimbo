@@ -111,6 +111,8 @@ You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. Th
 
 `akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
+A CI run can sign in too, with no secret to keep. GitHub signs a token for any job with `id-token: write`, so let your API follow `https://token.actions.githubusercontent.com`. Our own CI tests that. **Any repository on GitHub can get a token for your address.** So let `from_claims` compare `claims.subject` with [how GitHub writes yours](https://docs.github.com/en/actions/reference/security/oidc), such as `repo:you@1/yours@2:`, up to and including that last colon. These tokens carry no scopes.
+
 ## When a request is wrong
 
 Whoever sent it hears what's wrong in plain words, with a pointer to each place, and nearly always all of it at once. There's nothing to write for that, and agents hear the same:

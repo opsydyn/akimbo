@@ -254,7 +254,7 @@ Known limits:
 - `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart, or use `akimbo.SignedBy`.
 - **You can't swap the cryptography that checks tokens.** Blood's replaceable `crypto.Crypto` has Ed25519, but neither RS256 nor ES256, which most services sign with. Moving one of the three would look as if your choice covered them all. When it has all three, `Check.accepts` can move.
 - **A key the service withdraws works for up to an hour more,** or a day if we can't reach the service.
-- **Fetching keys rests on Blood's own HTTPS client,** which hasn't been audited either. Tried by hand on 30 December 2026 with v0.0.27: it fetched the keys of Google's and GitHub's real services, and refused a certificate nobody vouched for. `./check` uses plain `http` on this machine. A real service's token hasn't been tried.
+- **Fetching keys rests on Blood's own HTTPS client,** which hasn't been audited either. Tried by hand on 30 December 2026 with v0.0.27: it fetched the keys of Google's and GitHub's real services, and refused a certificate nobody vouched for. `./check` uses plain `http` on this machine. CI also checks a real token from GitHub, with keys it fetches over `https`.
 - `http.Client.Host` won't call a private address, so a sign-in service inside your own network needs an `http.ClientFetch` that may.
 - **Your own web app has to be named too,** even at the same address as the API, because browsers say which page a command comes from. Forget it and its commands get a 403.
 - **No scope includes another.** If `admin` should cover `staff`, the token must list both.
@@ -342,6 +342,8 @@ Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because B
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
 15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked. The README, `CHANGELOG.md` and the package name the same version
+
+One thing only CI can do. `conformance/real_token.py` asks GitHub for a token that vouches for the run, and `rooms` tells it who it is, as a person and as an agent. A token made for another address, or changed on the way, gets a 401. Decided on 31 December 2026: that's a job of its own, the only one with `id-token: write`. Every program in a job may use its permissions, so nothing from npm runs in it.
 
 On the roadmap: a regular run against the newest Blood, allowed to fail.
 

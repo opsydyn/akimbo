@@ -88,10 +88,10 @@ test "our page has one box for it, and offers what there is to pick from" {
     provide { std.sys.Stdio.Null } {
         let page = heard(.Get, "/docs", "")
         for line in [
-            "<select data-fills=\"how_busy-all\"><option value=\"&quot;Today&quot;\">&quot;Today&quot;</option><option value=\"&quot;ThisWeek&quot;\">&quot;ThisWeek&quot;</option></select>"
+            "<label for=\"how_busy-which\">Which one</label><select id=\"how_busy-which\" data-fills=\"how_busy-all\"><option value=\"&quot;Today&quot;\">&quot;Today&quot;</option><option value=\"&quot;ThisWeek&quot;\">&quot;ThisWeek&quot;</option></select>"
             "<textarea id=\"how_busy-all\" data-in=\"all\" data-kind=\"json\" rows=\"2\" required>&quot;Today&quot;</textarea>"
-            "<label>As JSON <small>{ [key: string]: string }, in the body</small><textarea id=\"label_things-all\""
-            "<label>As JSON <small>ThingId, in the body</small><textarea id=\"follow_thing-all\" data-in=\"all\" data-kind=\"json\" data-brand=\"ThingId\" rows=\"2\" required>0</textarea>"
+            "<label for=\"label_things-all\">As JSON <small>{ [key: string]: string }, in the body</small></label><textarea id=\"label_things-all\""
+            "<label for=\"follow_thing-all\">As JSON <small>ThingId: a whole number, 0 or more, in the body</small></label><textarea id=\"follow_thing-all\" data-in=\"all\" data-kind=\"json\" data-brand=\"ThingId\" rows=\"2\" required>0</textarea>"
         ] { assert page.contains(line) }
     }
 }

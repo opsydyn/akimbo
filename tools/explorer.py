@@ -11,7 +11,8 @@ def blood(text): return '"' + text.replace("\\", "\\\\").replace('"', '\\"').rep
 
 files = {
     "STYLE": (HERE / "page.css").read_text().replace("@JERSEY@", data("jersey.woff2", "font/woff2")),
-    "CODE": (HERE / "page.js").read_text().replace("@GUN@", data("gun.png", "image/png")),
+    # One script, with the hall first because the page uses it
+    "CODE": ((HERE / "crypt.js").read_text() + (HERE / "page.js").read_text()).replace("@GUN@", data("gun.png", "image/png")),
     "LOGO": data("word.png", "image/png"),
     "ICON": data("icon.png", "image/png"),
 }

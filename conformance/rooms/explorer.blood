@@ -6,7 +6,7 @@ namespace rooms.explorer
 /// More about it, with a </section> in it.
 @derive(akimbo.Query)
 struct Odd { page: Option<bool>, half: f64, id: rooms.newtypes.Id }
-/// Tell a secret.
+/// Tell a ` secret.
 @derive(akimbo.Command)
 struct Whisper { words: Vec<str> }
 @derive(akimbo.Problems)
@@ -19,7 +19,7 @@ impl akimbo.Caller for Friend {
     fn scopes() -> Vec<akimbo.Scope> { [akimbo.Scope.of("secrets:hear"), akimbo.Scope.of("secrets:tell")] }
     fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Friend {}) }
 }
-/// Borrow some sugar.
+/// Borrow some `sugar <b>`.
 @derive(Copy, akimbo.Command)
 struct Borrow { spoons: u32 }
 impl akimbo.Answers<u32, akimbo.Never> for Borrow {}
@@ -35,6 +35,10 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "a<b", version:
     Borrow.operation().post("/sugar"),
 ], [Whisper.operation().tool()])
 
+@derive(akimbo.Routes)
+enum Alone { Odd(Odd) }
+const ALONE: akimbo.Table = akimbo.table<Alone>(akimbo.App { name: "alone", version: "1" }, [Odd.operation().get("/odd/{id}")], [])
+
 layer Quiet: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("nothing here") } }
 priv fn shown(table: akimbo.Table, path: str) -> str needs { std.sys.Stdio } {
     provide { NoOne, Quiet, akimbo.Guarded(table) } { std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) }
@@ -49,23 +53,38 @@ test "our page says everything the table knows, safely" {
         let page = shown(API.documented(), "/docs")
         for line in [
             "<h1>a&lt;b</h1>"
-            "<h2>Which &lt;b&gt;one&lt;/b&gt; &amp; &quot;why&quot;?</h2>\n<p class=\"about\">More about it, with a &lt;/section&gt; in it.</p>\n<p class=\"address\"><b>GET</b> /odd/{id}</p>\n<p class=\"address\">or <b>QUERY</b> /odd/{id}</p>\n<p class=\"who\">Open to anyone.</p>"
+            "<h2>Which &lt;b&gt;one&lt;/b&gt; &amp; &quot;why&quot;?</h2>\n<p class=\"about\">More about it, with a &lt;/section&gt; in it.</p>\n<p class=\"address\"><b>GET</b> /odd/{id}</p>\n<p class=\"address\">or <b>QUERY</b> /odd/{id}</p>\n<p class=\"who\"><span data-kind=\"query\">A query: it only looks.</span> Open to anyone.</p>"
+            "<h2>Borrow some <code>sugar &lt;b&gt;</code>.</h2>"
+            "<h2>Tell a ` secret.</h2>"
             "<option value=\"\">Leave out</option><option>true</option><option>false</option>"
-            "id <small>Id, in the path</small><input id=\"odd-id\" name=\"id\" data-in=\"path\" data-brand=\"Id\" required"
+            "id <small>Id: a whole number, 0 or more, in the path</small></label><input id=\"odd-id\" name=\"id\" data-in=\"path\" data-brand=\"Id\" data-least=\"0\" required"
             "Only agents can ask this. It has no address."
-            "data-path=\"/odd/{id}\" data-locked=\"false\" data-scopes=\"\""
+            "data-path=\"/odd/{id}\" data-kind=\"query\" data-group=\"0\" data-locked=\"false\" data-scopes=\"\""
             "data-locked=\"true\" data-scopes=\"secrets:hear secrets:tell\""
             "Your token needs <code>secrets:hear secrets:tell</code>."
-            "data-path=\"/sugar\" data-locked=\"true\" data-scopes=\"\""
-            "<p class=\"who\">Locked. You need a token.</p>"
-            "words <small>Array&lt;string&gt;, in the body</small><textarea id=\"whisper-words\""
+            "data-path=\"/sugar\" data-kind=\"command\" data-group=\"1\" data-locked=\"true\" data-scopes=\"\""
+            "<p class=\"who\"><span data-kind=\"command\">A command: it changes something.</span> Locked. You need a token.</p>"
+            "words <small>Array&lt;string&gt;, in the body</small></label><textarea id=\"whisper-words\""
             "rows=\"2\">[&quot;&quot;]</textarea>"
-            "<pre class=\"type\" tabindex=\"0\">{\n  id: BookingId\n  slot: {\n    from: number\n    to: number\n  }\n}</pre>"
-            "<td>409</td><td><code>TooLoud</code></td><td>Too &lt;loud&gt;</td>"
-            "<tr data-problem=\"OnTV\" data-type=\"/problems/on-tv\">"
-            "<tr data-problem=\"NotSignedIn\" data-type=\"/problems/not-signed-in\">"
+            "<h3>What it answers <small>200</small></h3>"
+            "<pre class=\"type\" tabindex=\"0\" data-named=\"{&quot;/id&quot;:&quot;BookingId&quot;}\">{\n  id: BookingId\n  slot: {\n    from: number\n    to: number\n  }\n}</pre>"
+            "<td>409</td><td><code>TooLoud</code></td><td>Too &lt;loud&gt; <small>{ by: number }</small></td>"
+            "<tr data-problem=\"OnTV\" data-type=\"/problems/on-tv\" data-title=\"Everyone saw it\">"
+            "<tr data-problem=\"NotSignedIn\" data-type=\"/problems/not-signed-in\" data-title=\"Sign in first\">"
+            // The list, in groups, and the page it opens on
+            "<p id=\"akimbo--group-1\">/sugar</p>\n<ol aria-labelledby=\"akimbo--group-1\">\n<li><a href=\"#borrow\" data-kind=\"command\"><b>POST</b>"
+            "<p id=\"akimbo--group-2\">Only agents</p>\n<ol aria-labelledby=\"akimbo--group-2\">\n<li><a href=\"#whisper\" data-kind=\"agent\"><b>AGENT</b>"
+            "Queries only look: 1.</span> <span data-kind=\"command\">Commands change something: 2.</span>"
+            "This API knows <code>secrets:hear</code>, <code>secrets:tell</code>."
+            "Agents are offered <a href=\"#whisper\"><code>whisper</code></a>."
+            "<tr><td><code>Id</code></td><td>a whole number, 0 or more</td><td></td><td><a href=\"#odd\"><code>odd</code></a></td></tr>"
+            "<tr><td><code>BookingId</code></td><td>a whole number, 0 or more</td><td><a href=\"#whisper\"><code>whisper</code></a></td><td></td></tr>"
         ] { assert page.contains(line) }
         assert !page.contains("<b>one") && !page.contains("Too <loud>")
+        // Nothing about agents, tokens or groups where there are none
+        let alone = shown(ALONE.documented(), "/docs")
+        assert alone.contains("<section id=\"akimbo--start\">") && alone.contains("<h3>When it fails</h3>")
+        for part in ["For agents", "Connect an agent", "Getting in", "akimbo--group"] { assert !alone.contains(part) }
     }
 }
 

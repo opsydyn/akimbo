@@ -62,7 +62,7 @@ akimbo/
   docs/                  this plan, the shared language, the context map, the roadmap, performance notes
   tools/                 the check that code keeps to the language and the map, and what packs the explorer
   brand/                 the logo and the guns, as drawn
-  explorer/              our page at /docs: its style, its code and its small pictures
+  explorer/              our page at /docs: its style, its code, the hall and its small pictures
   workspace.blood        the packages, the Blood version and what dependencies may touch
   packages/
     akimbo/              the framework
@@ -205,6 +205,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **Our own page is let in on `localhost` only.** A name anyone could point at us, such as `evil.com`, would look like "the same site" too. That trick can't be played with `localhost`.
 - **What a known site may do isn't configured.** The router knows which methods an address takes, and a trusted page may send any header. Being known isn't being signed in.
 - **`/docs` is ours unless the app says `.Scalar`.** Both come from one call, `API.documented(by)`. Ours is made from the table when the server starts, so it can't fall behind. Its style and code are ordinary files in `explorer/`, packed into Blood by `tools/explorer.py`, because Blood can't put a file in a program.
+- **Nothing on our page needs the hall.** Whatever a shot does, a button does too, and whatever a door shows is also said in words. So with calm mode, a keyboard or a screen reader you miss nothing but the fun. Decided on 31 December 2026.
 - **An app's own pages sit beside `/docs`.** `API.showing(pages)` adds to what the table shows already, so the order doesn't matter. Two at one address stop the server from starting: neither quietly takes the other's place.
 - **A server that can't start says why.** Decided on 30 December 2026. Blood only names a failure that leaves `main`, so a taken port used to end in `blood failure: std.sys.IoError` and nothing more. `serve_alone`, `serve` and `serve_with_workers` first say the reason on standard error. Then they pass the failure on unchanged, so an app can still act on it. `serve_together` leaves it to the app, as `DoorsClosed`.
 - **Knowing who is asking takes two steps.** `SignIn` is a capability: a token goes in and `Claims` come out. `Caller` is a pure function: claims go in and the app's own type comes out. So the check can be a session table or a JWT, and the rules can be tested without either.
@@ -317,7 +318,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does
-11. A page in a real browser can use the API from a site it knows, and from no other. Our own `/docs` asks with either hand and with both, keeps a token to itself and contacts nobody else. So does Scalar's. Ours takes a token wherever one is needed, and asks about the id that was typed, however big
+11. A page in a real browser can use the API from a site it knows, and from no other. Our own `/docs` asks with either hand and with both, by button, by key and by shooting the door. It keeps a token to itself and contacts nobody else. So does Scalar's. Ours takes a token wherever one is needed, and asks about the id that was typed, however big
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart. One server gets its keys the same way, alone or with workers. If the port is taken, the app says so and doesn't blame the service
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording

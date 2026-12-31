@@ -309,7 +309,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ### A newer Blood
 
-Decided on 31 December 2026. Every morning, CI runs the whole `./check` with Blood's latest release: `.github/workflows/newest-blood.yml`. It may fail, and nothing waits for it. To move there yourself:
+Decided on 31 December 2026. Every morning, CI runs the whole `./check` with Blood's latest release: `.github/workflows/newest-blood.yml`. It may fail, and nothing waits for it. GitHub mails a failure to whoever last changed the schedule. After 60 days without activity in the repository, it stops such runs. To move there yourself:
 
 ```sh
 ./setup --newest     # changes workspace.blood and package.lock

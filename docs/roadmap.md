@@ -35,6 +35,7 @@ Working in the prototype:
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
 - Use from another project, by steps in the README that `./check` follows too
+- A guide for newcomers, with pictures. `./check` follows that as well, and `examples/store` is what it leads to
 - Releases that such a project can name, the first being `v0.1.0`
 
 Runs on Blood v0.0.28, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
@@ -49,7 +50,7 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, a real token that GitHub signs for a CI run, a morning run with Blood's latest release, and the move to Blood v0.0.28. What's left can wait:
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, a real token that GitHub signs for a CI run, a morning run with Blood's latest release, the move to Blood v0.0.28, and a guide for newcomers. What's left can wait:
 
 - **Another TLS.** Blood v0.0.28 has one for Linux, macOS and Windows, `tls.awslc`, that an app could choose instead of `tls.Unaudited`. We haven't tried it. It runs C code in the app's process, and needs permission for that.
 - **The range of a newtype in its schema.** Blood leaves a `where` out, but our own derive can see it. Then an agent knows that a percentage ends at 100 before it asks, and a number out of range is told together with everything else.
@@ -122,7 +123,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Public repo, MIT licence, CI on every push
 - [x] Use from another project, written down and checked
 - [x] A first release, `v0.1.0`
-- [ ] A guide for newcomers
+- [x] A guide for newcomers (`guide.md`)
 - [ ] `CONTRIBUTING.md`
 
 ## Design: errors (RFC 9457)

@@ -90,6 +90,8 @@ try {
   await pick("cancel_booking", { id: "7", reason: "ill & tired?" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
   await pick("find_room", { room: "blue", people: "x", tall: "007" }); assert.deepEqual(await ask(), ["400", "HTTP: Invalid", "must be a whole number, not text", "must be a number, not text"])
   await pick("find_room", { people: "4", tall: "2.5" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
+  // The time is the call's own. Drawing a shot takes longer, and that says nothing about the API.
+  assert.equal(await page.locator(".time output").textContent(), await page.evaluate(() => String(Math.max(1, Math.round(performance.getEntriesByType("resource").at(-1).duration)))))
   await pick("describe_room", { room: "a b?c%", colour: "Blue" }); assert.deepEqual(await ask(), ["200", "HTTP: it worked"])
   assert.equal(JSON.parse(await page.locator(".answer pre").textContent()).name, "a b?c%")
   await pick("move_booking", { id: "7", slot: '{"from":"9"}' }); assert.deepEqual(await ask(), ["400", "HTTP: Invalid", "from must be a whole number, not text", "to is missing"], "in the order they were found")

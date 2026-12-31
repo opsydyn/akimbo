@@ -6,6 +6,8 @@ An HTTP framework for [Blood](https://github.com/anomalyco/blood). Describe an o
 
 **A prototype. Not for production:** the cryptography underneath hasn't been audited, and anything may still change.
 
+**New here?** [The guide](docs/guide.md) builds your first API with you: a video store that rents out old horror films.
+
 ```rust
 /// Look up one account by id.
 @derive(akimbo.Query)
@@ -27,7 +29,13 @@ provide { ..., akimbo.Server(API) } { akimbo.serve_alone(8096)? }
 
 If the port is taken, it says so. This runs one operation at a time, so if yours have to wait for something, see "Operations that wait". `examples/small` is a whole app.
 
+If you want, your API also gets a page where people can read it and try it, over HTTP and as an agent. Here's the one of the guide's video store:
+
+[![A torchlit hall with a door for each operation. Someone has asked to find a film with both guns, and HTTP and the agent both got it](docs/pictures/both-barrels.png)](docs/guide.md)
+
 ## Start an app of your own
+
+[The guide](docs/guide.md) takes you there step by step, and explains what you write. This is the short way, with an app that's already finished.
 
 You need [Blood](https://github.com/anomalyco/blood#get-started) and what it asks for: the Xcode Command Line Tools on a Mac, or Clang 16 or newer on Linux. Begin with our smallest app, under a name of your own:
 
@@ -59,8 +67,13 @@ And start it:
 
 ```sh
 blood pkg lock
-blood run                                 # says nothing, and waits for callers
-curl http://127.0.0.1:8096/accounts/1     # in another terminal
+blood run
+```
+
+It says nothing, and waits for callers. Ask it from another terminal:
+
+```sh
+curl http://127.0.0.1:8096/accounts/1
 ```
 
 - **You get a release, not the newest commit.** [CHANGELOG.md](CHANGELOG.md) says what's in it, and what to know first. The rest of this page is about `main`, which may be ahead: [the release has a page of its own](https://github.com/opsydyn/akimbo/blob/v0.1.0/README.md).
@@ -287,7 +300,7 @@ curl http://127.0.0.1:8096/accounts/1
 
 Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. With `ACCOUNTS_DB=accounts.db` they're kept in an SQLite database instead. Agents connect to `http://127.0.0.1:8096/mcp`.
 
-`small.main` and `orders.main` start the same way, on the same port.
+`small.main`, `orders.main` and `store.main` start the same way, on the same port.
 
 ## Work on Akimbo
 
@@ -298,6 +311,7 @@ This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the t
 - `examples/small`: the smallest app, in one file
 - `examples/accounts`: the full pattern. The domain, the app and two storages, a file and an SQLite database, are packages of their own
 - `examples/orders`: an order only its own customer can cancel, over HTTP or MCP
+- `examples/store`: the video store that [the guide](docs/guide.md) builds
 - `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
 - `docs/handoff.md`: where things stand, what to try by hand, and what nobody has tried yet

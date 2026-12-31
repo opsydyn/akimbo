@@ -35,7 +35,8 @@ blood lint
 ## When something changes
 
 - **A new public type in the framework:** give it a term in `docs/language.md`. If none fits, ask before inventing one.
-- **The explorer's look or code:** edit `explorer/`, never `explorer_files.blood`. `./check --update` packs it.
+- **The explorer's look or code:** edit `explorer/`, never `explorer_files.blood`. `./check --update` packs it. If the page looks different, take the guide's pictures anew: `python3 conformance/guide.py --pictures`.
+- **The guide for newcomers:** `./check` follows `docs/guide.md` to the letter, and `examples/store` is what it leads to. Never edit that example: change the guide, then run `./check --update`. What people paste has no comment behind it, because a Mac's Terminal passes that on to the command.
 - **A new file:** put it in a layer in `docs/context-map.md`.
 - **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **A line in `conformance/access/`:** it changes who can ask for what. Never accept it without asking first.

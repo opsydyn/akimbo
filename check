@@ -29,7 +29,7 @@ step "Design: the shared language and the layers"
 python3 tools/design.py
 
 step "Blood: every app builds"
-for app in accounts small orders rooms; do blood build "$app.main" -o "build/$app"; done
+for app in accounts small orders store rooms; do blood build "$app.main" -o "build/$app"; done
 
 step "Clients: up to date, and their types hold"
 PRINT_CLIENT=1 "$APP" > build/api.ts
@@ -119,8 +119,11 @@ serve build/another_project/store/store
 python3 conformance/small/send.py | sed 's/"store"/"small"/' | diff conformance/small/expected.txt - || { echo "In a project of its own, the smallest app answers differently." >&2; exit 1; }
 stop
 
+step "The guide for newcomers, followed to the letter"
+python3 conformance/guide.py $UPDATE
+
 step "A taken port, and every app says so"
-python3 conformance/taken.py build/small build/orders build/rooms
+python3 conformance/taken.py build/small build/orders build/store build/rooms
 
 step "Awkward types, read by both clients"
 serve build/rooms

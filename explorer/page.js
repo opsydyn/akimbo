@@ -39,7 +39,9 @@ const asAgent = () => ({
 })
 const token = make("input", { id: "akimbo--token", type: "password", autocomplete: "off", placeholder: "Kept in this page only, never saved" })
 const askOne = async ({ method, url, headers, body }, signal) => {
-  const began = performance.now(), took = () => Math.max(1, Math.round(performance.now() - began))
+  // The browser notes how long each call takes. Our own clock would count drawing the shot too, which takes longer than most answers.
+  performance.clearResourceTimings()
+  const began = performance.now(), took = () => Math.max(1, Math.round(performance.getEntriesByName(new URL(url, location).href).at(-1)?.duration ?? performance.now() - began))
   try {
     const got = await fetch(url, { method, signal, headers: token.value && locked() ? { ...headers, Authorization: "Bearer " + token.value } : headers, body: body === undefined ? null : toJson(body) })
     const text = await got.text()

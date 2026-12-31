@@ -59,6 +59,7 @@ blood lint
 - `blood test` can say `failed=0` when tests never ran. Look for `refused=0` too.
 - Blood is stricter with Akimbo in anyone else's project than here. In `packages/akimbo`, never use `dbg`, and put a test that needs threads or the host in a `*_tests.blood` file. Only `./check`, or `python3 conformance/another_project.py`, notices.
 - A layer around `http.App` never sees what workers answer. Put one around `akimbo.Worker` too.
+- Blood won't build a package with a symbolic link in its folder, however deep, unless the link or a folder above it is hidden. Never put a `node_modules` in one: pnpm's is full of links.
 - Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.
 - The framework's `x_` helpers are `priv`, so apps can't call them, but a derive can. If the helper is in another file, name it in `uses:` without `akimbo.`. Three are public because another layer calls them, `x_describe`, `x_pointer` and `x_try`: apps must not use those.

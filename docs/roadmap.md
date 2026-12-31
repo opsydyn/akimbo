@@ -123,7 +123,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Public repo, MIT licence, CI on every push
 - [x] Use from another project, written down and checked
 - [x] A first release, `v0.1.0`
-- [x] A guide for newcomers (`guide.md`)
+- [x] A guide for newcomers (`guide.md`), with both TypeScript clients
 - [ ] `CONTRIBUTING.md`
 
 ## Design: errors (RFC 9457)

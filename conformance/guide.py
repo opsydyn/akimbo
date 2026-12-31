@@ -3,11 +3,13 @@
 It starts from the project that conformance/another_project.py has just made from the README, because both give the same package.blood. What it ends with is examples/store.
 
 --update writes that example anew. --pictures takes the pictures anew, for when our page looks different."""
-import json, pathlib, re, socket, subprocess, sys, time
+import json, pathlib, re, shutil, socket, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GUIDE, README = [(ROOT / name).read_text() for name in ("docs/guide.md", "README.md")]
 STORE, EXAMPLE, PICTURES, PORT = ROOT / "build/another_project/store", ROOT / "examples/store", ROOT / "docs/pictures", 8096
+# Where the guide puts what calls the store with Effect.
+CALLER = STORE.parent / "caller"
 # another_project.py has done the first two. The last needs a real agent, so an_agent_rents() stands in for it.
 LEFT_OUT = r"blood new store && cd store|blood pkg lock|claude mcp add .*"
 ABOVE = "@derive(akimbo.Routes)\n"
@@ -65,14 +67,29 @@ def change(code, lines):
     return code
 
 
+def install(command):
+    """Stands in for npm, which would fetch Effect from the internet. ./setup has done that for clients/effect."""
+    ours = ROOT / "clients/effect"
+    version = json.loads((ours / "package.json").read_text())["dependencies"]["effect"]
+    wanted, named = f"npm install --prefix ../caller effect@{version}", f"[Effect](https://effect.website) {version.rpartition('.')[0]} "
+    if command != wanted or named not in GUIDE: sys.exit(f"The guide should name the Effect that we test with, \"{named}\", and have people install it:\n{wanted}\nIt says:\n{command}")
+    shutil.rmtree(CALLER, ignore_errors=True); CALLER.mkdir()
+    (CALLER / "node_modules").symlink_to(ours / "node_modules")
+    # Like npm's, it doesn't say which type of module this is.
+    (CALLER / "package.json").write_text('{ "dependencies": {} }')
+
+
 def run(command):
     if command == "blood run": return serve()
     if command == "blood test": build(); return blood("test")
+    if command.startswith("npm install "): return install(command)
     if command.startswith("PRINT_"): build()
     elif command.startswith(("curl ", "node ")): serve()
-    else: sys.exit(f"The guide says `{command}`, and this check doesn't know how to follow that.")
+    elif not command.startswith("npm pkg "): sys.exit(f"The guide says `{command}`, and this check doesn't know how to follow that.")
     ran = subprocess.run(command.replace("blood run", "./store"), shell=True, cwd=STORE, capture_output=True, text=True)
     if ran.returncode: sys.exit(f"Following the guide, `{command}` fails:\n{ran.stdout}{ran.stderr}")
+    # Node still runs what it finds odd, but the reader sees its warning first.
+    if command.startswith("node ") and ran.stderr: sys.exit(f"Following the guide, `{command}` also says:\n{ran.stderr}")
     if command.startswith("curl http"): asked[command] = ran.stdout
     return ran.stdout
 
@@ -108,7 +125,7 @@ def follow(step):
     for block in re.finditer(r"([^\n]*)\n+```(\w+)\n(.*?)\n```$", step, re.S | re.M):
         words, kind, text = block.groups()
         told, at = told or "pen the store" in step[at:block.start(2)], block.end()
-        file = re.search(r"`(\w+\.(?:blood|ts))`[^`]*:$", words)
+        file = re.search(r"`((?:\.\./caller/)?\w+\.(?:blood|ts))`[^`]*:$", words)
         if file and file[1] == "package.blood": continue
         if kind == "sh":
             for command in text.splitlines():
@@ -130,21 +147,36 @@ def follow(step):
             if now != before: sys.exit(f"After \"{step.splitlines()[0]}\", `{command}` gives another answer:\n{now}")
 
 
-def typescript(code):
+def typescript(client, folder, code):
     """What an editor would say about rent.ts if this were in it. Nothing means that it's fine."""
-    (STORE / "rent.ts").write_text(code)
-    ran = subprocess.run(["npx", "--no-install", "tsc", *"--ignoreConfig --noEmit --strict --target esnext --module preserve --allowImportingTsExtensions".split(), STORE / "rent.ts"], cwd=ROOT / "clients/fetch", capture_output=True, text=True)
+    (folder / "rent.ts").write_text(code)
+    ran = subprocess.run(["npx", "--no-install", "tsc", *"--ignoreConfig --noEmit --strict --skipLibCheck --target esnext --module preserve --allowImportingTsExtensions".split(), folder / "rent.ts"], cwd=ROOT / "clients" / client, capture_output=True, text=True)
     return ran.stdout + ran.stderr if ran.returncode else ""
+
+
+def still_in_the_type():
+    """Two lines for rent.ts that only fit if its type holds the failures that the guide says, no more and no fewer."""
+    says = re.findall(r"`(\w+)`", re.search(r"^The type of `rent` holds .*", GUIDE, re.M)[0])[1:]
+    return f"""
+type Left = typeof rent extends Effect.Effect<string, infer E, never> ? E extends {{ readonly _tag: infer Tag extends string }} ? Tag : "no tag" : never
+const left: Record<Left, true> = {{ {", ".join(f"{each}: true" for each in says)} }}
+"""
 
 
 def advice():
     """What the guide advises for a table that's wrong has to say what's wrong with it."""
     test, says = re.search(r"^  ```rust\n(.*?)\n  ```", GUIDE, re.S | re.M)[1], "PathFieldMissing { operation: OperationName { raw: find_film, type_: store.FindFilm }, field: number }"
-    at = STORE / "advice_tests.blood"
-    at.write_text("namespace store\n\n" + re.sub("^  ", "", test, flags=re.M) + "\n")
+    at = STORE / re.search(r"`(\w+_tests\.blood)`, with your own", GUIDE)[1]
+    at.write_text(re.sub("^  ", "", test, flags=re.M) + "\n")
     heard = blood("test", at.name, fails=True)
     at.unlink()
     if says not in heard: sys.exit(f"The guide's test for a wrong table should say {says}. It says:\n{heard}")
+    # The reason why Effect goes elsewhere.
+    linked, says = STORE / "node_modules", re.search(r"`(is a symbolic link.*?)`", GUIDE)[1]
+    linked.mkdir(); (linked / "effect").symlink_to(CALLER / "node_modules/effect")
+    heard = blood("build", "-o", "store", fails=True)
+    shutil.rmtree(linked)
+    if says not in heard: sys.exit(f"With a link in its folder, Blood should say `{says}`. It says:\n{heard}")
 
 
 if re.search(r"```\w*\n(Package \{.*?)```", README, re.S)[0] not in GUIDE: sys.exit("The package.blood in docs/guide.md should be the same as the README's.")
@@ -161,8 +193,9 @@ try:
     take(opening)
 finally:
     close()
-without, whole = typescript(re.sub(r" *AlreadyRented: .*\n", "", files["rent.ts"])), typescript(files["rent.ts"])
-if whole or "'AlreadyRented' is missing" not in without: sys.exit(f"TypeScript should accept the guide's rent.ts, and miss the line with AlreadyRented once that's gone. It says:\n{whole or without or 'nothing'}")
+for client, folder, code in (("fetch", STORE, files["rent.ts"]), ("effect", CALLER, files["../caller/rent.ts"] + still_in_the_type())):
+    without, whole = typescript(client, folder, re.sub(r" *AlreadyRented: .*\n", "", code)), typescript(client, folder, code)
+    if whole or "'AlreadyRented' is missing" not in without: sys.exit(f"TypeScript should accept the guide's rent.ts for {client} and what it says about its type, and miss the line with AlreadyRented once that's gone. It says:\n{whole or without or 'nothing'}")
 advice()
 
 for name in ("main.blood", "main_tests.blood"):

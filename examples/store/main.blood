@@ -139,7 +139,8 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "store", versio
 
 pub fn main() fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, Shelves, Store, Cards, akimbo.Guarded(API.documented()) } {
-        if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.fetch_client(API))? }
+        if std.sys.Env.var("PRINT_EFFECT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }
+        if std.sys.Env.var("PRINT_FETCH") is .Some(_) { return std.sys.Stdio.write_out(akimbo.fetch_client(API))? }
         akimbo.serve_alone(8096)?
     }
 }

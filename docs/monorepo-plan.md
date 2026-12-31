@@ -331,7 +331,7 @@ Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because B
 
    ```sh
    git fetch origin
-   git show origin/main:CHANGELOG.md | awk '/^## /{n++; next} n==1' | gh release create v0.1.0 --target "$(git rev-parse origin/main)" --prerelease --title "Akimbo 0.1.0, for Blood 0.0.27" --notes-file -
+   git show origin/main:CHANGELOG.md | awk '/^## /{n++; next} n==1' | gh release create v0.1.1 --target "$(git rev-parse origin/main)" --prerelease --title "Akimbo 0.1.1, for Blood 0.0.28" --notes-file -
    ```
 4. Follow the README's steps and the guide once, from GitHub.
 

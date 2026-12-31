@@ -1,6 +1,6 @@
 Workspace {
     members: ["packages/*", "examples/small", "examples/orders", "examples/accounts/*", "conformance/rooms"]
-    toolchain: "0.0.27"
+    toolchain: "0.0.28"
     // What http's own dependencies may use: a clock for schedules, files and network for TLS. `akimbo` itself depends on `tls`, so what that may touch is in its package.blood.
     grants: [
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }

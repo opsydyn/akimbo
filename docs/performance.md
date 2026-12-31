@@ -137,10 +137,29 @@ What we use from it:
 
 Looked at and left out:
 
-- **OpenSSL.** `tls.openssl` now fits Blood's HTTP client, so an app on Linux can choose it. It runs C code in the app's process and needs permission for that. Not tried.
+- **OpenSSL.** `tls.openssl` now fits Blood's HTTP client, so an app on Linux can choose it. It runs C code in the app's process and needs permission for that. Not tried. In v0.0.28 it became `tls.awslc`, see below.
 - **`crypto.Crypto` for checking tokens.** It has no RS256 or ES256 yet.
 - **`mcp.http` as our server.** It keeps a session for every older client, which several servers would have to share. Ours keeps none, and answers a plain call without Blood's `mcp`.
 - **The other MCP packages.** `mcp.testing` needs a session to talk to, `mcp.process` starts servers as programs, and `mcp.skills`, `mcp.events` and `mcp.tasks` are for things we don't offer.
+
+## Checked: Blood v0.0.28
+
+No code changes, and nothing got slower or faster. Old and new in turns on 31 December 2026, on the same busy Mac as the table above. The real server was `small`, because `accounts` has workers now.
+
+| | v0.0.27 | v0.0.28 |
+|---|---|---|
+| `GET`, in memory, median of 9 | 255 ns | 257 ns |
+| Not found, in memory, median of 3 | 254 ns | 254 ns |
+| MCP call, in memory, median of 3 | 862 ns | 849 ns |
+| `GET`, real server, our CPU time, median of 6 | 0.67 µs | 0.67 µs |
+| MCP call, real server, our CPU time | 1.13 µs | 1.15 µs |
+| Most memory used by the server | 2.6 MB | 2.6 MB |
+| `blood check .`, from nothing, median of 3 | 4.6 s | 4.4 s |
+
+Looked at and left out:
+
+- **AWS-LC.** `tls.awslc` replaces `tls.openssl`. An app can choose it on Linux, macOS and Windows, with nothing to install first. It runs C code in the app's process and needs permission for that. Not tried.
+- **`crypto.Crypto` for checking tokens.** It can now run on AWS-LC, but still has no RS256 or ES256.
 
 ## The price of being right
 

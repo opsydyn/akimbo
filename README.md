@@ -177,7 +177,7 @@ akimbo.Server(API.documented())
 
 This puts a page to read and try the API at `/docs`, and an OpenAPI document at `/openapi.json`. Anyone who can reach your server can see them, so it's off until you ask.
 
-The page is Akimbo's own. One gun asks over HTTP and the other as an agent, and with both you see whether they get the same answer. It loads nothing from elsewhere, and has a calm mode for quieter offices. If you'd rather have [Scalar](https://scalar.com), say so:
+The page is Akimbo's own: a hall from a 90s shooter, with a door for each operation, and you ask by shooting it. One gun asks over HTTP and the other as an agent, and with both you see whether they get the same answer. An id from one answer goes straight into the next question. It loads nothing from elsewhere, and has a calm mode for quieter offices. If you'd rather have [Scalar](https://scalar.com), say so:
 
 ```rust
 akimbo.Server(API.documented(.Scalar))

@@ -314,24 +314,32 @@ Limits: no retries, no caching and no streaming. Pass a `signal` for a time limi
 
 ## Design: API explorer
 
-Built. `API.documented()` shows ours at `/docs`, and `API.documented(.Scalar)` shows Scalar. The look is a crypt in a 90s first-person shooter, but every joke has a job:
+Built. `API.documented()` shows ours at `/docs`, and `API.documented(.Scalar)` shows Scalar. The look is a hall in a 90s first-person shooter, but every joke has a job:
 
+- **A door for each operation.** Wood only looks, iron changes something, and a hatch is for agents alone. You ask by shooting the door or with Send, and walk to another by clicking on it.
+- **The door shows what happened,** and stays that way. It opens on a 200 and is bricked up on a 404. A refusal leaves holes in it, a wrong request holes beside it, and a 500 blood. If nobody answers, the torches go out.
 - **Two guns, one for each hand.** The left asks over HTTP, the right as an agent. With both, the page says whether they got the same answer. For a command it warns that it happens twice.
-- **A door for each operation.** It opens when a call works, takes the shot when it's refused, and bleeds on a 500. A padlock means it needs a token.
-- **A bar at the bottom,** with the status, the time, the key you hold, and how many of the operation's failures you've seen.
-- **Calm mode hides the crypt.** The animations also stop for anyone whose device asks for less motion.
+- **A padlock means it needs a token.** Click it to put yours in. If your token isn't enough, the padlock stays on.
+- **A bar at the bottom,** with the status, the time, the key you hold, and how many of the operation's failures you've seen. The start page counts them for the whole API.
+- **Calm mode hides all of it** and says the same in plain words, light or dark as your device is. The animations also stop for anyone whose device asks for less motion, and there's no sound until you ask for it.
 
 And the useful parts:
 
+- **It opens on where everything is:** the addresses, how to get in, how to connect an agent, and what a failure looks like.
+- **You find an operation by its name or path, a field or a failure.** `/` starts looking, and `?` shows the other keys.
+- **An id goes where it's wanted.** The table knows which operations answer with a `BookingId` and which ask for one. So the page offers to take the one you just got to the next form.
+- **A link to an operation keeps what you filled in,** and never your token.
 - **It's ordinary HTML,** so find, select, translate and read aloud all work. Without JavaScript it can still be read.
 - **It reads the table, not the OpenAPI document,** which has no word for what only agents can ask.
 - **A mistake shows at its field,** if the server names one.
-- **Code to copy** for `fetch`, Effect and curl, with what you've filled in.
+- **Code to copy** for `fetch`, Effect, curl and Python, with what you've filled in.
 - **A whole number keeps every digit,** even above 2^53, where JavaScript rounds. Neither client can hold one like that, so their code to copy says so.
 - **A token stays in the page's memory.** It's never saved or shown, and the browser lets the page talk to our server and nobody else.
-- **Nothing comes from outside.** It's 84 KB, and Scalar's script 4.9 MB. Our server doesn't zip what it sends. If a proxy does, it's 44 KB, and Scalar's 1.4 MB. The lettering is Jersey 10, under the Open Font License.
+- **Nothing comes from outside.** It's 155 KB, and Scalar's script 4.9 MB. Our server doesn't zip what it sends. If a proxy does, it's 67 KB, and Scalar's 1.4 MB. The lettering is Jersey 10, under the Open Font License.
 
-Limits: `./check` tests it in Chromium only. On 30 December 2026 it passed the same tests in Firefox, and in WebKit but for one message: its console complains about a stylesheet for any `<select>` on a page with a policy as strict as ours. It keeps the last eight calls, until you reload. There's no light version. Commands from the page work on `localhost`; on a real address, name it in `open_to`, as with Scalar.
+Limits: `./check` tests it in Chromium only. On 31 December 2026 it passed the same tests in Firefox, and in WebKit but for one message: its console complains about a stylesheet for any `<select>` on a page with a policy as strict as ours. It keeps the last eight calls, until you reload. Commands from the page work on `localhost`; on a real address, name it in `open_to`, as with Scalar.
+
+**What ours can't do:** Swagger UI and Scalar sign you in with OAuth. Scalar also has environments, cookies of your own, themes, and code in dozens of languages. With `.Scalar` you get the languages, but it can't sign you in either: our OpenAPI document says that a token is needed, not where to get one.
 
 **The spike, on 29 December 2026 with Blood v0.0.26: `ui.web` isn't ready for reading.** We made the page for `close_room` twice, in Blood UI and in plain HTML written from the table, and measured both in Chromium.
 

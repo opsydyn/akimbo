@@ -17,7 +17,7 @@ To try it, follow ["Start an app of your own"](https://github.com/opsydyn/akimbo
 - **Plain words for a wrong request,** with a pointer to each mistake, and nearly always all of them at once.
 - **Who may ask is part of the type.** A workflow for customers gets a checked `Customer`, whether a person or an agent asked. Sign-in can be yours, or tokens (JWTs) from a sign-in service. Akimbo fetches that service's keys and keeps them fresh.
 - **Clients for TypeScript,** one that needs only `fetch` and one for Effect, and an OpenAPI 3.2 document. All of them come from the same table.
-- **A page at `/docs`** to read your API and try it: as a person, as an agent, or as both at once to see whether they get the same answer.
+- **A page at `/docs`** to read your API and try it. It's a hall from a 90s shooter: each operation has a door, and you ask by shooting it. Ask as a person, as an agent, or as both at once to see whether they get the same answer. Calm mode hides the game.
 - **Workers,** so an operation that waits for a database doesn't hold everyone else up.
 - **Tests without a server.** Try an operation as anyone, or turn a real call into a test with the people taken out.
 - **A list of what would break your callers,** before you release a change.

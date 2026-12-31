@@ -75,7 +75,7 @@ priv fn Reel.finish(mut r: Reel, op: Described, scopes: Vec<str>, arguments: str
 }
 
 /// Where finished recordings go.
-pub service Shelf {
+pub shareable service Shelf {
     fn put(recording: Recording)
     /// We couldn't make up enough values, so nothing was kept.
     fn lost(operation: str)

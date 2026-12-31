@@ -15,7 +15,7 @@ pub struct Claims { pub subject: str, pub scopes: Vec<str> }
 pub struct SignInDown { pub why: str }
 
 /// The app's way of checking a token. `None` means it's no good: made up, expired, or meant for someone else.
-/// Several servers may ask at once, so Blood refuses one that threads can't share.
+/// Several workers or servers may ask at once, so Blood refuses one that threads can't share.
 pub shareable service SignIn {
     fn claims(token: Token) -> Option<Claims> fails { SignInDown }
     /// Where a caller can get a token by themselves. `None` when they can't, as with keys you hand out.

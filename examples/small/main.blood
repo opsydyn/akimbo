@@ -32,8 +32,8 @@ impl akimbo.Answers<Registered, RegisterFailed> for RegisterAccount {}
 
 // 3. What the workflows need from outside
 
-service LoadAccount { fn by_id(id: AccountId) -> Option<Account> }
-service CheckEmail { fn is_taken(email: str) -> bool }
+shareable service LoadAccount { fn by_id(id: AccountId) -> Option<Account> }
+shareable service CheckEmail { fn is_taken(email: str) -> bool }
 
 // 4. The workflows
 

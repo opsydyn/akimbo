@@ -1,4 +1,4 @@
-"""Eight people fight over the same emails, on every server at once. Then the program is killed, and everyone who was told yes had better still be there."""
+"""Eight people fight over the same emails, on several workers at once. Then the program is killed, and everyone who was told yes had better still be there."""
 import http.client, json, os, random, socket, subprocess, sys, tempfile, threading, time
 
 APP = sys.argv[1]
@@ -26,7 +26,7 @@ def start():
 
 
 def ask(method, path, body=None):
-    # Each question on a connection of its own, so any server may get it.
+    # Each question on a connection of its own, as eight programs would ask.
     connection = http.client.HTTPConnection("127.0.0.1", 8096, timeout=5)
     try:
         connection.request(method, path, body and json.dumps(body), {"Content-Type": "application/json"})

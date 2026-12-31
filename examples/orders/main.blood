@@ -40,7 +40,7 @@ impl akimbo.Answers<Order, CancelOrderFailed> for CancelOrder {}
 // The workflows
 
 @derive(akimbo.Recordable)
-service LoadOrder { fn by_id(id: OrderId) -> Option<Placed> }
+shareable service LoadOrder { fn by_id(id: OrderId) -> Option<Placed> }
 
 fn find(q: FindOrder) -> Order needs { LoadOrder } fails { FindOrderFailed } {
     match LoadOrder.by_id(q.id) {

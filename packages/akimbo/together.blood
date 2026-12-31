@@ -77,26 +77,37 @@ test "a port somebody else has is refused before anything starts" {
 }
 
 /// An app with a page at each of these addresses.
-priv layer PagesAt(paths: Vec<str>): http.App {
+priv layer PagesAt(paths: Vec<str>): http.App, Worker {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { for i in 0..paths.len() { b.add(.Get, paths[i], i.to_u32())? } }
     fn handle(mut req: http.Request) -> http.Response { http.Response.text(200, "a page") }
+    fn answer(req: http.Request) -> http.Response { http.Response.text(200, "a page") }
+    fn decline(req: http.Request) -> http.Response { http.Response.text(503, "no room") }
 }
-/// Why it can't be served, and what we say about that.
-priv fn cant_serve(port: u16, paths: Vec<str>) -> (str, str) needs { std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.Malformed } {
+/// Why it can't be served, and what we say about that. With no workers, it's served alone.
+priv fn cant_serve(port: u16, paths: Vec<str>, workers: u64) -> (str, str) needs { std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.Malformed } {
     provide { std.sys.Stdio.Capture, PagesAt(paths) } {
-        let why = try { serve_alone(port)?; "it can" } catch { std.sys.IoError { path, kind } => "${std.sys.IoError { path, kind }}", clash => "$clash" }
+        let why = try { if workers == 0 { serve_alone(port)? } else { serve_with_workers(port, workers)? }; "it can" } catch {
+            std.sys.IoError { path, kind } => "${std.sys.IoError { path, kind }}"
+            http.WorkerLimitExceeded { requested, limit } => "${requested} workers are too many here, ${limit} is the most"
+            clash => "$clash"
+        }
         (why, std.sys.Stdio.Capture.stderr_text()?)
     }
 }
 test "a server that can't start says why, and passes the failure on" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let theirs = http.listen_on(http.LOOPBACK, 0)?
         defer std.sys.Net.close_quiet(move theirs)
-        let port = std.sys.Net.local_port(theirs)?
-        // The port is taken, or two pages have one address, as `showing` can give.
-        let cases: Vec<(Vec<str>, str)> = [(["/a"], "127.0.0.1:${port}: Address already in use"), (["/a", "/a"], "path: /a")]
-        for (paths, reason) in cases {
-            let (why, said) = cant_serve(port, paths)?
+        let taken = std.sys.Net.local_port(theirs)?
+        let most = http.WorkerPool.max_workers()
+        // The port is taken, two pages have one address, as `showing` can give, or the machine can't run that many threads.
+        let cases: Vec<(u16, Vec<str>, u64, str)> = [
+            (taken, ["/a"], 0, "127.0.0.1:${taken}: Address already in use"), (0, ["/a", "/a"], 0, "path: /a"),
+            (taken, ["/a"], 2, "127.0.0.1:${taken}: Address already in use"), (0, ["/a", "/a"], 2, "path: /a"),
+            (0, ["/a"], most + 1, "${most + 1} workers are too many here, ${most} is the most"),
+        ]
+        for (port, paths, workers, reason) in cases {
+            let (why, said) = cant_serve(port, paths, workers)?
             assert why.contains(reason) && said == "akimbo: ${why}\n"
         }
     }

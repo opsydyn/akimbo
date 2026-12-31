@@ -135,6 +135,7 @@ pub struct Call { pub name: view str, pub arguments: [u8], pub asker: Asker = .S
 pub enum MediaType { Json, Unsaid, Other }
 pub const JSON: str = "application/json"
 pub const SAY_JSON: str = "send JSON, with Content-Type: application/json"
+pub const NO_ROOM: str = "too many requests are waiting, so try again in a moment"
 
 pub fn MediaType.of(said: Option<str>) -> MediaType {
     let .Some(raw) = said else { return .Unsaid }
@@ -196,7 +197,7 @@ pub fn Reply.broken(why: str) -> Reply { Reply { outcome: .Broken { why: why.clo
 pub fn Described.complaint(op: Described, why: str) -> str { "${op.name.raw} is broken: ${why}" }
 
 /// The only thing an app implements.
-pub service Api {
+pub shareable service Api {
     fn call(call: Call) -> Reply fails { Refused, Invalid }
 }
 

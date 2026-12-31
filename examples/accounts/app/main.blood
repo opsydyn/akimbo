@@ -25,10 +25,6 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
     RegisterAccount.operation().post("/accounts").created(),
 ], [FindAccount.operation().tool()])
 
-fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { domain.LoadAccount, storage.SignUp, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
-    provide { Accounts, akimbo.Server(API) } { door.serve() }
-}
-
 layer Accounts: akimbo.Api needs { domain.LoadAccount, storage.SignUp } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused, akimbo.Invalid } { run(Route.parse(call)?)? }
 }
@@ -38,7 +34,7 @@ test "every mistake is reported" {
     assert both is .Err(bad) && bad.errors.len() == 2
 }
 
-pub fn main() -> u8 {
+pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
     provide { std.sys.Host } {
         if std.sys.Env.var("PRINT_FETCH") is .Some(_) {
             std.sys.Stdio.write_out(akimbo.fetch_client(API)) ?? ()
@@ -69,14 +65,15 @@ pub fn main() -> u8 {
         }
         let path = std.sys.Env.var("ACCOUNTS_FILE") ?? "accounts.jsonl"
         let why = try {
-            // One for each core, and never fewer than four, because a save holds up the server that makes it.
-            provide { storage.LogFile(path), std.tasks.PoolTasks } { akimbo.serve_together(8096, std.num.max(std.tasks.Tasks.width(), 4), |door| serve(door))? }
+            // A sign-up waits for the disk. A worker waits with it, so nobody else has to.
+            provide { storage.LogFile(path), Accounts, akimbo.Server(API), std.tasks.PoolTasks } { akimbo.serve_with_workers(8096, 32)? }
             return 0
         } catch {
             storage.CantOpen.InUse => "another server is using ${path}"
             storage.CantOpen.Damaged { line } => "line ${line} of ${path} is damaged, so nothing was started"
             storage.CantOpen.Disk { why } => why
-            akimbo.DoorsClosed { why } => why
+            // The rest is about serving, and Akimbo has said why.
+            _ => ?
         }
         std.sys.Stdio.eprintln("accounts: ${why}")
         1

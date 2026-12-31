@@ -1,6 +1,6 @@
 # Where things stand
 
-For whoever picks this up next, a person or an agent. Updated on 30 December 2026. When something here stops being true, change it or take it out.
+For whoever picks this up next, a person or an agent. Updated on 31 December 2026. When something here stops being true, change it or take it out.
 
 Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and `roadmap.md` for what's next.
 
@@ -30,7 +30,7 @@ curl http://127.0.0.1:8096/accounts/1     # in another terminal
 
 `rooms`, `orders` and `accounts` start the same way. Each uses port 8096, so run one at a time. `./setup` is for `./check`: it also installs npm packages and a browser.
 
-**accounts**, several servers that share one file:
+**accounts**, which keeps its accounts in a file, and has 32 workers so that a save holds nobody up:
 
 ```sh
 blood build accounts.main -o build/accounts && ACCOUNTS_FILE=/tmp/try.jsonl ./build/accounts
@@ -77,13 +77,14 @@ Package {
 }
 ```
 
-Put `examples/small/main.blood` beside it, with `namespace shop`. Then run `blood pkg lock` and `blood build shop.main`. There's no version to ask for yet, so name a commit.
+Put `examples/small/main.blood` beside it, with `namespace shop`. Then run `blood pkg lock` and `blood build shop.main`. There's no version to ask for yet, so name a commit. For workers, take a newer one than this.
 
 ## Never tried
 
 These are gaps in what we know, not known faults:
 
-- **A real database.** Our examples answer from memory or save to a file. First on the roadmap.
+- **A real database, in an example.** Ours answer from memory or save to a file. SQLite did well in a scratch copy, see `performance.md`. First on the roadmap.
+- **Workers under load on Linux, or on a machine with few cores.** `./check` uses them on Linux, but every number we have comes from a Mac with 12 cores.
 - **Several servers on more than two cores, on Linux.** We only had two there, and the load generator needs one.
 - **Safari itself, and a screen reader.** The explorer is tested in Chromium. On 30 December 2026 it also passed in Firefox and in WebKit, Safari's engine. We looked at what a browser would tell a screen reader, not at how it sounds.
 - **A token from a real sign-in service.** Ours runs on the same machine, over plain `http`. Fetching keys over `https` has been tried, with Google's and GitHub's.
@@ -92,9 +93,9 @@ These are gaps in what we know, not known faults:
 
 ## On a Mac
 
-- **One of several servers gets every caller.** `serve_together` gives each server its own listener on one port. Linux spreads callers over them, macOS doesn't: measured on 29 December 2026 with `accounts`, 12 servers on 12 cores. [BIND saw the same](https://gitlab.isc.org/isc-projects/bind9/-/issues/2137). So numbers from a Mac say nothing about several servers on Linux.
-- **That hurts when something is slow.** While four people kept signing up, half of all reads took over 22 ms.
-- **One listener for all of them fixes it.** In a scratch copy the same reads took 0.16 ms. A `Door` then lends its server the listener, which `serve_together` opens with `http.listen_on` and closes at the end. We didn't measure that on Linux, so keep its separate listeners unless you do. It may not matter any more once slow operations hold up nobody else.
+- **One of several servers gets every caller.** `serve_together` gives each server its own listener on one port. Linux spreads callers over them, macOS doesn't: measured on 29 December 2026 with `accounts`, which had 12 servers on 12 cores then. [BIND saw the same](https://gitlab.isc.org/isc-projects/bind9/-/issues/2137). So numbers from a Mac say nothing about several servers on Linux.
+- **That hurt when something was slow.** While four people kept signing up, half of all reads took over 22 ms. Workers have no such trouble, so `accounts` has one server with 32 of them now.
+- **One listener for all of them fixes it.** In a scratch copy the same reads took 0.16 ms. A `Door` then lends its server the listener, which `serve_together` opens with `http.listen_on` and closes at the end. We didn't measure that on Linux, so keep its separate listeners unless you do. It only matters to an app with more quick requests than one core can take.
 - Saving should be slower. Blood asks a Mac's disk to really write, which takes longer than Linux's `fsync` on many machines.
 - `performance.md` pins programs to a core with `taskset`, which is Linux only.
 
@@ -107,12 +108,13 @@ Where a mistake would hurt most, and what already guards it:
 | `access.blood`, `jwt.blood`, `ring.blood`, `keyring.blood` | Lets the wrong person in | Unit tests, the official MCP client, `conformance/access/` |
 | `server.blood`: `turned_away`, `is_our_own_page` | Lets a strange web page act for you | Unit tests and a real browser |
 | `plain_call.blood` | A second reading of MCP, which must never accept more than Blood's | Falls back to Blood's `mcp` when unsure |
+| `workers.blood` | Every answer comes from another thread, and a full house is turned away | Tests over real connections, the recorded requests, a race |
 | `examples/accounts/storage` | Loses or doubles an account | Power cuts at every step, a race, `kill -9` |
 | `mask.blood`, `recording.blood` | Leaves a person in a test file | `conformance/recordings.py` |
 | `change.blood` | Calls a breaking change safe | Old clients meet new answers |
 | `explorer/page.js` | People paste tokens there | A real browser, and a strict content policy |
 
-Worth asking: what happens to the servers that share a program when one handler stops it with an overflow? They all go. That's known, see "Known limits" in `monorepo-plan.md`.
+Worth asking: what happens to everyone else when one operation stops the program with an overflow? They all go, workers and servers alike. That's known, see "Known limits" in `monorepo-plan.md`.
 
 There have been two independent reviews. The first, on 27 December 2026, found serious faults that our own tests had missed. The second, on 29 and 30 December 2026, found a header that stopped the server, and smaller faults for agents, on the docs page, in recordings and in what the build lets through: see opsydyn/akimbo#1 and #3 to #16. All of that is fixed. Expect the next one to find some too.
 

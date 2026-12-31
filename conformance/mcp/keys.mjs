@@ -1,4 +1,4 @@
-// The sign-in service hangs, recovers and changes its keys. The API runs four servers that share one set of keys. It fetches them by itself, and nobody waits for that.
+// The sign-in service hangs, recovers and changes its keys. The API runs four servers that share one set of keys, and then one server, alone and with workers. It fetches them by itself, and nobody waits for that.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { generateKeyPairSync, sign } from "node:crypto"
@@ -103,15 +103,17 @@ try {
   mood = "hangs"
   const taken = "127.0.0.1:8096: Address already in use\n"
   assert.deepEqual(await beside({}), [`rooms: ${taken}blood failure: akimbo.DoorsClosed\n`, 1])
-  assert.deepEqual(await beside({ ROOMS_ALONE: "1" }), [`akimbo: ${taken}blood failure: std.sys.IoError\n`, 1])
+  for (const way of ["ROOMS_ALONE", "ROOMS_WORKERS"]) assert.deepEqual(await beside({ [way]: "1" }), [`akimbo: ${taken}blood failure: std.sys.IoError\n`, 1])
   mood = "well"
 
-  // And one server alone, with `akimbo.serve`.
-  rooms.kill()
-  await until(refused, 5, "the port is free again")
-  rooms = start({ ROOMS_ALONE: "1" })
-  await until(up, 5, "one server starts")
-  await until(async () => (await close(second)) === 200, 5, "it has keys too")
+  // And one server, alone with `akimbo.serve` or with workers.
+  for (const way of ["ROOMS_ALONE", "ROOMS_WORKERS"]) {
+    rooms.kill()
+    await until(refused, 5, "the port is free again")
+    rooms = start({ [way]: "1" })
+    await until(up, 5, "one server starts")
+    await until(async () => (await close(second)) === 200, 5, "it has keys too")
+  }
   console.log(`Keys: ok. A new one worked after ${took} s, and the longest wait while the service hung was ${most.toFixed(1)} ms`)
 } finally {
   rooms.kill()

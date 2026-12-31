@@ -54,6 +54,7 @@ blood lint
 - Overflow, a failed `assert` or a bad index in a workflow stops the whole server. Give incoming numbers a range with `where`.
 - So does cutting text in the middle of a letter: `s[0..8]` stops the server if a two-byte letter sits across byte 8. Cut text from outside with `s.get_view(0, 8)`, which gives `.None` instead.
 - `blood test` can say `failed=0` when tests never ran. Look for `refused=0` too.
+- A layer around `http.App` never sees what workers answer. Put one around `akimbo.Worker` too.
 - Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.
 - The framework's `x_` helpers are `priv`, so apps can't call them, but a derive can. If the helper is in another file, name it in `uses:` without `akimbo.`. Three are public because another layer calls them, `x_describe`, `x_pointer` and `x_try`: apps must not use those.

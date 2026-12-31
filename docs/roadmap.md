@@ -1,6 +1,6 @@
 # Akimbo roadmap
 
-Last updated: 30 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`, and `handoff.md` says who is doing what.
+Last updated: 31 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`, and `handoff.md` says who is doing what.
 
 ## Principles
 
@@ -28,8 +28,9 @@ Working in the prototype:
 - Every field whose value we refuse reported at once, each with a typed pointer
 - The table built and checked at compile time: about 280,000 requests a second on one core, if no operation has to wait (see `performance.md`)
 - Large APIs: one with 300 operations builds in seconds, and hardly answers any slower than one with eight
-- Several servers on one port that share one storage, proven with a race and `kill -9`
-- Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed, once for however many servers
+- Workers, so an operation that waits holds nobody else up. They share one storage, proven with a race and `kill -9`
+- Several servers on one port, for an app with more quick requests than one core can take
+- Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed, once for however many workers or servers
 - Tests without a server: probe an operation as anyone, or replay a recorded call with the people taken out
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
@@ -38,7 +39,7 @@ Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public a
 
 Known gaps:
 
-- An operation that waits, such as for a database, holds up everyone else on its server.
+- None of our examples asks a real database.
 - Messages for JSON we can't read still show Blood's internal wording, such as `Token.Str`.
 - Using Akimbo from another project works, but only if you know which permissions to write down.
 - We've fetched the keys of real sign-in services, but never checked a real one's token.
@@ -48,11 +49,9 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. In this order, since a review of this page on 30 December 2026:
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What was first then, slow operations that hold up nobody else, was built the day after: see `akimbo.serve_with_workers`.
 
-1. **Slow operations that hold up nobody else.** Blood's server answers one request at a time. If an operation waits 5 ms, one server manages about 140 requests a second, and with 16 of those under way a request that needs no waiting takes about 200 ms: see `performance.md`. Blood's `http` has worker threads for this, `http.WorkerPool`, which we haven't tried. Prove it with an example that uses a real database, and do it before a release:
-   - An app may have to write more, because threads must be able to share whatever a worker uses.
-   - Agents send every call to `/mcp`, so the address alone can't say which ones are slow.
+1. **An example that asks a real database,** before a release, because that's what workers are for. Blood has a SQLite of its own, `bsqlite`. With a connection for each worker it did well in a scratch copy: see `performance.md`. The example would be a package that may open files, so ask before adding it.
 2. **Messages in our own words** for JSON we can't read, with a pointer to the field. For an id of `abc`, people and agents now hear "expected u64, found Token.Str at byte 6". `std.json.Bad` gives the field, what it expected and what it found, but only for the first mistake.
 3. **Use from another project, then a first release.** `handoff.md` has a `package.blood` that works. Put it in the README, check that it stays true, and give people a version to ask for. The guide for newcomers can start with `blood run small.main` instead of `./setup`.
 4. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
@@ -60,7 +59,7 @@ Nobody has started on any of these. In this order, since a review of this page o
 
 These can wait:
 
-- **Several servers on more than two cores, and on a Mac.** The first item may change how many servers an app needs. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
+- **Several servers on more than two cores, and on a Mac.** Since workers, only an app with more quick requests than one core can take needs several. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
 - **Safari itself, and a screen reader,** for the explorer.
 - **A base address for problem types.** RFC 9457 recommends absolute URIs where possible, and otherwise a full path, which ours are. It can become an option, so nobody's clients break.
 
@@ -110,7 +109,8 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Problems written ahead of time (prototype)
 - [x] Allocation limits in `./check` (the budgets are in `examples/accounts/app/bench.blood`)
 - [x] Several servers on one port, sharing one storage (prototype: `akimbo.serve_together`). The gain from more cores isn't measured yet
-- [ ] An operation that waits holds up nobody else
+- [x] An operation that waits holds up nobody else (prototype: `akimbo.serve_with_workers`)
+- [ ] An example that asks a real database
 - [x] Several servers for apps that use `SignedBy`, with one set of keys (prototype: `akimbo.with_fresh_keys`)
 
 ### 6. API explorer

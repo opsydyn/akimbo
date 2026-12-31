@@ -11,7 +11,7 @@ struct Note { by: Owner, text: str, likes: u32, stars: Stars }
 enum CantSave { DiskFull, Locked { by: str } }
 
 @derive(akimbo.Recordable)
-service Notes {
+shareable service Notes {
     fn latest(by: Owner, tag: str) -> Option<Note>
     fn save(note: Note) fails { CantSave }
     fn count() -> u64 fails { CantSave }

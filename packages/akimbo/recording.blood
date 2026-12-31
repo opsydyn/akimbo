@@ -132,15 +132,18 @@ pub shareable service Playback {
     fn start() -> Recording
     /// What this capability said, the next time it was asked this.
     fn next(from: str, asked: Vec<std.json.Value>) -> Option<(bool, std.json.Value)>
+    /// Why the test is about to stop.
+    fn say(why: str)
 }
 priv struct Playing { recording: Recording, used: Vec<bool> }
 priv fn player_of(text: str) -> std.sync.Shared<std.sync.Mutex<Playing>> fails { NotARecording } { std.sync.Shared.new_mutex(Playing { recording: Recording.read(text)?, used: [] }) }
 
-/// Plays a recording back, from its text.
-pub layer Player(text: str): Playback fails { NotARecording } {
+/// Plays a recording back, from its text. A test that has to stop says why on standard error, and only the test itself can give a package that.
+pub layer Player(text: str): Playback needs { std.sys.Stdio } fails { NotARecording } {
     let player: std.sync.Shared<std.sync.Mutex<Playing>> = player_of(text)?
     fn start() -> Recording { player.with_mutex { mut p => p.used = p.recording.heard.map({ _ => false }); p.recording.clone() } }
     fn next(from: str, asked: Vec<std.json.Value>) -> Option<(bool, std.json.Value)> { player.with_mutex { mut p => p.next(from, asked) } }
+    fn say(why: str) { std.sys.Stdio.eprintln("akimbo: ${why}") }
 }
 priv fn Playing.next(mut p: Playing, from: str, asked: Vec<std.json.Value>) -> Option<(bool, std.json.Value)> {
     let question = std.json.encode(asked)
@@ -263,10 +266,10 @@ priv fn said_before(from: str, asked: Vec<(std.json.Value, Shape)>) -> (bool, st
         .None => stop<(bool, std.json.Value)>("${from} was asked ${std.json.encode(question)}, and the recording has no answer to that")
     }
 }
-priv fn read_back<T: std.Json>(from: str, said: std.json.Value) -> T { std.json.decode<T>(said.encode()) catch { bad => return stop<T>("what ${from} said can't be read any more: ${bad.format()}") } }
+priv fn read_back<T: std.Json>(from: str, said: std.json.Value) -> T needs { Playback } { std.json.decode<T>(said.encode()) catch { bad => return stop<T>("what ${from} said can't be read any more: ${bad.format()}") } }
 /// A capability has no way to say "I don't know", and making something up would hide the gap. Only a test gets here.
-priv fn stop<T>(why: str) -> T {
-    let _ = dbg(why.clone())
+priv fn stop<T>(why: str) -> T needs { Playback } {
+    Playback.say(why)
     assert why == ""
     stop<T>(why)
 }

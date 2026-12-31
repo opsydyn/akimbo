@@ -59,26 +59,11 @@ blood build rooms.main -o build/rooms && ./build/rooms
 
 ## From another project
 
-Tried on 30 December 2026, straight from GitHub: the smallest app, in a project of its own. `blood pkg add` alone doesn't do it, because Akimbo needs permissions that only your own project can give. This `package.blood` works:
+"Start an app of your own" in the README has the steps. `./check` follows them with the framework as it is in your checkout: see `conformance/another_project.py`.
 
-```blood
-Package {
-    name: "shop"
-    src: "."
-    toolchain: "0.0.27"
-    deps: [
-        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", rev: "3a28343bb18547f4b43c0327e903ae4b9bbf84d6", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
-        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
-    ]
-    grants: [
-        Grant { via: ["akimbo", "http", "schedule"], source: .Blood, caps: [.Clock] }
-        Grant { via: ["akimbo", "tls"], source: .Blood, caps: [.Fs] }
-        Grant { via: ["akimbo", "http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
-    ]
-}
-```
-
-Put `examples/small/main.blood` beside it, with `namespace shop`. Then run `blood pkg lock` and `blood build shop.main`. There's no version to ask for yet, so name a commit. For workers, take a newer one than this.
+- **`blood pkg add` alone doesn't do it.** Akimbo needs permissions that only your own project can give, so people paste a whole `package.blood`.
+- **A fetched package may do less than ours do here.** Blood refuses `dbg` in one, and any layer that touches the host. That goes for its tests too, unless their file is called `*_tests.blood`. Until 31 December 2026 this stopped `blood check` in everybody else's project, and every test that replays a recording. We only noticed when we tried.
+- **To see what somebody else sees,** run the script and look in `build/another_project/store`.
 
 ## Never tried
 
@@ -142,5 +127,5 @@ What the second one left, all small:
 
 - Blood v0.0.28 came out on 30 December 2026, and we haven't tried it. We use nothing that it removed. Where `performance.md` speaks of `tls.openssl`, it now has `tls.awslc`.
 - `performance.md` was measured on several machines and days. Compare within a table, not between them.
-- There's no guide for someone new to Akimbo, only the README and the examples.
+- The README takes someone new as far as an app of their own. After that there are only the examples.
 - No `CONTRIBUTING.md`, issue templates or releases.

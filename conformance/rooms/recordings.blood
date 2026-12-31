@@ -86,7 +86,7 @@ priv fn record(ask: Like) -> (str, str) {
         (Hand.text(), "$got")
     } }
 }
-priv fn play(text: str) -> (str, bool) fails { akimbo.NotARecording } {
+priv fn play(text: str) -> (str, bool) needs { std.sys.Stdio } fails { akimbo.NotARecording } {
     provide { akimbo.Player(text) } { provide { Notes.Replayed } { provide { Plain } { ("${akimbo.replay(Like.operation())}", akimbo.ends_as_recorded()) } } }
 }
 
@@ -96,7 +96,7 @@ test "a recording holds nobody, and still ends the same way" {
         let (text, got) = record(Like { by: Owner { id }, tag: tag.clone() })
         for real in ["Ada", "diary", "Babbage", "babbage", "Charles", "48213", "1815", "1843", "page", "4.5", "3.75"] { assert !text.contains(real) }
         assert akimbo.Recording.read(text)?.ended == ending
-        let (again, alike) = play(text)?
+        let (again, alike) = provide { std.sys.SystemStdio } { play(text)? }
         assert alike && got.contains(ending) && again.contains(if ending == "Answered" { "Answered" } else { ending })
         // The likes are a plain number, so they're the real ones. The file says so.
         if ending == "Answered" { assert again.contains("likes: ${if id == 1843 { 3u32 } else { 4u32 }}") && text.contains("Notes.latest's answer #/likes") }
@@ -108,7 +108,8 @@ test "a long id is hidden too, and its swap fits where it did" {
     for id in [18446744073709551615u64, 1234567890123456789u64] {
         let (text, _) = record(Like { by: Owner { id }, tag: "diary" })
         assert text.contains("\"ended\": \"Answered\"") && !text.contains("${id}")
-        assert play(text)?.1
+        let (_, alike) = provide { std.sys.SystemStdio } { play(text)? }
+        assert alike
     }
 }
 
@@ -126,7 +127,8 @@ test "a decimal can be sent in more than one way, and still be the one we asked 
     for stars in ["5", "5.0", "5.00", "5e0", "0.5", "-12.25", "1e-9", "3E20"] {
         let text = record_sent("{\"by\":7,\"tag\":\"diary\",\"stars\":${stars}}")
         assert text.contains("\"ended\": \"Answered\"") && !text.contains("\"stars\":${stars}")
-        assert play(text)?.1
+        let (_, alike) = provide { std.sys.SystemStdio } { play(text)? }
+        assert alike
     }
 }
 
@@ -135,7 +137,7 @@ test "a call we'd refuse today doesn't end as it did" {
     let asker = std.text.split(std.text.split(text, "\"asker\": ")[1], ",\n")[0].clone()
     // Nobody is signed in, the scope is gone, or the operation asks for something else by now.
     for (was, now, refusal) in [(asker, "\"Silent\"", "NotSignedIn"), ("\"notes\",", "", "NotAllowed"), ("\"by\":", "\"who\":", "Unreadable")] {
-        let (again, alike) = play(text.replace(was, now))?
+        let (again, alike) = provide { std.sys.SystemStdio } { play(text.replace(was, now))? }
         assert again.contains(refusal) && !alike
     }
 }
@@ -144,8 +146,10 @@ test "asking twice gives each answer in its turn" {
     let (text, _) = record(Like { by: Owner { id: 48213 }, tag: "diary" })
     assert text.contains("\"likes\":3") && text.contains("\"likes\":4")
     // The same story again, from the start.
-    let first = play(text)?
-    assert first == play(text)?
+    provide { std.sys.SystemStdio } {
+        let first = play(text)?
+        assert first == play(text)?
+    }
 }
 
 test "the app's own scopes stay, and a scope that could name somebody goes" {
@@ -155,7 +159,8 @@ test "the app's own scopes stay, and a scope that could name somebody goes" {
 
 test "a recording can't be replayed as another operation, or read from something else" {
     let (text, _) = record(Like { by: Owner { id: 7 }, tag: "none" })
-    assert play(text.replace("\"operation\": \"like\"", "\"operation\": \"hug\""))?.0.contains("this is a recording of hug, not of like")
+    let (other, _) = provide { std.sys.SystemStdio } { play(text.replace("\"operation\": \"like\"", "\"operation\": \"hug\""))? }
+    assert other.contains("this is a recording of hug, not of like")
     for bad in ["", "{}", "[1]"] { assert (try akimbo.Recording.read(bad)) is .Err(_) }
 }
 

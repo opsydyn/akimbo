@@ -4,10 +4,10 @@ namespace accounts.storage
 priv const FILE: str = "/data/accounts.jsonl"
 
 /// The new id, or `None` when the domain refused or the disk did.
-priv fn sign_up(name: str, email: str) -> Option<u64> needs { SignUp } {
-    try { SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account.id.number }
+priv fn sign_up(name: str, email: str) -> Option<u64> needs { accounts.domain.SignUp } {
+    try { accounts.domain.SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account.id.number }
 }
-priv fn is_there(id: u64) -> bool needs { accounts.domain.LoadAccount } { accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: id }) is .Some(_) }
+priv fn is_there(id: u64) -> bool needs { accounts.domain.LoadAccount } { (try accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: id })) is .Ok(.Some(_)) }
 
 test "accounts survive a restart" {
     provide { std.sys.MemFs, std.sys.Stdio.Null } {
@@ -18,7 +18,7 @@ test "accounts survive a restart" {
             assert sign_up("Eve", "ada@x.io") is .None
         }
         provide { LogFile(FILE) } {
-            assert accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: 2 }) is .Some(bob) && bob.email.text() == "bob@x.io"
+            assert accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: 2 })? is .Some(bob) && bob.email.text() == "bob@x.io"
             assert sign_up("Eve", "bob@x.io") is .None
             assert sign_up("Eve", "eve@x.io") == .Some(3)
         }

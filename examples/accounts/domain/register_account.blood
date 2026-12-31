@@ -10,16 +10,31 @@ pub struct AccountRegistered { pub account: Account }
 @derive(Eq, Show)
 pub enum RegisterFailed { EmailTaken { email: Email } }
 
-/// Decides against everyone at once, because no two accounts may share an email. It changes nothing.
-pub fn register(everyone: Accounts, form: Registration) -> AccountRegistered fails { RegisterFailed } {
-    if everyone.emails.contains(form.email.text()) { fail RegisterFailed.EmailTaken { email: form.email.clone() } }
-    AccountRegistered { account: Account { id: AccountId { number: everyone.last + 1 }, name: form.name.clone(), email: form.email.clone() } }
+/// Everything the decision needs to know about what has happened so far. Each storage finds it out in its own way.
+@derive(Copy, Eq, Show)
+pub struct SoFar {
+    /// Whether an account has this email already. No two may share one.
+    pub email_taken: bool
+    /// The highest id, or 0 before the first account.
+    pub last_id: u64
 }
+
+/// Decides, and changes nothing.
+pub fn register(so_far: SoFar, form: Registration) -> AccountRegistered fails { RegisterFailed } {
+    if so_far.email_taken { fail RegisterFailed.EmailTaken { email: form.email.clone() } }
+    AccountRegistered { account: Account { id: AccountId { number: so_far.last_id + 1 }, name: form.name.clone(), email: form.email.clone() } }
+}
+
+/// Decides and saves as one step, so nobody can slip in between.
+pub shareable service SignUp { fn register(form: Registration) -> AccountRegistered fails { NotRegistered } }
+/// Refused by the rules, or not saved. The reason for the second goes to our own log, never to a caller.
+pub enum NotRegistered { Refused(RegisterFailed), NotSaved }
 
 test "a used email is refused, and a new one gets the next id" {
     let everyone = Accounts.none()
-    let form = Registration { name: Name.parse("Ada")?, email: Email.parse("ada@x.io")? }
-    assert everyone.add(register(everyone, form)?)
-    assert (try register(everyone, form)) == .Err(.EmailTaken { email: form.email.clone() })
-    assert register(everyone, Registration { name: Name.parse("Bob")?, email: Email.parse("bob@x.io")? })?.account.id.number == 2
+    let ada = Registration { name: Name.parse("Ada")?, email: Email.parse("ada@x.io")? }
+    let bob = Registration { name: Name.parse("Bob")?, email: Email.parse("bob@x.io")? }
+    assert everyone.add(register(everyone.so_far(ada.email), ada)?)
+    assert (try register(everyone.so_far(ada.email), ada)) == .Err(.EmailTaken { email: ada.email.clone() })
+    assert register(everyone.so_far(bob.email), bob)?.account.id.number == 2
 }

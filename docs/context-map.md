@@ -39,7 +39,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 
 **How it's proved:** each layer is built as a package of its own, in a workspace that holds only the layers and packages it may use. So a layer can't use one it shouldn't, or a name another layer keeps private. A layer with no packages also gets `caps: []`, so it can't provide itself files, network or a clock. A new file must be put in a layer before `./check` passes.
 
-**The `accounts` example is proved the same way:** its domain is checked alone, and its storage with only the domain. `./check` also refuses JSON and `std.sys` in the domain, because both are part of Blood's standard library.
+**The `accounts` example is proved the same way:** its domain is checked alone, and each of its two storages with only the domain. `./check` also refuses JSON and `std.sys` in the domain, because both are part of Blood's standard library.
 
 **Between packages, Blood checks `deps` itself** since v0.0.26. The framework's layers are files in one package, so they still need `./check`.
 

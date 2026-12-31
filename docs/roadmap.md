@@ -22,7 +22,7 @@ Working in the prototype:
 - Names, failure kinds and methods taken from types, not strings
 - A check that lists, as typed values, the mismatches the compiler can't see
 - RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged values by both clients
-- An `accounts` example with the domain, the wire and storage kept apart. Its events are saved to a file and survive a power cut
+- An `accounts` example with the domain, the wire and storage kept apart. It keeps accounts in a file or in an SQLite database, and they survive a power cut in both
 - Tools listed apart from addresses, so an operation can be for people, for agents or for both
 - Each app introduces itself to agents with its own name and version
 - Every field whose value we refuse reported at once, each with a typed pointer
@@ -39,7 +39,6 @@ Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public a
 
 Known gaps:
 
-- None of our examples asks a real database.
 - Messages for JSON we can't read still show Blood's internal wording, such as `Token.Str`.
 - Using Akimbo from another project works, but only if you know which permissions to write down.
 - We've fetched the keys of real sign-in services, but never checked a real one's token.
@@ -49,13 +48,12 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What was first then, slow operations that hold up nobody else, was built the day after: see `akimbo.serve_with_workers`.
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, and an example that asks a real database, in `examples/accounts/database`.
 
-1. **An example that asks a real database,** before a release, because that's what workers are for. Blood has a SQLite of its own, `bsqlite`. With a connection for each worker it did well in a scratch copy: see `performance.md`. The example would be a package that may open files, so ask before adding it.
-2. **Messages in our own words** for JSON we can't read, with a pointer to the field. For an id of `abc`, people and agents now hear "expected u64, found Token.Str at byte 6". `std.json.Bad` gives the field, what it expected and what it found, but only for the first mistake.
-3. **Use from another project, then a first release.** `handoff.md` has a `package.blood` that works. Put it in the README, check that it stays true, and give people a version to ask for. The guide for newcomers can start with `blood run small.main` instead of `./setup`.
-4. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
-5. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
+1. **Messages in our own words** for JSON we can't read, with a pointer to the field. For an id of `abc`, people and agents now hear "expected u64, found Token.Str at byte 6". `std.json.Bad` gives the field, what it expected and what it found, but only for the first mistake.
+2. **Use from another project, then a first release.** `handoff.md` has a `package.blood` that works. Put it in the README, check that it stays true, and give people a version to ask for. The guide for newcomers can start with `blood run small.main` instead of `./setup`.
+3. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
+4. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
 
 These can wait:
 
@@ -110,7 +108,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Allocation limits in `./check` (the budgets are in `examples/accounts/app/bench.blood`)
 - [x] Several servers on one port, sharing one storage (prototype: `akimbo.serve_together`). The gain from more cores isn't measured yet
 - [x] An operation that waits holds up nobody else (prototype: `akimbo.serve_with_workers`)
-- [ ] An example that asks a real database
+- [x] An example that asks a real database (`accounts`, with `ACCOUNTS_DB`)
 - [x] Several servers for apps that use `SignedBy`, with one set of keys (prototype: `akimbo.with_fresh_keys`)
 
 ### 6. API explorer

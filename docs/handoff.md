@@ -41,6 +41,7 @@ curl http://127.0.0.1:8096/accounts/1
 - The same email again gives a 409. `{"name":" ","email":"nope"}` gives a 400 that names both mistakes.
 - Kill it with `kill -9` and start it again: Ada is still there.
 - Start a second one on the same file: it refuses and says why.
+- Use `ACCOUNTS_DB=/tmp/try.db` instead of `ACCOUNTS_FILE`, and all of it is in an SQLite database. `sqlite3 /tmp/try.db 'SELECT * FROM accounts'` shows it, also while the server runs.
 
 **rooms**, every awkward case, with our explorer:
 
@@ -83,7 +84,7 @@ Put `examples/small/main.blood` beside it, with `namespace shop`. Then run `bloo
 
 These are gaps in what we know, not known faults:
 
-- **A real database, in an example.** Ours answer from memory or save to a file. SQLite did well in a scratch copy, see `performance.md`. First on the roadmap.
+- **A database on another machine.** Ours is SQLite, which is a file. Blood has a package for Postgres, `pg`, that we haven't tried.
 - **Workers under load on Linux, or on a machine with few cores.** `./check` uses them on Linux, but every number we have comes from a Mac with 12 cores.
 - **Several servers on more than two cores, on Linux.** We only had two there, and the load generator needs one.
 - **Safari itself, and a screen reader.** The explorer is tested in Chromium. On 30 December 2026 it also passed in Firefox and in WebKit, Safari's engine. We looked at what a browser would tell a screen reader, not at how it sounds.
@@ -110,6 +111,7 @@ Where a mistake would hurt most, and what already guards it:
 | `plain_call.blood` | A second reading of MCP, which must never accept more than Blood's | Falls back to Blood's `mcp` when unsure |
 | `workers.blood` | Every answer comes from another thread, and a full house is turned away | Tests over real connections, the recorded requests, a race |
 | `examples/accounts/storage` | Loses or doubles an account | Power cuts at every step, a race, `kill -9` |
+| `examples/accounts/database` | The same, or tells somebody no who has an account | The same, and every step of a save fails in turn |
 | `mask.blood`, `recording.blood` | Leaves a person in a test file | `conformance/recordings.py` |
 | `change.blood` | Calls a breaking change safe | Old clients meet new answers |
 | `explorer/page.js` | People paste tokens there | A real browser, and a strict content policy |

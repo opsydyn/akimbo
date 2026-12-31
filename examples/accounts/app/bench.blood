@@ -10,9 +10,9 @@ layer OnlyAda: domain.LoadAccount {
         try { domain.Account { id, name: domain.Name.parse("Ada")?, email: domain.Email.parse("ada@x.io")? } }
     }
 }
-layer SavesNothing: storage.SignUp {
-    fn register(form: domain.Registration) -> domain.AccountRegistered fails { storage.NotRegistered } {
-        domain.register(domain.Accounts.none(), form) catch { bad => fail storage.NotRegistered.Refused(bad) }
+layer SavesNothing: domain.SignUp {
+    fn register(form: domain.Registration) -> domain.AccountRegistered fails { domain.NotRegistered } {
+        domain.register(domain.SoFar { email_taken: false, last_id: 0 }, form) catch { bad => fail domain.NotRegistered.Refused(bad) }
     }
 }
 

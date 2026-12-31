@@ -1,15 +1,23 @@
 /// What a caller hears when it's our fault: nothing but that.
 namespace accounts
 
-layer NothingSaved: domain.LoadAccount, storage.SignUp {
-    fn by_id(id: domain.AccountId) -> Option<domain.Account> { .None }
-    fn register(form: domain.Registration) -> domain.AccountRegistered fails { storage.NotRegistered } { fail storage.NotRegistered.NotSaved }
+layer NothingWorks: domain.LoadAccount, domain.SignUp {
+    fn by_id(id: domain.AccountId) -> Option<domain.Account> fails { domain.NotLoaded } { fail domain.NotLoaded {} }
+    fn register(form: domain.Registration) -> domain.AccountRegistered fails { domain.NotRegistered } { fail domain.NotRegistered.NotSaved }
 }
 
 test "an account that couldn't be saved is a plain 500" {
-    provide { std.sys.Stdio.Null, NothingSaved, Accounts, akimbo.Server(API) } {
+    provide { std.sys.Stdio.Null, NothingWorks, Accounts, akimbo.Server(API) } {
         let r = http.call(.Post, "/accounts", "Content-Type: application/json\r\n", "{\"name\":\"Bob\",\"email\":\"bob@x.io\"}")
         let told = std.text.from_utf8_lossy(r.body.as_bytes())
         assert r.status == 500 && !told.contains("saved") && !told.contains("broken")
+    }
+}
+
+test "an account that couldn't be looked up is a plain 500, not a 404" {
+    provide { std.sys.Stdio.Null, NothingWorks, Accounts, akimbo.Server(API) } {
+        let r = http.call(.Get, "/accounts/1", "", "")
+        let told = std.text.from_utf8_lossy(r.body.as_bytes())
+        assert r.status == 500 && !told.contains("looked") && !told.contains("broken")
     }
 }

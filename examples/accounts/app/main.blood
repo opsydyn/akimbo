@@ -4,15 +4,19 @@ namespace accounts
 @derive(akimbo.Routes)
 enum Route { FindAccount(FindAccount), RegisterAccount(RegisterAccount) }
 
-fn find_account(q: FindAccount) -> AccountView needs { domain.LoadAccount } fails { FindProblem } {
-    view(domain.find(domain.AccountId { number: q.id.number }) catch { bad => fail find_problem(bad) })
+fn find_account(q: FindAccount) -> akimbo.Reply needs { domain.LoadAccount } {
+    let account = domain.find(domain.AccountId { number: q.id.number }) catch {
+        domain.NotLoaded {} => return akimbo.Reply.broken("the account could not be looked up")
+        bad => return akimbo.answer(q, .Err(find_problem(bad)))
+    }
+    akimbo.answer(q, .Ok(view(account)))
 }
 
-fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, storage.SignUp } fails { akimbo.Invalid } {
+fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, domain.SignUp } fails { akimbo.Invalid } {
     match route {
-        .FindAccount(q) => akimbo.answer(q, try find_account(q))
+        .FindAccount(q) => find_account(q)
         // What happened is saved before the caller hears about it.
-        .RegisterAccount(c) => match try storage.SignUp.register(registration(c)?) {
+        .RegisterAccount(c) => match try domain.SignUp.register(registration(c)?) {
             .Ok(event) => akimbo.answer(c, .Ok(registered(event)))
             .Err(.Refused(bad)) => akimbo.answer(c, .Err(register_problem(bad)))
             .Err(.NotSaved) => akimbo.Reply.broken("the account could not be saved")
@@ -25,7 +29,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
     RegisterAccount.operation().post("/accounts").created(),
 ], [FindAccount.operation().tool()])
 
-layer Accounts: akimbo.Api needs { domain.LoadAccount, storage.SignUp } {
+layer Accounts: akimbo.Api needs { domain.LoadAccount, domain.SignUp } {
     fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused, akimbo.Invalid } { run(Route.parse(call)?)? }
 }
 
@@ -33,6 +37,9 @@ test "every mistake is reported" {
     let both = try registration(RegisterAccount { name: "", email: "nope" })
     assert both is .Err(bad) && bad.errors.len() == 2
 }
+
+/// How many requests may wait for the storage at once.
+const WORKERS: u64 = 32
 
 pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
     provide { std.sys.Host } {
@@ -63,15 +70,23 @@ pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict, http.WorkerLimi
             std.sys.Stdio.write_out(found.text()) ?? ()
             return if found.fit() { 0 } else { 1 }
         }
-        let path = std.sys.Env.var("ACCOUNTS_FILE") ?? "accounts.jsonl"
+        let file = std.sys.Env.var("ACCOUNTS_FILE") ?? "accounts.jsonl"
+        let db = std.sys.Env.var("ACCOUNTS_DB") ?? ""
         let why = try {
             // A sign-up waits for the disk. A worker waits with it, so nobody else has to.
-            provide { storage.LogFile(path), Accounts, akimbo.Server(API), std.tasks.PoolTasks } { akimbo.serve_with_workers(8096, 32)? }
+            if db.is_empty() {
+                provide { storage.LogFile(file), Accounts, akimbo.Server(API), std.tasks.PoolTasks } { akimbo.serve_with_workers(8096, WORKERS)? }
+            } else {
+                // Only this line knows that it's a database.
+                provide { database.Sqlite(db, WORKERS), Accounts, akimbo.Server(API), std.tasks.PoolTasks } { akimbo.serve_with_workers(8096, WORKERS)? }
+            }
             return 0
         } catch {
-            storage.CantOpen.InUse => "another server is using ${path}"
-            storage.CantOpen.Damaged { line } => "line ${line} of ${path} is damaged, so nothing was started"
+            storage.CantOpen.InUse => "another server is using ${file}"
+            storage.CantOpen.Damaged { line } => "line ${line} of ${file} is damaged, so nothing was started"
             storage.CantOpen.Disk { why } => why
+            database.CantOpen.InUse => "another program is busy with ${db}"
+            database.CantOpen.Unusable { why } => "can't use ${db}, so nothing was started: ${why}"
             // The rest is about serving, and Akimbo has said why.
             _ => ?
         }

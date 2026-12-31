@@ -50,6 +50,7 @@ blood build rooms.main -o build/rooms && ./build/rooms
 ```
 
 - Open `http://localhost:8096/docs` and pick "Close a room". The tokens `staff`, `guest` and `unlucky` give a 200, a 403 and a 500.
+- Shoot the door instead of pressing Send. Cancel booking 404 to find a wall behind it, and stop the server to see the torches go out.
 - Raise both guns: HTTP and agents should agree.
 - `DOCS=scalar ./build/rooms` shows Scalar instead.
 
@@ -72,7 +73,8 @@ These are gaps in what we know, not known faults:
 - **A database on another machine.** Ours is SQLite, which is a file. Blood has a package for Postgres, `pg`, that we haven't tried.
 - **Workers under load on Linux, or on a machine with few cores.** `./check` uses them on Linux, but every number we have comes from a Mac with 12 cores.
 - **Several servers on more than two cores, on Linux.** We only had two there, and the load generator needs one.
-- **Safari itself, and a screen reader.** The explorer is tested in Chromium. On 30 December 2026 it also passed in Firefox and in WebKit, Safari's engine. We looked at what a browser would tell a screen reader, not at how it sounds.
+- **Safari itself, and a screen reader.** The explorer is tested in Chromium. On 31 December 2026 it also passed in Firefox and in WebKit, Safari's engine. We looked at what a browser would tell a screen reader, not at how it sounds.
+- **The explorer's own sounds.** We measured how loud they are. Nobody has listened to them.
 - **A token from a real sign-in service.** Ours runs on the same machine, over plain `http`. Fetching keys over `https` has been tried, with Google's and GitHub's.
 - **Claude calling a tool, or signing in.** Claude Code 2.1.329 connects to `rooms` and lists its tools, tried on 30 December 2026. The rest is only tested with the official TypeScript client.
 - **QUERY through a proxy,** or on Azure Functions.

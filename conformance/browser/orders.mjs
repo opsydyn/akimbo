@@ -15,7 +15,7 @@ try {
     await page.locator("#akimbo--send:not([aria-disabled])").waitFor()
     return [await page.locator(".status output").textContent(), ...await page.locator(".answer h3 span").allTextContents()]
   }
-  const code = async (tab) => { await page.locator(".tabs button", { hasText: tab }).click(); return page.locator(".code pre").textContent() }
+  const code = async (tab) => { await page.locator(".ask .tabs button", { hasText: tab }).click(); return page.locator(".ask .code pre").textContent() }
 
   // It's locked, though no scope is named, so the page takes a token and sends it with both hands.
   await page.goto(`${at}/docs#cancel_order`)
@@ -41,6 +41,7 @@ try {
   assert.match(await page.locator(".verdict").textContent(), /^Both barrels/)
   assert.equal(await code("curl"), `curl -X GET '${at}/orders/${big}'`)
   assert.match(await code("Agent"), /"id": 9007199254740993$/m)
+  assert.match(await code("Python"), /orders\/9007199254740993",$/m)
   for (const tab of ["fetch", "Effect"]) assert.match(await code(tab), /^\/\/ Careful: JavaScript rounds [^]+OrderId(\.make)?\(9007199254740993\)/)
   await page.locator("#find_order-id").fill("7")
   for (const tab of ["fetch", "Effect"]) assert.match(await code(tab), /^const /)

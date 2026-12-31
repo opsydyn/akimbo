@@ -26,21 +26,33 @@ priv const OUR_POLICY: str = "default-src 'none'; script-src 'self'; style-src '
 fn explorer(t: Table) -> str {
     let c = t.contract()
     let (menu, parts) = ("", "")
-    for op in c.operations() {
-        let name = op.name.text()
-        let address = address_of(t, op)
-        let locked = op.access is .Only { .. }
-        menu.push("<li><a href=\"#${name}\"><b>${match address { .Some(b) => b.method.name(), .None => "AGENT" }}</b> <span>${in_html(first_line(op.about))}</span>${if locked { " <i class=\"lock\" title=\"Needs a token\"><span class=\"unseen\">Needs a token</span></i>" } else { "" }}</a></li>\n")
-        parts.push(op.section(t, address))
+    let groups = t.groups()
+    for i in 0..groups.len() {
+        // With one group there's nothing to tell apart.
+        menu.push(if groups.len() == 1 { "<ol>\n" } else { "<p id=\"akimbo--group-${i}\">${in_html(groups[i].name)}</p>\n<ol aria-labelledby=\"akimbo--group-${i}\">\n" })
+        for op in groups[i].ops {
+            let address = address_of(t, op)
+            menu.push(op.link(address))
+            parts.push(op.section(t, address, i))
+        }
+        menu.push("</ol>\n")
     }
     let title = in_html(c.app().name)
-    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>${title}</title>\n<link rel=\"icon\" href=\"${EXPLORER_ICON}\">\n<link rel=\"stylesheet\" href=\"/docs.css\">\n<script src=\"/docs.js\" defer></script>\n</head>\n<body>\n<header>\n<img class=\"logo\" src=\"${EXPLORER_LOGO}\" width=\"270\" height=\"178\" alt=\"Akimbo\">\n<h1>${title}</h1>\n<p>Version ${in_html(c.app().version)}. <a href=\"/openapi.json\">OpenAPI document</a></p>\n<label for=\"akimbo--find\">Find an operation</label>\n<input id=\"akimbo--find\" type=\"search\" autocomplete=\"off\">\n<nav aria-label=\"Operations\"><ol>\n${menu}</ol></nav>\n</header>\n<main>\n${parts}</main>\n</body>\n</html>\n"
+    "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>${title}</title>\n<link rel=\"icon\" href=\"${EXPLORER_ICON}\">\n<link rel=\"stylesheet\" href=\"/docs.css\">\n<script src=\"/docs.js\" defer></script>\n</head>\n<body>\n<header>\n<a class=\"logo\" href=\"#akimbo--start\"><img src=\"${EXPLORER_LOGO}\" width=\"270\" height=\"178\" alt=\"Akimbo\"></a>\n<h1>${title}</h1>\n<p>Version ${in_html(c.app().version)}. <a href=\"/openapi.json\">OpenAPI document</a></p>\n<label for=\"akimbo--find\">Find an operation</label>\n<input id=\"akimbo--find\" type=\"search\" autocomplete=\"off\">\n<nav aria-label=\"Operations\">\n<a class=\"start\" href=\"#akimbo--start\">Start here</a>\n${menu}</nav>\n</header>\n<main>\n${start_page(t)}${parts}</main>\n</body>\n</html>\n"
 }
 priv fn first_line(about: str) -> str { std.text.split(about, "\n")[0].clone() }
 priv fn the_rest(about: str) -> str {
     let lines = std.text.split(about, "\n")
     let out = ""
-    for i in 1..lines.len() { if lines[i] != "" { out.push("<p class=\"about\">${in_html(lines[i])}</p>\n") } }
+    for i in 1..lines.len() { if lines[i] != "" { out.push("<p class=\"about\">${in_prose(lines[i])}</p>\n") } }
+    out
+}
+/// A doc comment puts code between backticks. One without a partner is only a backtick.
+priv fn in_prose(text: str) -> str {
+    let parts = std.text.split(in_html(text), "`")
+    if parts.len() % 2 == 0 { return in_html(text) }
+    let out = ""
+    for i in 0..parts.len() { out.push(if i % 2 == 1 { "<code>${parts[i]}</code>" } else { parts[i].clone() }) }
     out
 }
 priv fn address_of(t: Table, op: Described) -> Option<Binding> {
@@ -52,30 +64,114 @@ priv fn Binding.place_of(b: Binding, field: str) -> str {
     "body"
 }
 
-priv fn Described.section(op: Described, t: Table, address: Option<Binding>) -> str {
+/// Operations whose paths begin with the same word, in the order the union has them. Those without an address come last.
+priv struct Group { name: str, ops: Vec<Described> }
+priv fn Table.groups(t: Table) -> Vec<Group> {
+    let ops = t.contract().operations().to_vec()
+    let out: Vec<Group> = Vec.new()
+    for op in ops {
+        let name = beginning(t, op)
+        if name != "" && !out.any({ each => each.name == name }) { out.push(Group { name: name.clone(), ops: ops.filter({ each => beginning(t, each) == name }) }) }
+    }
+    let rest = ops.filter({ each => beginning(t, each) == "" })
+    if !rest.is_empty() { out.push(Group { name: "Only agents", ops: rest }) }
+    out
+}
+/// `/rooms` for `/rooms/{room}/close`, and nothing if it has no address.
+priv fn beginning(t: Table, op: Described) -> str {
+    match address_of(t, op) { .Some(b) => "/${std.text.split(b.path.text(), "/")[1]}", .None => "" }
+}
+/// What kind of door it gets.
+priv fn Described.kind(op: Described, address: Option<Binding>) -> str {
+    if address.is_none() { return "agent" }
+    match op.purpose { .Query => "query", .Command => "command" }
+}
+
+priv fn Described.link(op: Described, address: Option<Binding>) -> str {
+    let lock = if op.access is .Only { .. } { " <i class=\"lock\" title=\"Needs a token\"><span class=\"unseen\">Needs a token</span></i>" } else { "" }
+    "<li><a href=\"#${op.name.text()}\" data-kind=\"${op.kind(address)}\"><b>${match address { .Some(b) => b.method.name(), .None => "AGENT" }}</b> <span>${in_prose(first_line(op.about))}</span>${lock}</a></li>\n"
+}
+priv fn links_to(names: Vec<OperationName>) -> str { std.text.join(names.map({ each => "<a href=\"#${each.text()}\"><code>${each.text()}</code></a>" }), ", ") }
+
+/// What a newcomer needs before the first call: where it is, how to get in, how an agent connects, and which values go where.
+priv fn start_page(t: Table) -> str {
+    let c = t.contract()
+    let ops = c.operations().to_vec()
+    let (looks, acts) = (ops.filter({ op => op.purpose is .Query }).len(), ops.filter({ op => op.purpose is .Command }).len())
+    let offered = c.tools().to_vec().map({ each => each.operation().name.clone() })
+    let agents = if offered.is_empty() { ("", "") } else { (
+        "<dt>For agents, over MCP</dt><dd><code data-here=\"/mcp\">/mcp</code></dd>\n",
+        "<div class=\"agents\">\n<h3>Connect an agent</h3>\n<p>Agents are offered ${links_to(offered)}.</p>\n</div>\n"
+    ) }
+    let scopes = c.scopes()
+    let carries = if scopes.is_empty() { "" } else { " What a token may do is in its scopes. This API knows ${std.text.join(scopes.map({ each => "<code>${in_html(each)}</code>" }), ", ")}." }
+    let locked = if ops.any({ op => op.access is .Only { .. } }) { "<div class=\"way-in\">\n<h3>Getting in</h3>\n<p>Operations with a padlock need a token, sent as <code>Authorization: Bearer</code> and the token.${carries}</p>\n</div>\n" } else { "" }
+    let rows = ""
+    for each in c.newtypes() {
+        let .Newtype { name, holds } = each else { continue }
+        rows.push("<tr><td><code>${in_html(name)}</code></td><td>${in_html(label_of(holds[0]))}</td><td>${links_to(c.givers(name))}</td><td>${links_to(c.takers(name))}</td></tr>\n")
+    }
+    let named = if rows == "" { "" } else { "<div class=\"named\">\n<h3>Values with a name of their own</h3>\n<p>One of these is never mixed up with another, even if both are numbers.</p>\n<table><thead><tr><th>Name</th><th>What it is</th><th>Comes from</th><th>Goes into</th></tr></thead><tbody>\n${rows}</tbody></table>\n</div>\n" }
+    "<section id=\"akimbo--start\">\n<h2>${in_html(c.app().name)}</h2>\n<p class=\"about\">What you can ask, what it answers and how it can fail. <span data-kind=\"query\">Queries only look: ${looks}.</span> <span data-kind=\"command\">Commands change something: ${acts}.</span></p>\n<div class=\"where\">\n<h3>Where it is</h3>\n<dl>\n<dt>HTTP</dt><dd><code data-here=\"\">/</code></dd>\n${agents.0}<dt>OpenAPI document</dt><dd><a href=\"/openapi.json\"><code data-here=\"/openapi.json\">/openapi.json</code></a></dd>\n</dl>\n</div>\n${locked}${agents.1}${named}<div class=\"fails\">\n<h3>When it fails</h3>\n<p>Every failure is a problem as JSON, with a <code>type</code>, a <code>title</code> and a <code>status</code>, as in RFC 9457. Each operation lists its own. If the request itself is wrong, <code>errors</code> names every mistake and where it is.</p>\n</div>\n</section>\n"
+}
+priv fn Shape.mentions(s: Shape, newtype: str) -> bool {
+    let all: Vec<Shape> = Vec.new()
+    s.newtypes(mut all)
+    all.any({ each => match each { .Newtype { name, .. } => name == newtype, _ => false } })
+}
+priv fn Contract.takers(c: Contract, newtype: str) -> Vec<OperationName> { c.operations().to_vec().filter({ op => Shape.of(op.input).mentions(newtype) }).map({ op => op.name.clone() }) }
+/// The operations that answer with one and don't ask for one first, such as the one that opens an account.
+priv fn Contract.givers(c: Contract, newtype: str) -> Vec<OperationName> {
+    c.operations().to_vec().filter({ op => op.answer.mentions(newtype) && !Shape.of(op.input).mentions(newtype) }).map({ op => op.name.clone() })
+}
+
+priv fn Described.section(op: Described, t: Table, address: Option<Binding>, group: u64) -> str {
     let name = op.name.text()
     let tool = t.contract().tools().any({ each => each.operation().name == op.name })
     let scopes = match op.access { .Anyone => "", .Only { scopes, .. } => std.text.join(scopes.map({ s => s.text().to_owned() }), " ") }
     let who = match op.access { .Anyone => "Open to anyone.", .Only { .. } => if scopes == "" { "Locked. You need a token." } else { "Locked. Your token needs <code>${in_html(scopes)}</code>." } }
+    let what = match op.purpose { .Query => "<span data-kind=\"query\">A query: it only looks.</span>", .Command => "<span data-kind=\"command\">A command: it changes something.</span>" }
     let fields = ""
     let whole = Shape.of(op.input)
     if whole.has_fields() {
         for each in shape_fields(op.input) {
             let place = match address { .Some(b) => b.place_of(each.name), .None => "body" }
-            fields.push(field_input(name, each, place))
+            fields.push(op.field_input(t.contract(), each, place))
         }
     } else { fields.push(whole_input(name, whole)) }
-    let (method, path, also) = match address { .Some(b) => (b.method.name(), b.path.text(), t.other_addresses(b)), .None => ("", "", "") }
+    let (method, path, also, status) = match address { .Some(b) => (b.method.name(), b.path.text(), t.other_addresses(b), " <small>${b.success.number()}</small>"), .None => ("", "", "", "") }
     let shown = if path == "" { "Only agents can ask this. It has no address." } else { "<b>${method}</b> ${in_html(path)}" }
+    let offered = if tool && path != "" { " Agents are offered it too." } else { "" }
     let fails = ""
-    for each in told_by(op) { fails.push("<tr data-problem=\"${in_html(each.name)}\" data-type=\"${in_html(each.type_)}\"><td>${each.status}</td><td><code>${in_html(each.name)}</code></td><td>${in_html(each.title)}</td></tr>\n") }
-    "<section id=\"${name}\" data-method=\"${method}\" data-path=\"${in_html(path)}\" data-locked=\"${op.access is .Only { .. }}\" data-scopes=\"${in_html(scopes)}\" data-tool=\"${tool}\" data-command=\"${op.purpose is .Command}\">\n<h2>${in_html(first_line(op.about))}</h2>\n${the_rest(op.about)}<p class=\"address\">${shown}</p>\n${also}<p class=\"who\">${who}</p>\n<form>\n${if fields == "" { "<p>Nothing to fill in.</p>\n" } else { fields }}</form>\n<h3>What it answers</h3>\n<pre class=\"type\" tabindex=\"0\">${in_html(pretty(op.answer, ""))}</pre>\n<h3>How it can fail</h3>\n<table><thead><tr><th>Status</th><th>Name</th><th>What it says</th></tr></thead><tbody>\n${fails}</tbody></table>\n</section>\n"
+    for each in told_by(op) { fails.push("<tr data-problem=\"${in_html(each.name)}\" data-type=\"${in_html(each.type_)}\" data-title=\"${in_html(each.title)}\"><td>${each.status}</td><td><code>${in_html(each.name)}</code></td><td>${in_html(each.title)}${op.carried_by(each.name)}</td></tr>\n") }
+    let named: Vec<str> = Vec.new()
+    op.answer.named_values("", mut named)
+    "<section id=\"${name}\" data-method=\"${method}\" data-path=\"${in_html(path)}\" data-kind=\"${op.kind(address)}\" data-group=\"${group}\" data-locked=\"${op.access is .Only { .. }}\" data-scopes=\"${in_html(scopes)}\" data-tool=\"${tool}\" data-command=\"${op.purpose is .Command}\">\n<h2>${in_prose(first_line(op.about))}</h2>\n${the_rest(op.about)}<p class=\"address\">${shown}</p>\n${also}<p class=\"who\">${what} ${who}${offered}</p>\n<form>\n${if fields == "" { "<p>Nothing to fill in.</p>\n" } else { fields }}</form>\n<h3>What it answers${status}</h3>\n<pre class=\"type\" tabindex=\"0\" data-named=\"${in_html("{${std.text.join(named, ",")}}")}\">${in_html(pretty(op.answer, ""))}</pre>\n<h3>How it can fail</h3>\n<table><thead><tr><th>Status</th><th>Name</th><th>What it says</th></tr></thead><tbody>\n${fails}</tbody></table>\n</section>\n"
 }
 priv fn Table.other_addresses(t: Table, first: Binding) -> str {
     let out = ""
     for b in t.bindings() { if b.op.name == first.op.name && !(b.method == first.method && b.path == first.path) { out.push("<p class=\"address\">or <b>${b.method.name()}</b> ${in_html(b.path.text())}</p>\n") } }
     out
 }
+/// The fields of its own that a failure brings along.
+priv fn Described.carried_by(op: Described, failure: str) -> str {
+    for each in op.known {
+        let fields = shape_fields(op.fields_of(each))
+        if each.type_.name() == failure && !fields.is_empty() { return " <small>${in_html(one_line(.Fields(fields)))}</small>" }
+    }
+    ""
+}
+/// Where in an answer the values with a name of their own are, as JSON. `*` is any item of a list, or any key of a map.
+priv fn Shape.named_values(s: Shape, at: str, mut out: Vec<str>) {
+    match s {
+        .Newtype { name, holds } => { out.push("${std.json.encode(at)}:${std.json.encode(name)}"); holds[0].named_values(at, mut out) }
+        .Fields(all) => for each in all { each.shape.named_values("${at}/${each.name.replace("~", "~0").replace("/", "~1")}", mut out) }
+        .List(all) | .Named(all) => for each in all { each.named_values("${at}/*", mut out) }
+        .OneOf(all) | .OrNull(all) => for each in all { each.named_values(at, mut out) }
+        .Text | .Whole { .. } | .Fraction | .Truth | .Choice(_) | .Anything => ()
+    }
+}
+
 /// One box for all of it, and a list to pick from if there are only so many ways to fill it.
 priv fn whole_input(op: str, whole: Shape) -> str {
     let ways: Vec<Shape> = match whole.plainly() {
@@ -84,16 +180,17 @@ priv fn whole_input(op: str, whole: Shape) -> str {
         .Text | .Whole { .. } | .Fraction | .Truth | .List(_) | .Named(_) | .Fields(_) | .OrNull(_) | .Newtype { .. } | .Anything => []
     }
     let options = std.text.join(ways.map({ each => "<option value=\"${in_html(sample(each))}\">${in_html(one_line(each))}</option>" }), "")
-    let (pick, kind) = if ways.is_empty() { ("", " <small>${in_html(one_line(whole))}, in the body</small>") } else { ("<label>Which one<select data-fills=\"${op}-all\">${options}</select></label>\n", "") }
-    "${pick}<label>As JSON${kind}<textarea id=\"${op}-all\" data-in=\"all\" data-kind=\"json\"${brand_of(whole)} rows=\"2\" required>${in_html(sample(whole))}</textarea></label>\n"
+    let (pick, kind) = if ways.is_empty() { ("", " <small>${in_html(label_of(whole))}, in the body</small>") } else { ("<div class=\"field\"><label for=\"${op}-which\">Which one</label><select id=\"${op}-which\" data-fills=\"${op}-all\">${options}</select></div>\n", "") }
+    "${pick}<div class=\"field\"><label for=\"${op}-all\">As JSON${kind}</label><textarea id=\"${op}-all\" data-in=\"all\" data-kind=\"json\"${brand_of(whole)} rows=\"2\" required>${in_html(sample(whole))}</textarea></div>\n"
 }
 priv fn brand_of(s: Shape) -> str { match s.present() { .Newtype { name, .. } => " data-brand=\"${name}\"", _ => "" } }
-priv fn field_input(op: str, f: ShapeField, place: str) -> str {
+priv fn Described.field_input(op: Described, c: Contract, f: ShapeField, place: str) -> str {
     let given = f.shape.present()
-    let brand = brand_of(given)
-    let id = "${op}-${f.name}"
-    let about = "${in_html(f.name)} <small>${in_html(one_line(given))}, in the ${place}${if f.required { "" } else { ", may be left out" }}</small>"
-    let common = "id=\"${in_html(id)}\" name=\"${in_html(f.name)}\" data-in=\"${place}\"${brand}${if f.required { " required" } else { "" }}"
+    let id = in_html("${op.name.text()}-${f.name}")
+    let default = match prop(op.input, f.name) { .Some(schema) => match get(schema, "default") { .Some(value) => value.encode(), .None => "" }, .None => "" }
+    let optional = if f.required { "" } else if default == "" { ", may be left out" } else { ", ${default} if left out" }
+    let least = match given.plainly() { .Whole { least: .Some(least), .. } => " data-least=\"${least}\"", _ => "" }
+    let common = "id=\"${id}\" name=\"${in_html(f.name)}\" data-in=\"${place}\"${brand_of(given)}${least}${if f.required { " required" } else { "" }}"
     let blank = if f.required { "" } else { "<option value=\"\">Leave out</option>" }
     let input = match given.plainly() {
         .Choice(words) => "<select ${common} data-kind=\"text\">${blank}${std.text.join(words.map({ w => "<option>${in_html(w)}</option>" }), "")}</select>"
@@ -103,12 +200,25 @@ priv fn field_input(op: str, f: ShapeField, place: str) -> str {
         .Fraction => "<input ${common} data-kind=\"json\" inputmode=\"decimal\" autocomplete=\"off\">"
         other => "<textarea ${common} data-kind=\"json\" rows=\"2\">${in_html(sample(other))}</textarea>"
     }
-    "<label for=\"${in_html(id)}\">${about}${input}</label>\n"
+    let givers = match given { .Newtype { name, .. } => c.givers(name), _ => [] }
+    let from = if givers.is_empty() { "" } else { "<p class=\"from\">You get one from ${links_to(givers)}.</p>" }
+    "<div class=\"field\"><label for=\"${id}\">${in_html(f.name)} <small>${in_html(label_of(given))}, in the ${place}${in_html(optional)}</small></label>${input}${from}</div>\n"
 }
 
 // Shapes for people to read
 
 priv fn one_line(s: Shape) -> str { plain_type(s).replace("readonly ", "").replace("ReadonlyArray<", "Array<") }
+/// A plain value in the words our mistakes use, so a label and a complaint agree. Anything with parts reads better as a type.
+priv fn label_of(s: Shape) -> str {
+    match s {
+        .Newtype { name, holds } => "${name}: ${label_of(holds[0])}"
+        .Whole { least: .Some(least), most: .Some(most) } => "${s.words()} from ${least} to ${most}"
+        .Whole { least: .Some(least), most: .None } => "${s.words()}, ${least} or more"
+        .Whole { least: .None, most: .Some(most) } => "${s.words()}, ${most} or less"
+        .Whole { least: .None, most: .None } | .Text | .Fraction | .Truth => s.words()
+        .Choice(_) | .List(_) | .Named(_) | .Fields(_) | .OneOf(_) | .OrNull(_) | .Anything => one_line(s)
+    }
+}
 /// The same, with every field on a line of its own.
 priv fn pretty(s: Shape, indent: str) -> str {
     match s {

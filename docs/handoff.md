@@ -26,10 +26,15 @@ With Blood installed, this is enough. It's the smallest app:
 ```sh
 blood pkg fetch
 blood run small.main
-curl http://127.0.0.1:8096/accounts/1     # in another terminal
 ```
 
-`rooms`, `orders` and `accounts` start the same way. Each uses port 8096, so run one at a time. `./setup` is for `./check`: it also installs npm packages and a browser.
+And in another terminal:
+
+```sh
+curl http://127.0.0.1:8096/accounts/1
+```
+
+`store`, `rooms`, `orders` and `accounts` start the same way. Each uses port 8096, so run one at a time. `./setup` is for `./check`: it also installs npm packages and a browser.
 
 **accounts**, which keeps its accounts in a file, and has 32 workers so that a save holds nobody up:
 
@@ -67,6 +72,7 @@ blood build rooms.main -o build/rooms && ./build/rooms
 - **A fetched package may do less than ours do here.** Blood refuses `dbg` in one, and any layer that touches the host. That goes for its tests too, unless their file is called `*_tests.blood`. Until 31 December 2026 this stopped `blood check` in everybody else's project, and every test that replays a recording. We only noticed when we tried.
 - **The README's steps name our last release,** not `main`. Leave them alone until the next one.
 - **To see what somebody else sees,** run the script and look in `build/another_project/store`.
+- **The guide goes on from there.** `conformance/guide.py` builds its video store in that same project, one step after another, and stops where the guide promises something that isn't so. It needs the other script to have run first. To see the store by itself, run `blood run store.main`.
 
 ## Never tried
 
@@ -132,5 +138,5 @@ What the second one left, all small:
 - The README's steps are for `v0.1.0`, and so for Blood v0.0.27. They speak of `tls.openssl`, which became `tls.awslc` in v0.0.28. That changes with the next release.
 - `actions/checkout@v4` and `actions/setup-node@v4` were made for Node 20. GitHub runs them on Node 24 instead, and warns about it in every run. Both have a v7.
 - `performance.md` was measured on several machines and days. Compare within a table, not between them.
-- The README takes someone new as far as an app of their own. After that there are only the examples.
+- The guide's pictures show our page as it is on `main`. Whoever follows it gets `v0.1.0`, whose page looks a little plainer and says 20 ms where it should say 1: it counted drawing the shot as well. That too changes with the next release.
 - No `CONTRIBUTING.md` or issue templates.

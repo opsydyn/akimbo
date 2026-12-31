@@ -1,0 +1,17 @@
+namespace store
+
+const NOSFERATU: FilmId = FilmId { number: 1 }
+
+test "a film goes out once" {
+    provide { Shelves, Store } {
+        assert akimbo.probe(RentFilm { id: NOSFERATU }, akimbo.signed_in("Ada")) is .Answered(film) && film.status == .Rented
+        assert akimbo.probe(RentFilm { id: NOSFERATU }, akimbo.signed_in("Grace")) is .Failed(.AlreadyRented { .. })
+    }
+}
+
+test "anyone can look, but only members can rent" {
+    provide { Shelves, Store } {
+        assert akimbo.probe(FindFilm { id: NOSFERATU }, .Silent) is .Answered(_)
+        assert akimbo.probe(RentFilm { id: NOSFERATU }, .Silent) is .Refused(.NotSignedIn)
+    }
+}

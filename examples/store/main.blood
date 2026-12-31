@@ -1,0 +1,145 @@
+/// A video store for old horror films.
+namespace store
+
+/// A film's number in our store.
+@derive(Copy, akimbo.Newtype, Eq, Show)
+struct FilmId { number: u64 }
+
+@derive(Copy, akimbo.Value, Eq, Show)
+enum Status { OnShelf, Rented }
+
+/// A film we rent out.
+@derive(akimbo.Value, Eq, Show)
+struct Film { id: FilmId, title: str, status: Status }
+
+fn stock() -> Vec<Film> {
+    [
+        Film { id: FilmId { number: 1 }, title: "Nosferatu", status: .OnShelf },
+        Film { id: FilmId { number: 2 }, title: "The Phantom Carriage", status: .OnShelf },
+        Film { id: FilmId { number: 3 }, title: "Night of the Living Dead", status: .Rented },
+    ]
+}
+
+/// List the films we have.
+@derive(akimbo.Query)
+struct ListFilms {}
+impl akimbo.Answers<Vec<Film>, akimbo.Never> for ListFilms {}
+
+/// Look up one film.
+@derive(akimbo.Query)
+struct FindFilm { id: FilmId }
+impl akimbo.Answers<Film, FindFilmFailed> for FindFilm {}
+
+@derive(akimbo.Problems)
+enum FindFilmFailed { NoSuchFilm { id: FilmId } }
+
+impl akimbo.Failure for FindFilmFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem {
+        match case { .NoSuchFilm => .NotFound("We don't have that film") }
+    }
+}
+
+fn find(q: FindFilm) -> Film needs { Films } fails { FindFilmFailed } {
+    match Films.by_id(q.id) {
+        .Some(film) => film
+        .None => fail .NoSuchFilm { id: q.id }
+    }
+}
+
+/// Where the films are kept.
+shareable service Films {
+    fn all() -> Vec<Film>
+    fn by_id(id: FilmId) -> Option<Film>
+    fn save(film: Film)
+}
+
+/// Stands in for a database, and forgets everything when the store closes.
+layer Shelves: Films {
+    let films: std.sync.Shared<std.sync.Mutex<Vec<Film>>> = std.sync.Shared.new_mutex(stock())
+    fn all() -> Vec<Film> { films.with_mutex { mut all => all.clone() } }
+    fn by_id(id: FilmId) -> Option<Film> { films.with_mutex { mut all => all.find(|film| film.id == id) } }
+    fn save(film: Film) {
+        films.with_mutex { mut all =>
+            all = all.map(|old| if old.id == film.id { film.clone() } else { old.clone() })
+        }
+    }
+}
+
+/// Rent a film for the night.
+@derive(akimbo.Command)
+struct RentFilm { id: FilmId }
+impl akimbo.Answers<Film, RentFilmFailed> for RentFilm {}
+
+@derive(akimbo.Problems)
+enum RentFilmFailed { NoSuchFilm { id: FilmId }, AlreadyRented { id: FilmId } }
+
+impl akimbo.Failure for RentFilmFailed.Case {
+    fn problem(case: Self) -> akimbo.Problem {
+        match case {
+            .NoSuchFilm => .NotFound("We don't have that film")
+            .AlreadyRented => .Conflict("Somebody else has it tonight")
+        }
+    }
+}
+
+fn rent(_who: Member, c: RentFilm) -> Film needs { Films } fails { RentFilmFailed } {
+    let .Some(film) = Films.by_id(c.id) else { fail .NoSuchFilm { id: c.id } }
+    match film.status {
+        .Rented => fail .AlreadyRented { id: c.id }
+        .OnShelf => {
+            let rented = Film { status: .Rented, ..film }
+            Films.save(rented)
+            rented
+        }
+    }
+}
+
+/// Somebody with a card of our store.
+@derive(Eq, Show)
+struct Member { name: str }
+
+impl akimbo.Caller for Member {
+    fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Member { name: claims.subject.clone() }) }
+}
+
+/// Stands in for a sign-in service. It knows only one card, and that's Ada's.
+layer Cards: akimbo.SignIn {
+    fn claims(token: akimbo.Token) -> Option<akimbo.Claims> {
+        match token.lent() {
+            "ada" => .Some(akimbo.Claims { subject: "Ada", scopes: [] })
+            _ => .None
+        }
+    }
+    // Where callers can get a token by themselves. We have no such place.
+    fn home() -> Option<akimbo.Home> { .None }
+}
+
+@derive(akimbo.Routes)
+enum Route {
+    ListFilms(ListFilms)
+    FindFilm(FindFilm)
+    RentFilm(akimbo.By<Member, RentFilm>)
+}
+
+layer Store: akimbo.Api needs { Films } {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } {
+        match Route.parse(call)? {
+            .ListFilms(q) => akimbo.always(q, Films.all())
+            .FindFilm(q) => akimbo.answer(q, try find(q))
+            .RentFilm(c) => akimbo.answer(c, try rent(c.who, c.asks))
+        }
+    }
+}
+
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "store", version: "0.1.0" }, [
+    ListFilms.operation().get("/films"),
+    FindFilm.operation().get("/films/{id}"),
+    RentFilm.operation().post("/films/{id}/rent"),
+], [ListFilms.operation().tool(), FindFilm.operation().tool(), RentFilm.operation().tool()])
+
+pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, Shelves, Store, Cards, akimbo.Guarded(API.documented()) } {
+        if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.fetch_client(API))? }
+        akimbo.serve_alone(8096)?
+    }
+}

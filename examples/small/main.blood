@@ -86,7 +86,7 @@ layer OneEmail: CheckEmail { fn is_taken(email: str) -> bool { email == "ada@x.i
 
 pub fn main() fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, InMemory, OneEmail, Accounts, akimbo.Server(API) } {
-        if std.sys.Env.var("PRINT_CLIENT") is .Some(_) {
+        if std.sys.Env.var("PRINT_EFFECT") is .Some(_) {
             std.sys.Stdio.write_out(akimbo.effect_client(API))?
             return ()
         }

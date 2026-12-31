@@ -32,9 +32,9 @@ step "Blood: every app builds"
 for app in accounts small orders store rooms; do blood build "$app.main" -o "build/$app"; done
 
 step "Clients: up to date, and their types hold"
-PRINT_CLIENT=1 "$APP" > build/api.ts
+PRINT_EFFECT=1 "$APP" > build/api.ts
 same clients/effect/api.ts build/api.ts
-PRINT_CLIENT=1 build/rooms > build/rooms-api.ts
+PRINT_EFFECT=1 build/rooms > build/rooms-api.ts
 same clients/effect/rooms-api.ts build/rooms-api.ts
 PRINT_FETCH=1 "$APP" > build/fetch-api.ts
 same clients/fetch/api.ts build/fetch-api.ts

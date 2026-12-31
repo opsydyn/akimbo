@@ -439,21 +439,21 @@ You can also be the agent yourself. The page has two guns: the left one asks ove
 
 ## 7. Call it from TypeScript
 
-Akimbo can write a client for your API. Let the store print it when you ask:
+Akimbo can write a client for your API. This one needs nothing but `fetch`, and [the one for Effect](#with-effect) comes after it. Let the store print it when you ask:
 
 ```diff
      provide { std.sys.Host, Shelves, Store, Cards, akimbo.Guarded(API.documented()) } {
-+        if std.sys.Env.var("PRINT_CLIENT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.fetch_client(API))? }
++        if std.sys.Env.var("PRINT_FETCH") is .Some(_) { return std.sys.Stdio.write_out(akimbo.fetch_client(API))? }
          akimbo.serve_alone(8096)?
 ```
 
 This doesn't open the store. It writes the client to a file, and ends:
 
 ```sh
-PRINT_CLIENT=1 blood run > store.ts
+PRINT_FETCH=1 blood run > store.ts
 ```
 
-That file needs nothing but `fetch`. Use it in a new one, `rent.ts`:
+Use it in another new file, `rent.ts`:
 
 ```ts
 import { connect, FilmId, match } from "./store.ts"
@@ -473,7 +473,7 @@ const said = match(await store.rent_film({ id: FilmId(2) }), {
 console.log(said)
 ```
 
-Open the store again, and run that in the other terminal:
+Open the store again, so that film 2 is back on its shelf. Then run that in the other terminal:
 
 ```sh
 node rent.ts
@@ -484,6 +484,67 @@ Enjoy The Phantom Carriage!
 ```
 
 Every way it can fail is in the type. Take out the line with `AlreadyRented`, and an editor that knows TypeScript says it's missing. `lost` is for when no answer comes, or one that this client doesn't know.
+
+**When your API changes, print the client again.** It doesn't follow by itself. TypeScript then shows you what no longer fits.
+
+### With Effect
+
+There's a client for [Effect](https://effect.website) 4.2 as well. If that's all you want, skip the one above. Let the store print this one:
+
+```diff
+     provide { std.sys.Host, Shelves, Store, Cards, akimbo.Guarded(API.documented()) } {
++        if std.sys.Env.var("PRINT_EFFECT") is .Some(_) { return std.sys.Stdio.write_out(akimbo.effect_client(API))? }
+```
+
+It needs the `effect` package, so give it a project of its own, beside the store's folder:
+
+```sh
+npm install --prefix ../caller effect@4.2.2
+npm pkg set --prefix ../caller type=module
+PRINT_EFFECT=1 blood run > ../caller/store.ts
+```
+
+The last command doesn't open the store. It writes the client to a file, and ends. Do that again whenever your API changes.
+
+Don't put this project inside the store's folder. Blood refuses to build a folder with links in it, and some package managers fill `node_modules` with them.
+
+The file describes your API as an Effect `HttpApi`, with all operations in one group, `api`. Each is a function, and each failure an error with a tag of its own. `transformClient` shows Ada's card with every request. Put this in a new file, `../caller/rent.ts`:
+
+```ts
+import { Effect } from "effect"
+import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http"
+import { HttpApiClient } from "effect/http-api"
+import { Api, FilmId } from "./store.ts"
+
+const rent = Effect.gen(function* () {
+  const { api } = yield* HttpApiClient.make(Api, {
+    baseUrl: "http://127.0.0.1:8096",
+    transformClient: HttpClient.mapRequest(HttpClientRequest.bearerToken("ada"))
+  })
+  const { title } = yield* api.rent_film({ params: { id: FilmId.make(2) } })
+  return `Enjoy ${title}!`
+}).pipe(
+  Effect.catchTags({
+    NoSuchFilm: ({ id }) => Effect.succeed(`There's no film ${id}`),
+    AlreadyRented: () => Effect.succeed("Somebody else has it tonight")
+  }),
+  Effect.provide(FetchHttpClient.layer)
+)
+
+console.log(await Effect.runPromise(rent))
+```
+
+Open the store again, so that film 2 is back on its shelf. Then run that in the other terminal:
+
+```sh
+node ../caller/rent.ts
+```
+
+```text
+Enjoy The Phantom Carriage!
+```
+
+The type of `rent` holds what can still go wrong: `NotSignedIn`, `NotAllowed` and `Invalid`, because nothing catches those yet, and two that Effect adds. `HttpClientError` is for when no answer comes, or a failure that this client doesn't know. `SchemaError` is for an answer that looks different from what it expects.
 
 ## 8. Try it as anyone
 
@@ -539,16 +600,21 @@ And when you need it, the README has:
 
 - **`` no arm matches `RentFilm` ``:** `Route` has an operation that `Store` doesn't answer yet.
 - **`` layer `store.Store` needs `store.Films` ``:** nothing provides it. Add its layer to the others in `main`.
-- **`assertion_failed (store:store.API)`:** the table doesn't fit your types. For example, a path says `{number}` where the field is called `id`, or an operation is in `Route` but in neither list. Blood can't say what's wrong, but a test can. Copy your own lists into this one, and run `blood test`:
+- **`assertion_failed (store:store.API)`:** the table doesn't fit your types. For example, a path says `{number}` where the field is called `id`, or an operation is in `Route` but in neither list. Blood can't say what's wrong, but a test can. Put this in a new file, `table_tests.blood`, with your own two lists in it, and run `blood test`:
 
   ```rust
+  namespace store
+
   test "what's wrong with the table" {
       dbg(akimbo.mistakes(akimbo.draft<Route>(akimbo.App { name: "store", version: "0.1.0" }, [
           FindFilm.operation().get("/films/{number}"),
-      ])))
+      ], [])))
       assert false
   }
   ```
 
+  This test always fails, because that's how you get to see what it found. Delete it when your table is right.
+
 - **`Address already in use`:** there's probably another store still open in some terminal.
 - **`Unknown file extension ".ts"`:** your Node is older than 22.18.
+- **`is a symbolic link, and a load reads only a package's own regular files`:** something in the store's folder is a link, probably in `node_modules`. Move that project out of it.

@@ -62,7 +62,7 @@ blood build rooms.main -o build/rooms && ./build/rooms
 
 **orders**, only its own customer may cancel. Same steps with `orders.main`. The tokens are `ada` and `bob`.
 
-**Without a server:** `PRINT_OPENAPI=1`, `PRINT_CLIENT=1`, `PRINT_FETCH=1` and `PRINT_ACCESS=1` print what an app publishes and stop. `rooms` and `accounts` have all four.
+**Without a server:** `PRINT_OPENAPI=1`, `PRINT_EFFECT=1`, `PRINT_FETCH=1` and `PRINT_ACCESS=1` print what an app publishes and stop. `rooms` and `accounts` have all four.
 
 ## From another project
 

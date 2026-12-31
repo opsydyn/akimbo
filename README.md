@@ -217,7 +217,7 @@ const said = match(await api.find_account({ id: AccountId(1) }), {
 
 A call never throws. Leave out a way it can fail and this doesn't compile, unless you add a function for the rest: `match(got, { ok: show }, (problem) => ...)`. `lost` means no answer came, or one this client doesn't know. It's in lower case because it's ours, not one of your API's failures. A plain `switch` on `problem._tag` works too.
 
-For [Effect](https://effect.website) there's `akimbo.effect_client(API)`. See `clients/fetch` and `clients/effect`.
+For [Effect](https://effect.website) there's `akimbo.effect_client(API)`. [The guide](docs/guide.md#with-effect) shows how to print and use it. See also `clients/fetch` and `clients/effect`.
 
 ## Try it as anyone
 

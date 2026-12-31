@@ -35,13 +35,13 @@ Working in the prototype:
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
 - Use from another project, by steps in the README that `./check` follows too
+- Releases that such a project can name, the first being `v0.1.0`
 
 Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
 
 Known gaps:
 
 - If JSON has another name for a field, with `@std.Json(rename: ...)`, an app's own check still points at the name in Blood.
-- There's no release yet, so another project can only ask for a branch or a commit.
 - We've fetched the keys of real sign-in services, but never checked a real one's token.
 - The cryptography underneath hasn't been audited.
 
@@ -49,11 +49,10 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, and steps for using Akimbo from another project.
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, and a first release.
 
-1. **A first release.** Those steps ask for the branch `main`, because there's no version to ask for. Tag one, let the README's `package.blood` name it, and say what's in it.
-2. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
-3. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
+1. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
+2. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
 
 These can wait:
 
@@ -123,9 +122,10 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 ### 7. Open to others
 
 - [x] Public repo, MIT licence, CI on every push
-- [ ] Use from another project, written down and checked
+- [x] Use from another project, written down and checked
+- [x] A first release, `v0.1.0`
 - [ ] A guide for newcomers
-- [ ] `CONTRIBUTING.md` and a first release
+- [ ] `CONTRIBUTING.md`
 
 ## Design: errors (RFC 9457)
 

@@ -57,6 +57,7 @@ Today:
 ```
 akimbo/
   CLAUDE.md
+  CHANGELOG.md           what each release brings, and the Blood it's for
   setup                  installs Blood and the test clients
   check                  everything that must pass before a commit
   docs/                  this plan, the shared language, the context map, the roadmap, performance notes
@@ -305,6 +306,24 @@ The files already divide along these lines, and `./check` keeps it that way.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.
 - One version for all packages until 1.0.
 
+### A release
+
+Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because Blood has no registry: other projects name the tag. Each is for one version of Blood. Publishing one is up to the repository's owner.
+
+1. On a branch, start a part at the top of `CHANGELOG.md`, headed by the new version and the Blood in `workspace.blood`. Give the README's steps and `packages/akimbo/package.blood` the same. `./check` compares them.
+2. Run `./check --release`. From then on, `./check` says what would break the callers of this release.
+3. Merge it once CI is green, and publish it right away. Until then, the README names a tag that doesn't exist:
+
+   ```sh
+   git fetch origin
+   git show origin/main:CHANGELOG.md | awk '/^## /{n++; next} n==1' | gh release create v0.1.0 --target "$(git rev-parse origin/main)" --prerelease --title "Akimbo 0.1.0, for Blood 0.0.27" --notes-file -
+   ```
+4. Follow the README's steps once, from GitHub.
+
+- **Never move a tag.** Blood refuses one that no longer holds the commit in somebody's `package.lock`. Make a new release instead.
+- **The README's steps belong to the last release.** When we move to a newer Blood, they stay as they are. `./check` tries them with the framework and the Blood of the checkout. If they need another change to work, they no longer fit the last release, so make a new one along with it.
+- **It's marked as a pre-release** for as long as Akimbo isn't fit for production.
+
 `./check` runs everything, and CI runs `./check`:
 
 1. `blood check`, `blood lint` and `blood test`, including the allocation budgets. A warning from lint stops it, advice doesn't. In memory, Blood's own MCP client uses `rooms` as a new client and as an older one
@@ -321,7 +340,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart. One server gets its keys the same way, alone or with workers. If the port is taken, the app says so and doesn't blame the service
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
-15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked
+15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked. The README, `CHANGELOG.md` and the package name the same version
 
 On the roadmap: a regular run against the newest Blood, allowed to fail.
 

@@ -98,9 +98,9 @@ def check_layers():
 def check_accounts():
     """The example's packages. JSON and the host are in Blood's standard library, so we look for those in the domain ourselves."""
     home = ROOT / "examples/accounts"
-    packages = {name: {p.name: p.read_text() for p in (home / name).glob("*.blood")} for name in ("domain", "storage")}
-    wrong, summary = sealed("accounts packages", {"domain": {"domain"}, "storage": {"domain", "storage"}}, packages)
-    wrong += [f"examples/accounts/domain/{file}:{number}: the domain knows neither JSON nor the host. Put this in the wire or in storage"
+    packages = {name: {p.name: p.read_text() for p in (home / name).glob("*.blood")} for name in ("domain", "storage", "database")}
+    wrong, summary = sealed("accounts packages", {"domain": {"domain"}, "storage": {"domain", "storage"}, "database": {"domain", "database"}}, packages)
+    wrong += [f"examples/accounts/domain/{file}:{number}: the domain knows neither JSON nor the host. Put this in the wire or in a storage"
         for file, text in packages["domain"].items() for number, line in enumerate(text.splitlines(), 1) if file != "package.blood" and re.search(r"\b[Jj]son|\bstd\.sys\b", line)]
     return wrong, summary
 

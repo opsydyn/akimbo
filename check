@@ -91,6 +91,18 @@ python3 conformance/crash.py "$APP"
 step "Accounts survive a race, on several workers"
 python3 conformance/race.py "$APP"
 
+step "The same answers and promises, from a database"
+rm -f build/accounts.db build/accounts.db-wal build/accounts.db-shm
+export ACCOUNTS_DB=$PWD/build/accounts.db
+serve "$APP"
+curl -sf -H 'Content-Type: application/json' -d '{"name":"Ada","email":"ada@x.io"}' http://127.0.0.1:8096/accounts > /dev/null
+# Compared with what the file answered, never accepted by itself: callers mustn't notice which of the two we use.
+for kind in http mcp; do python3 "conformance/$kind/send.py" | diff "conformance/$kind/expected.txt" - || { echo "With a database, $kind answers differently." >&2; exit 1; }; done
+stop
+python3 conformance/crash.py "$APP"
+python3 conformance/race.py "$APP"
+unset ACCOUNTS_DB
+
 step "Recordings hold nobody"
 python3 conformance/recordings.py build/orders
 

@@ -69,9 +69,10 @@ akimbo/
   examples/
     small/               the smallest app, in one file
     orders/              who may ask: only its own customer can cancel an order
-    accounts/            the full pattern, as three packages
+    accounts/            the full pattern, as four packages
       domain/            checked values, rules, one file per workflow
       storage/           capabilities backed by a file
+      database/          the same capabilities, backed by SQLite
       app/               wire.blood maps JSON to the domain, main.blood joins it all
   clients/
     fetch/               generated client in plain TypeScript, type-checked and run
@@ -112,7 +113,8 @@ Added when needed: `packages/access`.
 - **Stages can't be skipped:** passing an `Unvalidated` form where `Validated` is expected is a compile error.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
 - **Capabilities, not repositories:** each workflow asks for the few things it uses, as small services. There is no general `Users` service with find, add, update and delete.
-- **Decisions are pure:** `register(everyone, form)` takes what has happened so far and gives an event or a refusal. Storage runs it and saves the event as one step, under its lock.
+- **Decisions are pure:** `register(so_far, form)` takes what the rules need to know and gives an event or a refusal. Storage finds that out, runs the decision and saves the event, all as one step that nobody can slip into. A new rule that needs to know more won't compile until every storage can tell it.
+- **A workflow can't tell where accounts are kept.** Decided on 31 December 2026. `accounts` has two storages, a file and an SQLite database, and only `main` names them. So `LoadAccount` and `SignUp` both belong to the domain, which says what it needs and how that may fail. The recorded requests, the race and the crash run against both, and must end the same.
 - **Servers share storage, not programs.** `akimbo.serve_together` runs several servers as threads of one program. The capabilities they share are `shareable`, so Blood refuses a storage that threads can't share. Decided on 29 December 2026. Separate programs would each need their own copy of every account, and a look at the file on every read.
 - **An operation that waits holds nobody else up, if the app asks for workers.** Decided on 31 December 2026. `akimbo.serve_with_workers(8096, 32)` runs operations on 32 threads, and the server's own thread talks to everyone and shows the pages. It's all operations or none. If only the slow ones went to workers, one forgotten mark would hold everybody up again, and agents send every call to the same address. The price is about 12 µs of CPU for each request, so an app with only quick operations is better off with `serve_alone`.
 - **Every capability is a `shareable service`,** with workers or without. Decided on the same day. Blood insists on it, because workers may ask any of them at once. It costs an app one word for each. After that only `main` says how it's served.
@@ -140,8 +142,10 @@ Where Blood differs from F#: `needs` replaces passing dependencies as function p
 - A domain failure becomes a problem in `wire.blood`, through a `match`. A new failure won't compile until someone decides what callers are told.
 - One file per workflow. Everything it needs to be understood sits together.
 - Commands return events. Turning events into a response or a saved record happens at the edge.
-- Shared storage keeps six promises, on however many servers: a yes is on disk; one email has one account and ids never repeat; what you were told, every server can read; nobody sees what isn't saved yet; a save that fails changes nothing, and if we can't be sure of that, saving stops until a restart; one program per file, and a damaged file stops the start.
-- Storage has two locks. One is held to decide and save, the other only to read or add to what's already on disk, so reading never waits for the disk.
+- Shared storage keeps six promises, on however many servers: a yes is on disk; one email has one account and ids never repeat; what you were told, every server can read; nobody sees what isn't saved yet; a save that fails changes nothing, and if we can't be sure of that, saving stops; one program per file, and a damaged file stops the start.
+- The file has two locks. One is held to decide and save, the other only to read or add to what's already on disk, so reading never waits for the disk.
+- The database keeps the first five promises too, and only a damaged one stops the start. Programs may share it, because SQLite makes them take turns. It has one connection to save with, and one to read with for each worker, so again reading never waits.
+- **SQLite needs some help to keep them,** found by failing each step of a save in turn. A Mac only really writes with `fullfsync`. After a failed write, a connection is no use any more, so another takes its place. What the failed save left in the log must be written over, or a crash brings back an account whose owner was told no. And tidying the log mustn't be part of a save, or a yes turns into a no when only the tidying fails.
 - An event is saved before the caller hears about it. If saving fails, the reply is `Reply.broken(why)`: a plain 500. Akimbo prints the reason to the server's own log.
 - Storage has its own shapes on disk, and reads old lines through the domain's own checks. It can't see the wire, HTTP or Akimbo.
 - Operations use the business's words: `register_account`, not `add_user`.
@@ -255,16 +259,19 @@ Known limits:
 - A `Home` is an address without a path, so an API behind a prefix can't use the sign-in pages yet.
 - **An operation is open unless the union says otherwise.** Nothing notices if neither the route nor the workflow asks for a caller. `conformance/access/` records who can ask for what, so a change shows in review.
 - An app that has operations in `By` but uses `Server` instead of `Guarded` compiles, and answers 401 to all of them.
-- Only one program can use the `accounts` file, with as many workers in it as you like. Several machines need a database, behind the same two capabilities.
+- Only one program can use the `accounts` file, with as many workers in it as you like. Several on one machine can share the SQLite database. Several machines need another kind, behind the same two capabilities.
+- **Another program can hold up the SQLite database.** If it saves for longer than five seconds, sign-ups get a 500. Lookups go on until every worker waits. A start waits as long, then gives up and says why. If it reads for a long time, nobody waits, but the log grows until it's done.
+- **`bsqlite` is Blood's own SQLite, and young.** It isn't the well-known one, but shares its file format. In `./check` the well-known one looks over a database after a race and a `kill -9`.
 - **Without workers, whatever waits holds up everyone else,** such as a save or a question to a database, because Blood's server answers one at a time. `performance.md` has what that costs.
-- **When every worker waits, so does everyone else.** `accounts` saves one at a time, so if 40 people sign up at once, all 32 workers wait for the disk and a lookup has to queue.
+- **When every worker waits, so does everyone else.** `accounts` saves one at a time, in a file or in a database. So if 40 people sign up at once, all 32 workers wait for the disk and a lookup has to queue.
 - **An operation runs even if its caller has left.** A worker isn't told. So when a crowd gives up, its requests are still worked through.
 - **A layer around `http.App` never sees what workers answer.** To change every answer, put one around `akimbo.Worker` too.
 - **A server with workers has one thread that talks to everyone.** On a Mac that was enough for about 108,000 quick requests a second. Several servers with workers each can't be had yet.
 - **On a Mac, one of several servers gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. See `handoff.md`.
 - **A trap in a workflow stops the whole server,** on a worker too. That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
-- The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service.
+- The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service. The database has neither limit.
+- **In a crowd, the file may let somebody wait for as long as the rush lasts,** because Blood's locks don't keep an order. The database has a queue of its own for that.
 - Each save waits for the disk. Saving several at once would be the next step if that's too slow.
 - Three of the framework's own helpers are public, because another layer calls them: `x_describe`, `x_pointer` and `x_try`. With `x_pointer`, an app could point at a field that doesn't exist. The other two give it nothing it can't get anyway.
 - `FindAccount.get(...)`, without `operation()`, isn't possible: Blood refuses an `impl` for every type at once.
@@ -290,8 +297,8 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt` and `tls` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
-- `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. Review any new grant.
+- Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt`, `tls` and `bsqlite` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
+- `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. `bsqlite` may use files, the clock, standard output and random numbers, in `examples/accounts/database/package.blood`. It asks for the last because of SQL's own `random()`, which we never call. Review any new grant.
 - Build releases with `--lto thin`.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.
 - One version for all packages until 1.0.
@@ -302,9 +309,9 @@ The files already divide along these lines, and `./check` keeps it that way.
 2. The code keeps to `language.md` and `context-map.md`
 3. Every app builds
 4. The committed clients, plain and Effect, match fresh ones, and type-check. So do the lists of who can ask for what
-5. The recorded HTTP and MCP requests get the same answers, from `accounts` and from the smallest app
+5. The recorded HTTP and MCP requests get the same answers, from `accounts` and from the smallest app. `accounts` gives them with a file and with a database
 6. Both clients and the official MCP client work against a live server
-7. An account survives `kill -9`, also in the middle of a race for the same emails on several workers. A second program can't open the same file, or share the port. Every app says so when its port is taken
+7. An account survives `kill -9`, also in the middle of a race for the same emails on several workers, in a file and in a database. A second program can't open the same file, or share the port. Every app says so when its port is taken
 8. Both clients read awkward answers from `rooms`: missing values, unions, maps and lists
 9. The official MCP client meets a closed tool, finds the sign-in service, signs in and comes back, with each kind of signature. If its token lacks a scope, it goes back for that
 10. The OpenAPI documents match fresh ones, are valid, and describe what the live server does

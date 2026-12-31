@@ -1,0 +1,170 @@
+/// Accounts in an SQLite database. It keeps the same promises as the log, and the workflows can't tell which of the two they have.
+namespace accounts.database
+
+@derive(Eq, Show)
+pub enum CantOpen {
+    /// Another program was busy with the file.
+    InUse
+    /// SQLite reads the whole file first. Starting without a part of it would quietly lose accounts.
+    Unusable { why: str }
+}
+
+// Connections
+
+priv const SETUP: str = """
+    -- Reading goes on during a save.
+    PRAGMA journal_mode = WAL;
+    -- A yes is on disk. A Mac needs the second line too, or it's only in the disk's own memory.
+    PRAGMA synchronous = FULL;
+    PRAGMA fullfsync = ON;
+    -- Only we tidy the log. SQLite does it as part of a save, and calls the save failed if just the tidying went wrong.
+    PRAGMA wal_autocheckpoint = 0;
+    -- There and back, so something is always saved. It lands on what a failed save left in the log, or a crash could bring that back.
+    PRAGMA user_version = 0;
+    PRAGMA user_version = 1;
+    CREATE TABLE IF NOT EXISTS accounts (id INTEGER PRIMARY KEY, name TEXT NOT NULL, email TEXT NOT NULL UNIQUE) STRICT;
+"""
+/// How many milliseconds anybody waits altogether, for a turn and for another program that's saving.
+priv const PATIENCE: u64 = 5000
+
+@derive(Copy)
+priv enum Use { Reading, Saving }
+priv fn connect(path: str, wanted: Use) -> bsqlite.Database needs { std.sys.Fs } fails { bsqlite.Error } {
+    let db = match wanted {
+        .Reading => bsqlite.Database.open(path)?
+        .Saving => bsqlite.Database.open_rw(path)?
+    }
+    errdefer bsqlite.Database.close(move db)
+    db.set_busy_timeout(std.time.millis(PATIENCE.to_i64()))
+    if wanted is .Saving { let _ = db.exec(SETUP)? }
+    move db
+}
+
+/// Connections to share, each with one worker at a time, in the order they asked. Blood's own queues let in whoever comes at the right moment, so in a crowd somebody would wait for seconds while others went many times.
+priv struct Pool {
+    path: str
+    wanted: Use
+    /// Everybody takes a number and waits at the place with that number, or starts again at the first when there are no more places. Each connection that's free takes a number too, and goes there.
+    /// `None` is a connection that broke, when there was no other to be had.
+    places: Vec<std.sync.Channel<Option<bsqlite.Database>>>
+    asked: std.sync.Atomic<u64>
+    freed: std.sync.Atomic<u64>
+}
+
+priv fn Pool.open(path: str, wanted: Use, count: u64, places: u64) -> Pool needs { std.sys.Fs } fails { bsqlite.Error } {
+    let pool = Pool { path: path.clone(), wanted, places: Vec.new_linear<std.sync.Channel<Option<bsqlite.Database>>>(), asked: std.sync.Atomic.new<u64>(0), freed: std.sync.Atomic.new<u64>(0) }
+    errdefer Pool.close(move pool)
+    for _ in 0..places { pool.places.push_linear(std.sync.Channel.new<Option<bsqlite.Database>>(count)) }
+    for _ in 0..count { pool.give_back(.Some(connect(path, wanted)?)) }
+    move pool
+}
+priv fn Pool.close(move pool: Pool) needs { std.sys.Fs } {
+    let Pool { places, .. } = move pool
+    Vec.drain_with(move places, |move place: std.sync.Channel<Option<bsqlite.Database>>| {
+        std.sync.Channel.close_drain(move place, |move one: Option<bsqlite.Database>| { hang_up(move one) })
+    })
+}
+priv fn hang_up(move one: Option<bsqlite.Database>) needs { std.sys.Fs } { match move one { .Some(db) => bsqlite.Database.close(move db), .None => () } }
+priv fn Pool.give_back(pool: Pool, move one: Option<bsqlite.Database>) needs { std.sys.Fs } {
+    let next = pool.freed.fetch_add(1, .Relaxed) % pool.places.len()
+    // Every place has room for all of them.
+    match move pool.places[next].try_send(move one) { .Ok(_) => (), .Err(.Full { item }) => hang_up(move item), .Err(.Closed { item }) => hang_up(move item) }
+}
+
+/// Waits for a turn, and asks.
+priv fn Pool.ask<T>(pool: Pool, question: |mut bsqlite.Database| -> T from { question } fails E) -> T needs { std.sys.Clock, std.sys.Fs } fails { bsqlite.Error, E } {
+    let mine = pool.asked.fetch_add(1, .Relaxed) % pool.places.len()
+    let waiting = std.time.Timer.start()
+    let one: Option<bsqlite.Database> = pool.places[mine].recv() catch { _ => fail bsqlite.Error.Busy }
+    let db: bsqlite.Database = match move one {
+        .Some(db) => move db
+        .None => connect(pool.path, pool.wanted) catch { bad => { pool.give_back(.None); fail bad } }
+    }
+    defer pool.finished_with(move db)
+    // Those ahead may have waited for the same program. It doesn't get another five seconds from each of us.
+    db.set_busy_timeout(std.time.millis(std.u64.saturating_sub(PATIENCE, waiting.elapsed_ms()).to_i64()))
+    question(mut db)?
+}
+/// Once a write fails, SQLite's connection refuses everything. So another takes its place at once.
+priv fn Pool.finished_with(pool: Pool, move db: bsqlite.Database) needs { std.sys.Fs } {
+    if !db.is_poisoned() { pool.give_back(.Some(move db)); return }
+    bsqlite.Database.close(move db)
+    pool.give_back((try connect(pool.path, pool.wanted)).ok())
+}
+
+// Questions
+
+priv fn text(of: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(of) }
+/// SQLite's numbers end half way through a `u64`, so nobody can have an id above that.
+priv fn number(id: accounts.domain.AccountId) -> Option<i64> { if id.number <= std.i64.MAX.to_u64() { .Some(id.number.to_i64()) } else { .None } }
+
+/// A row passes the same checks as a new request, so nothing unchecked gets into the domain.
+priv fn read_row(rows: bsqlite.RowSet) -> accounts.domain.Account fails { bsqlite.Error } {
+    let .Some(.Int(id)) = rows.cell(0, 0) else { fail bsqlite.Error.Corrupt }
+    let .Some(.Text(name)) = rows.cell(0, 1) else { fail bsqlite.Error.Corrupt }
+    let .Some(.Text(email)) = rows.cell(0, 2) else { fail bsqlite.Error.Corrupt }
+    if id < 1 { fail bsqlite.Error.Corrupt }
+    try {
+        accounts.domain.Account {
+            id: accounts.domain.AccountId { number: id.to_u64() },
+            name: accounts.domain.Name.parse(std.text.from_utf8_slice(name)?)?,
+            email: accounts.domain.Email.parse(std.text.from_utf8_slice(email)?)?,
+        }
+    } catch { _ => fail bsqlite.Error.Corrupt }
+}
+priv fn look_up(mut db: bsqlite.Database, id: accounts.domain.AccountId) -> Option<accounts.domain.Account> needs { std.sys.Fs } fails { bsqlite.Error } {
+    let .Some(wanted) = number(id) else { return .None }
+    let rows = db.query_params("SELECT id, name, email FROM accounts WHERE id = ?", [bsqlite.OwnedVal.Int(wanted)])?
+    if rows.is_empty() { .None } else { .Some(read_row(rows)?) }
+}
+
+priv fn so_far(mut db: bsqlite.Database, email: accounts.domain.Email) -> accounts.domain.SoFar needs { std.sys.Fs } fails { bsqlite.Error } {
+    let same = db.query_params("SELECT 1 FROM accounts WHERE email = ?", [text(email.text())])?
+    // Not `max(id)`: this SQLite then reads every row, so each sign-up would take longer than the one before.
+    let last = db.query("SELECT id FROM accounts ORDER BY id DESC LIMIT 1")?
+    let last_id: u64 = if last.is_empty() { 0 } else if last.cell(0, 0) is .Some(.Int(id)) { std.num.max(id, 0).to_u64() } else { fail bsqlite.Error.Corrupt }
+    accounts.domain.SoFar { email_taken: !same.is_empty(), last_id }
+}
+/// SQLite keeps everybody else out from the first question to the last word, other programs too.
+priv fn decide_and_save(mut db: bsqlite.Database, form: accounts.domain.Registration) -> accounts.domain.AccountRegistered needs { std.sys.Fs } fails { accounts.domain.RegisterFailed, bsqlite.Error } {
+    db.transaction_immediate(|mut db: bsqlite.Database| {
+        let event = accounts.domain.register(so_far(mut db, form.email)?, form)?
+        let account = event.account
+        let .Some(id) = number(account.id) else { fail bsqlite.Error.IntegerOverflow }
+        let _ = db.exec_params("INSERT INTO accounts (id, name, email) VALUES (?, ?, ?)", [bsqlite.OwnedVal.Int(id), text(account.name.text()), text(account.email.text())])?
+        event
+    })?
+}
+/// Moves what's in the log into the database. The log is about 4 MB by then.
+priv fn tidy(mut db: bsqlite.Database) needs { std.sys.Fs } fails { bsqlite.Error } { let _ = db.exec("PRAGMA wal_checkpoint(PASSIVE)")? }
+priv const TIDY_EVERY: u64 = 500
+
+// The layer
+
+/// A lookup never waits for a save, because each worker has a connection to read with. SQLite lets in one save at a time, so one connection is enough for that.
+pub layer Sqlite(path: str, workers: u64): accounts.domain.LoadAccount, accounts.domain.SignUp needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
+    let saving: Pool = opened(path, Use.Saving, 1, workers)?
+    defer Pool.close(move saving)
+    let reading: Pool = opened(path, Use.Reading, workers, workers)?
+    defer Pool.close(move reading)
+
+    fn by_id(id: accounts.domain.AccountId) -> Option<accounts.domain.Account> fails { accounts.domain.NotLoaded } {
+        reading.ask(|mut db: bsqlite.Database| look_up(mut db, id)?) catch { bad => { complain("could not look up", bad); fail accounts.domain.NotLoaded {} } }
+    }
+    fn register(form: accounts.domain.Registration) -> accounts.domain.AccountRegistered fails { accounts.domain.NotRegistered } {
+        let event = saving.ask(|mut db: bsqlite.Database| decide_and_save(mut db, form)?) catch {
+            accounts.domain.RegisterFailed.EmailTaken { email } => fail accounts.domain.NotRegistered.Refused(.EmailTaken { email })
+            bad => { complain("could not save", bad); fail accounts.domain.NotRegistered.NotSaved }
+        }
+        // It's saved, whatever happens now.
+        if event.account.id.number % TIDY_EVERY == 0 { saving.ask(|mut db: bsqlite.Database| tidy(mut db)?) catch { bad => complain("could not tidy the log", bad) } }
+        event
+    }
+}
+priv fn opened(path: str, wanted: Use, count: u64, places: u64) -> Pool needs { std.sys.Fs } fails { CantOpen } {
+    Pool.open(path, wanted, count, places) catch {
+        bsqlite.Error.Busy => fail CantOpen.InUse
+        bad => fail CantOpen.Unusable { why: bsqlite.error_text(bad) }
+    }
+}
+priv fn complain(what: str, bad: bsqlite.Error) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("accounts: ${what}: ${bsqlite.error_text(bad)}") }

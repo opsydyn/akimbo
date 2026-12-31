@@ -237,9 +237,29 @@ If 40 sign up at once, that's more than there are workers. They all wait for the
 
 **When there's no room.** 1,500 callers asked at the same moment for something that takes 20 ms, with 8 workers. 1,008 got their answer, the last one after 2.9 s. The other 492 heard within 26 ms that too many were waiting. But when 5,000 asked for something quick at once, all of them got their answer, within 40 ms.
 
-**A real database.** In a scratch copy on the same day we tried Blood's own SQLite, `bsqlite`, with a connection for each of 32 workers. When 16 callers searched 20,000 rows, they got 8,800 answers a second, against 990 alone. A lookup by id meanwhile took 0.2 ms, against 30.
-
 None of this has been measured on Linux, or on a machine with few cores.
+
+## A real database
+
+Measured on 31 December 2026 on the same Mac: `accounts` with 32 workers, its accounts in a file or in an SQLite database. Rounds in turns, medians of six, and of two for a million accounts.
+
+| | File | Database |
+|---|---|---|
+| A lookup, nobody else there | 0.03 ms | 0.04 ms |
+| CPU for a lookup, ours and the kernel's | 18 µs | 23 µs |
+| Lookups a second, 16 callers | 102,000 | 104,000 |
+| A lookup while four sign up, slowest 1% | 0.07 ms | 0.14 ms |
+| Sign-ups a second, four people | 260 | 260 |
+| Sign-ups a second, 40 people | 260 | 230 |
+| The longest of those sign-ups | 2,900 ms | 290 ms |
+| A million accounts: a lookup | 0.03 ms | 0.04 ms |
+| A million accounts: a sign-up, nobody else there | 4 ms | 5 ms |
+| A million accounts: memory | 319 MB | 74 MB |
+
+- **The database costs a lookup about 5 µs of CPU.** The disk decides how fast saving goes, so there the two are much the same.
+- **It gives everyone a turn.** Blood's locks and queues let in whoever comes at the right moment. So with the file, one of the 40 waited for as long as the rush lasted. With the database that was worse at first: whoever hadn't had a turn after five seconds got a 500. Now people sign up in the order they came, and that costs nothing we could measure.
+- **Try a question on a big table.** Our first way to find the last id was `max(id)`, and for that `bsqlite` reads every row. With a million accounts a sign-up took 30 ms. With a few hundred, nothing showed.
+- **Its log stays small.** We tidy it after every 500 accounts, when it's about 4 MB. If somebody is reading at that very moment, it has to wait for the next time. The most we saw was 9 MB, also with 21,000 lookups a second beside the sign-ups.
 
 ## A large API
 

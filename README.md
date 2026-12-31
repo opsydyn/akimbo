@@ -73,12 +73,12 @@ You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. Th
 While an operation waits for a database or a disk, `akimbo.serve_alone` answers nobody else. So give the server workers, which are threads that run your operations:
 
 ```rust
-provide { storage.LogFile(path), Accounts, akimbo.Server(API), std.tasks.PoolTasks } {
+provide { database.Sqlite(path, 32), Accounts, akimbo.Server(API), std.tasks.PoolTasks } {
     akimbo.serve_with_workers(8096, 32)?
 }
 ```
 
-- **Now 32 operations can wait at once,** whether people or agents asked for them, and quick ones carry on meanwhile. See `examples/accounts`.
+- **Now 32 operations can wait at once,** whether people or agents asked for them, and quick ones carry on meanwhile. See `examples/accounts`, which can keep its accounts in an SQLite database, with a connection for each worker.
 - **Ask for as many workers as may have to wait at the same moment.** A worker with nothing to do costs next to nothing.
 - **If all of them are busy,** up to 1,000 more requests wait for one. Whoever comes after that hears at once to try again in a second.
 - **A quick operation takes about three times as much CPU this way.** If all of yours are quick, stay with `serve_alone`. `docs/performance.md` has the numbers.
@@ -220,12 +220,12 @@ curl -H 'Content-Type: application/json' -d '{"name":"Ada","email":"ada@x.io"}' 
 curl http://127.0.0.1:8096/accounts/1
 ```
 
-Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. Agents connect to `http://127.0.0.1:8096/mcp`.
+Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. With `ACCOUNTS_DB=accounts.db` they're kept in an SQLite database instead. Agents connect to `http://127.0.0.1:8096/mcp`.
 
 ## Look around
 
 - `examples/small`: the smallest app, in one file
-- `examples/accounts`: the full pattern, with the domain, storage and the app as three packages
+- `examples/accounts`: the full pattern. The domain, the app and two storages, a file and an SQLite database, are packages of their own
 - `examples/orders`: an order only its own customer can cancel, over HTTP or MCP
 - `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what

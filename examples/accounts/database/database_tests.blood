@@ -1,0 +1,231 @@
+/// What a database has to survive: a restart, a damaged file, a disk that fails at any step, and a power cut.
+namespace accounts.database
+
+priv const FILE: str = "/data/accounts.db"
+
+/// The new id, or `None` when the domain refused or the disk did.
+priv fn sign_up(name: str, email: str) -> Option<u64> needs { accounts.domain.SignUp } {
+    try { accounts.domain.SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account.id.number }
+}
+priv fn is_there(id: u64) -> bool needs { accounts.domain.LoadAccount } { (try accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: id })) is .Ok(.Some(_)) }
+
+/// The bytes of a database with this many people in it.
+priv fn filled(people: u64) -> Vec<u8> needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { CantOpen, std.sys.IoError } {
+    provide { Sqlite("/filled.db", 1) } { for i in 1..people + 1 { assert sign_up("Someone", "${i}@x.io") == .Some(i) } }
+    std.sys.Fs.read("/filled.db")?
+}
+
+test "accounts survive a restart" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null } {
+        provide { Sqlite(FILE, 2) } {
+            assert sign_up("Ada", "ada@x.io") == .Some(1)
+            assert sign_up("Bob", "bob@x.io") == .Some(2)
+            assert sign_up("Eve", "ada@x.io") is .None
+        }
+        provide { Sqlite(FILE, 2) } {
+            assert accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: 2 })? is .Some(bob) && bob.email.text() == "bob@x.io"
+            assert !is_there(3) && !is_there(std.u64.MAX)
+            assert sign_up("Eve", "bob@x.io") is .None
+            assert sign_up("Eve", "eve@x.io") == .Some(3)
+        }
+    }
+}
+
+test "a row that can't be an account is a fault, not nobody" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null } {
+        provide { Sqlite(FILE, 1) } {
+            assert sign_up("Ada", "ada@x.io") == .Some(1)
+            // Another program wrote it, and doesn't know our rules.
+            let other = bsqlite.Database.open_rw(FILE)?
+            defer bsqlite.Database.close(move other)
+            let _ = other.exec("INSERT INTO accounts VALUES (2, 'Bob', 'not an email')")?
+            assert (try accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: 2 })) is .Err(_)
+            assert is_there(1) && sign_up("Eve", "eve@x.io") == .Some(3)
+        }
+    }
+}
+
+test "SQLite took every setting" {
+    provide { std.sys.MemFs } {
+        let db = connect(FILE, Use.Saving)?
+        defer bsqlite.Database.close(move db)
+        for (setting, value) in [("synchronous", 2i64), ("fullfsync", 1i64), ("wal_autocheckpoint", 0i64)] {
+            assert db.query("PRAGMA ${setting}")?.cell(0, 0) is .Some(.Int(now)) && now == value
+        }
+        assert db.query("PRAGMA journal_mode")?.cell(0, 0) is .Some(.Text(mode)) && std.text.from_utf8_slice(mode)? == "wal"
+    }
+}
+
+priv fn opens(bytes: Vec<u8>) -> bool needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Fs.write(FILE, bytes)?
+    (try { provide { Sqlite(FILE, 1) } { is_there(1) } }) is .Ok(yes) && yes
+}
+
+test "a damaged database stops the start" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        let whole = filled(200)?
+        assert opens(whole)?
+        assert !opens(std.bytes.of_str("This is a letter, not a database."))?
+        assert !opens(whole[0..whole.len() / 2].to_vec())?
+        // One page of zeros in the middle, as a disk might leave it.
+        let holed = whole.clone()
+        for i in 8192..12288 { holed[i] = 0 }
+        assert !opens(holed)?
+    }
+}
+
+/// Six seconds pass between any two looks at it.
+priv layer SlowClock: std.sys.Clock needs { std.sys.Clock } {
+    let looks: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    fn now() -> u64 { looks.fetch_add(1, .AcqRel) * 6_000_000_000 }
+    ..
+}
+test "whoever stood in line for five seconds doesn't wait for another program as well" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null } {
+        provide { SlowClock } {
+            provide { Sqlite(FILE, 1) } {
+                assert sign_up("Ada", "ada@x.io") == .Some(1)
+                let other = bsqlite.Database.open_rw(FILE)?
+                defer bsqlite.Database.close(move other)
+                let _ = other.exec("BEGIN IMMEDIATE")?
+                let started = std.perf.now_ns()
+                assert sign_up("Bob", "bob@x.io") is .None && is_there(1)
+                assert std.perf.now_ns() - started < 2_000_000_000
+                let _ = other.exec("COMMIT")?
+                assert sign_up("Bob", "bob@x.io") == .Some(2)
+            }
+        }
+    }
+}
+
+/// Fails one write, flush or cut, or all of them from there on. The index is left alone: on a real disk that's memory, which can't fail.
+priv shareable service Fault { fn at(nth: u64); fn from(nth: u64); fn hit(fd: i32) -> bool; fn seen() -> u64; fn opened(fd: i32, path: str) }
+priv layer OneFault: Fault {
+    let first: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    let last: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    let count: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+    let index: std.sync.Mutex<Map<i32, bool>> = std.sync.Mutex.new(Map.new<i32, bool>())
+    defer forget(move index)
+    fn at(nth: u64) { count.store(0, .Release); first.store(nth, .Release); last.store(nth, .Release) }
+    fn from(nth: u64) { count.store(0, .Release); first.store(nth, .Release); last.store(std.u64.MAX, .Release) }
+    fn hit(fd: i32) -> bool {
+        if (index.with { mut is_index => is_index.get(fd) ?? false }) { return false }
+        let n = count.fetch_add(1, .AcqRel) + 1
+        first.load(.Acquire) <= n && n <= last.load(.Acquire)
+    }
+    fn seen() -> u64 { count.load(.Acquire) }
+    fn opened(fd: i32, path: str) { index.with { mut is_index => { let _ = is_index.insert(fd, path.ends_with("-shm")) } } }
+}
+priv fn forget(move index: std.sync.Mutex<Map<i32, bool>>) { let _ = std.sync.Mutex.into_inner(move index) }
+priv layer Faulty: std.sys.Fs needs { std.sys.Fs, Fault } {
+    fn open(path: str, how: std.sys.OpenHow) -> std.os.Fd fails { std.sys.IoError } {
+        let fd = std.sys.Fs.open(path, how)?
+        Fault.opened(fd.borrow().raw_fd(), path)
+        move fd
+    }
+    fn open_mode_os(path: std.path.OsPath, how: std.sys.OpenHow, mode: u32) -> std.os.Fd fails { std.sys.IoError } {
+        let fd = std.sys.Fs.open_mode_os(path, how, mode)?
+        Fault.opened(fd.borrow().raw_fd(), path.to_str() ?? "")
+        move fd
+    }
+    fn write_at(fd: std.os.Fd, at: u64, bytes: [u8]) -> u64 fails { std.sys.IoError } {
+        if Fault.hit(fd.borrow().raw_fd()) { fail std.sys.io_of(std.os.EIO, FILE) }
+        std.sys.Fs.write_at(fd, at, bytes)?
+    }
+    fn sync(fd: std.os.Fd, how: std.os.SyncMode) fails { std.sys.IoError } {
+        if Fault.hit(fd.borrow().raw_fd()) { fail std.sys.io_of(std.os.EIO, FILE) }
+        std.sys.Fs.sync(fd, how)?
+    }
+    fn truncate(fd: std.os.Fd, len: u64) fails { std.sys.IoError } {
+        if Fault.hit(fd.borrow().raw_fd()) { fail std.sys.io_of(std.os.EIO, FILE) }
+        std.sys.Fs.truncate(fd, len)?
+    }
+    ..
+}
+
+priv const LEFT: str = "/data/left.db"
+
+/// Two people sign up while one step fails, or none for 0. Then the program crashes. Gives back how many steps there were.
+priv fn two_sign_up(nearly: Vec<u8>, nth: u64) -> u64 needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } fails { CantOpen, std.sys.IoError } {
+    std.sys.Fs.write(FILE, nearly)?
+    let (last, steps) = (TIDY_EVERY - 1, 0u64)
+    provide { OneFault } {
+        provide { Faulty } {
+            provide { Sqlite(FILE, 1) } {
+                for i in 1..20 { assert sign_up("Someone", "more${i}@x.io") is .Some(_) }
+                Fault.at(nth)
+                for email in ["bob@x.io", "eve@x.io"] {
+                    if sign_up("Someone", email) is .Some(id) { last = id }
+                    assert is_there(last) && !is_there(last + 1)
+                }
+                steps = Fault.seen()
+                Fault.at(0)
+                // What a crash would leave now.
+                for part in ["", "-wal"] { std.sys.Fs.write("${LEFT}${part}", std.sys.Fs.read("${FILE}${part}")?)? }
+            }
+        }
+    }
+    provide { Sqlite(LEFT, 1) } {
+        assert is_there(last) && !is_there(last + 1)
+        assert sign_up("Cat", "cat@x.io") == .Some(last + 1)
+    }
+    assert last == TIDY_EVERY + 1 || (last == TIDY_EVERY && nth > 0)
+    steps
+}
+
+test "whichever step of a save fails, the answer is true, even after a crash" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null } {
+        std.sys.Fs.make_dir_all("/data")?
+        // The first of the two also tidies the log, and the second starts it over.
+        let nearly = filled(TIDY_EVERY - 20)?
+        let steps = two_sign_up(nearly, 0)?
+        assert steps > 4
+        for nth in 1..steps + 1 { let _ = two_sign_up(nearly, nth)? }
+    }
+}
+
+test "while the disk is broken, reading goes on, and saving starts again when it works" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null, OneFault } {
+        provide { Faulty } {
+            provide { Sqlite(FILE, 1) } {
+                assert sign_up("Ada", "ada@x.io") == .Some(1)
+                Fault.from(1)
+                assert sign_up("Bob", "bob@x.io") is .None && sign_up("Eve", "eve@x.io") is .None
+                assert is_there(1) && !is_there(2)
+                Fault.at(0)
+                assert sign_up("Eve", "eve@x.io") == .Some(2)
+            }
+        }
+    }
+}
+
+/// Signs up two people, and remembers how many were told it worked.
+priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Clock, std.sys.Fs, std.sys.Stdio } {
+    let told: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
+
+    fn setup() fails { std.sys.IoError } {
+        told.store(0, .Release)
+        std.sys.Fs.make_dir_all("/data")?
+    }
+    fn run() fails { std.sys.IoError } {
+        try {
+            provide { Sqlite(FILE, 1) } {
+                for email in ["ada@x.io", "bob@x.io"] {
+                    if sign_up("Someone", email) is .Some(_) { let _ = told.fetch_add(1, .AcqRel) }
+                }
+            }
+        } catch { _ => fail std.sys.io_of(std.os.EIO, FILE) }
+    }
+    fn verify() -> bool fails { std.sys.IoError } {
+        try {
+            provide { Sqlite(FILE, 1) } { is_there(told.load(.Acquire)) || told.load(.Acquire) == 0 }
+        } catch { _ => fail std.sys.io_of(std.os.EIO, FILE) }
+    }
+}
+
+test "nobody is told they have an account that a power cut can take away" {
+    let sweep = provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Clock.Fixed, std.sys.Stdio.Null, SignUps } { std.sim.sim_fs_cut_sweep()? }
+    assert sweep.baseline() && sweep.passed()
+    assert sweep.edges() >= 4
+}

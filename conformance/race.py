@@ -1,8 +1,9 @@
-"""Eight people fight over the same emails, on several workers at once. Then the program is killed, and everyone who was told yes had better still be there."""
-import http.client, json, os, random, socket, subprocess, sys, tempfile, threading, time
+"""Eight people fight over the same emails, on several workers at once. Then the program is killed, and everyone who was told yes had better still be there. In a file, or in a database if ACCOUNTS_DB is set."""
+import contextlib, http.client, json, os, random, socket, sqlite3, subprocess, sys, tempfile, threading, time
 
 APP = sys.argv[1]
-FILE = os.path.join(tempfile.mkdtemp(), "accounts.jsonl")
+KEPT_IN = "ACCOUNTS_DB" if os.environ.get("ACCOUNTS_DB") else "ACCOUNTS_FILE"
+FILE = os.path.join(tempfile.mkdtemp(), "accounts")
 
 
 def listening():
@@ -19,7 +20,7 @@ def wait_until(ready, why):
 
 def start():
     wait_until(lambda: not listening(), "Port 8096 is in use.")
-    server = subprocess.Popen([APP], env={**os.environ, "ACCOUNTS_FILE": FILE})
+    server = subprocess.Popen([APP], env={**os.environ, KEPT_IN: FILE})
     wait_until(lambda: server.poll() is not None or listening(), "The server didn't start.")
     assert server.poll() is None, "The server refused its own file."
     return server
@@ -61,7 +62,7 @@ def person(name):
 server = start()
 try:
     # Linux lets programs share a port if both want to. Ours must not, or half the callers would get another file.
-    other = subprocess.run([APP], env={**os.environ, "ACCOUNTS_FILE": FILE + ".other"}, capture_output=True, text=True, timeout=5)
+    other = subprocess.run([APP], env={**os.environ, KEPT_IN: FILE + ".other"}, capture_output=True, text=True, timeout=5)
     assert other.returncode == 1 and "in use" in other.stderr, other
     people = [threading.Thread(target=person, args=(f"Person {n}",)) for n in range(8)]
     for each in people: each.start()
@@ -75,6 +76,10 @@ try:
         if found[1].get("email") != email: wrong.append(f"{email} was told {id}, and is gone")
 finally:
     server.kill(); server.wait()
+if KEPT_IN == "ACCOUNTS_DB":
+    # Python brings the well-known SQLite. Blood's is another, so let the one check the other's work.
+    with contextlib.closing(sqlite3.connect(FILE)) as db:
+        if (said := db.execute("PRAGMA integrity_check").fetchall()) != [("ok",)]: wrong.append(f"SQLite finds the database damaged: {said}")
 assert not wrong, wrong[:5]
 assert len(told) > 20 and taken > 20, f"Not much of a race: {len(told)} told yes, {taken} told no."
 print(f"Race: ok. {len(told)} told yes, {taken} told it's taken, and nobody lost or doubled")

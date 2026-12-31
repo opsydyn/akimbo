@@ -1,5 +1,5 @@
-"""Registers an account, kills the server without warning, and looks for the account afterwards."""
-import json, socket, subprocess, sys, time, urllib.request
+"""Registers an account, kills the server without warning, and looks for the account afterwards. In a file, or in the database that ACCOUNTS_DB names."""
+import json, os, socket, subprocess, sys, time, urllib.request
 
 APP, HOME = sys.argv[1], "http://127.0.0.1:8096"
 
@@ -32,8 +32,9 @@ def ask(path, body=None):
 server = start()
 try:
     made = ask("/accounts", {"name": "Grace", "email": "grace@x.io"})["id"]
+    # Only one program may have the file. Several may share a database, but not the port.
     second = subprocess.run([APP], capture_output=True, text=True, timeout=5)
-    assert second.returncode == 1 and "another server" in second.stderr, second
+    assert second.returncode == 1 and ("in use" if os.environ.get("ACCOUNTS_DB") else "another server") in second.stderr, second
     server.kill(); server.wait()
     server = start()
     assert ask(f"/accounts/{made}") == {"id": made, "name": "Grace", "email": "grace@x.io"}

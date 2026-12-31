@@ -2,11 +2,11 @@
 namespace accounts
 
 priv const FILE: str = "/data/accounts.jsonl"
-priv const ADA: str = "{\"AccountRegistered\":{\"id\":1,\"name\":\"Ada\",\"email\":\"ada@x.io\"}}\n"
-priv fn sign_up(name: str, email: str) -> Option<u64> needs { storage.SignUp } {
-    try { storage.SignUp.register(domain.Registration { name: domain.Name.parse(name)?, email: domain.Email.parse(email)? })?.account.id.number }
+priv const DB: str = "/data/accounts.db"
+priv fn sign_up(name: str, email: str) -> Option<u64> needs { domain.SignUp } {
+    try { domain.SignUp.register(domain.Registration { name: domain.Name.parse(name)?, email: domain.Email.parse(email)? })?.account.id.number }
 }
-priv fn is_there(id: u64) -> bool needs { domain.LoadAccount } { domain.LoadAccount.by_id(domain.AccountId { number: id }) is .Some(_) }
+priv fn is_there(id: u64) -> bool needs { domain.LoadAccount } { (try domain.LoadAccount.by_id(domain.AccountId { number: id })) is .Ok(.Some(_)) }
 
 /// Holds the next save half way, until the test lets it go on. Never for longer than five seconds.
 priv shareable service Gate { fn hold(); fn arrive(); fn is_saving() -> bool; fn let_go() }
@@ -26,29 +26,29 @@ priv layer GatedDisk: std.sys.Fs needs { std.sys.Fs, Gate } {
     ..
 }
 
+priv fn reads_during_a_save() needs { domain.LoadAccount, domain.SignUp, Gate, std.tasks.Tasks } {
+    assert sign_up("Ada", "ada@x.io") == .Some(1)
+    Gate.hold()
+    scope {
+        let bob = fork { sign_up("Bob", "bob@x.io") }
+        let saving = Gate.is_saving()
+        let (ada, too_soon) = (is_there(1), is_there(2))
+        Gate.let_go()
+        let told = std.tasks.Task.join_ok(move bob)
+        assert saving && ada && !too_soon
+        assert told == .Some(2) && is_there(2)
+    }
+}
 test "reading goes on during a save, and shows nothing that isn't saved" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.tasks.PoolTasks, OneGate } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("/data")?
-        std.sys.Fs.write(FILE, ADA.clone().into_bytes().into_vec())?
-        provide { GatedDisk } {
-            provide { storage.LogFile(FILE) } {
-                Gate.hold()
-                scope {
-                    let bob = fork { sign_up("Bob", "bob@x.io") }
-                    let saving = Gate.is_saving()
-                    let (ada, too_soon) = (is_there(1), is_there(2))
-                    Gate.let_go()
-                    let told = std.tasks.Task.join_ok(move bob)
-                    assert saving && ada && !too_soon
-                    assert told == .Some(2) && is_there(2)
-                }
-            }
-        }
+        provide { OneGate, GatedDisk } { provide { storage.LogFile(FILE) } { reads_during_a_save() } }
+        provide { OneGate, GatedDisk } { provide { database.Sqlite(DB, 4) } { reads_during_a_save() } }
     }
 }
 
 /// Tries every email, and counts how often it was told yes.
-priv fn try_all(emails: u64) -> u64 needs { storage.SignUp, domain.LoadAccount } {
+priv fn try_all(emails: u64) -> u64 needs { domain.SignUp, domain.LoadAccount } {
     let won: u64 = 0
     for i in 0..emails {
         // Told yes means it's there, whichever thread asks.
@@ -56,15 +56,54 @@ priv fn try_all(emails: u64) -> u64 needs { storage.SignUp, domain.LoadAccount }
     }
     won
 }
+priv fn four_try_all() -> u64 needs { domain.SignUp, domain.LoadAccount, std.tasks.Tasks } {
+    let won: u64 = 0
+    for each in std.tasks.for_n_bounded(4, 4, |_i| try_all(200)) { won += each }
+    won
+}
 test "threads that want the same emails share them out, one account each" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null, std.tasks.PoolTasks } {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.tasks.PoolTasks } {
         std.sys.Fs.make_dir_all("/data")?
-        provide { storage.LogFile(FILE) } { 
-            let won: u64 = 0
-            for each in std.tasks.for_n_bounded(4, 4, |_i| try_all(200)) { won += each }
-            assert won == 200
-        }
-        // The file would refuse to open if an email or an id were in it twice.
+        provide { storage.LogFile(FILE) } { assert four_try_all() == 200 }
+        provide { database.Sqlite(DB, 4) } { assert four_try_all() == 200 }
+        // The log would refuse to open if an email or an id were in it twice, and so would the database.
         provide { storage.LogFile(FILE) } { assert is_there(200) && !is_there(201) }
+        provide { database.Sqlite(DB, 4) } { assert is_there(200) && !is_there(201) }
+    }
+}
+
+/// Tells when somebody looked at the clock. In the database that's right after they took their number, and again when it's their turn.
+priv shareable service Door { fn knock(); fn somebody_came() -> bool }
+priv struct Knocks { heard: std.sync.Channel<()> }
+priv fn forget(move knocks: Knocks) { let Knocks { heard } = move knocks; std.sync.Channel.release(move heard) }
+priv layer OneDoor: Door {
+    let knocks: Knocks = Knocks { heard: std.sync.Channel.new<()>(0) }
+    defer forget(move knocks)
+    fn knock() { let _ = knocks.heard.try_send(()) }
+    fn somebody_came() -> bool { knocks.heard.recv_timeout(5000000000) is .Ok(_) }
+}
+priv layer DoorClock: std.sys.Clock needs { std.sys.Clock, Door } {
+    fn now() -> u64 { Door.knock(); std.sys.Clock.now() }
+    ..
+}
+test "whoever comes back to the database waits behind the others" {
+    provide { std.sys.MemFs, std.sys.Clock.Fixed, std.sys.Stdio.Null, std.tasks.PoolTasks } {
+        std.sys.Fs.make_dir_all("/data")?
+        provide { OneGate, GatedDisk, OneDoor, DoorClock } {
+            provide { database.Sqlite(DB, 4) } {
+                Gate.hold()
+                scope {
+                    let ada = fork { (sign_up("Ada", "ada@x.io"), sign_up("Ada", "ada.again@x.io")) }
+                    let in_line = Door.somebody_came() && Door.somebody_came() && Gate.is_saving()
+                    let bob = fork { sign_up("Bob", "bob@x.io") }
+                    in_line = in_line && Door.somebody_came()
+                    let eve = fork { sign_up("Eve", "eve@x.io") }
+                    in_line = in_line && Door.somebody_came()
+                    Gate.let_go()
+                    let told = (std.tasks.Task.join_ok(move ada), std.tasks.Task.join_ok(move bob), std.tasks.Task.join_ok(move eve))
+                    assert in_line && told == ((.Some(1), .Some(4)), .Some(2), .Some(3))
+                }
+            }
+        }
     }
 }

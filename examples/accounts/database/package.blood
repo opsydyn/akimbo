@@ -1,0 +1,10 @@
+Package {
+    name: "accounts.database"
+    src: "."
+    // It can't see the wire, HTTP or Akimbo.
+    deps: [
+        Dep { name: "accounts.domain" }
+        Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Random, .Stdio] }
+    ]
+    caps: [.Clock, .Fs, .Random, .Stdio]
+}

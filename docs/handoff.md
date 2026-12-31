@@ -109,6 +109,7 @@ Where a mistake would hurt most, and what already guards it:
 | `access.blood`, `jwt.blood`, `ring.blood`, `keyring.blood` | Lets the wrong person in | Unit tests, the official MCP client, `conformance/access/` |
 | `server.blood`: `turned_away`, `is_our_own_page` | Lets a strange web page act for you | Unit tests and a real browser |
 | `plain_call.blood` | A second reading of MCP, which must never accept more than Blood's | Falls back to Blood's `mcp` when unsure |
+| `unreadable.blood` | Reads whatever a stranger sends once more, and quotes parts of it back | Every part of a good order swapped for every kind of wrong one, two at a time as well, and orders damaged at random |
 | `workers.blood` | Every answer comes from another thread, and a full house is turned away | Tests over real connections, the recorded requests, a race |
 | `examples/accounts/storage` | Loses or doubles an account | Power cuts at every step, a race, `kill -9` |
 | `examples/accounts/database` | The same, or tells somebody no who has an account | The same, and every step of a save fails in turn |
@@ -122,7 +123,6 @@ There have been two independent reviews. The first, on 27 December 2026, found s
 
 What the second one left, all small:
 
-- A name in a query string isn't escaped in its pointer, so one with a `/` in it reads as two steps.
 - A malformed optional field in `_meta`, such as `progressToken`, is a 200 with -32602, as in Blood's server. The official one sends a 400, and the specification doesn't say.
 - The list of changes doesn't mention a tool without an address that turned from a query into a command. By our own rule that breaks nobody, because agents read `readOnlyHint` again each time.
 - `serve.blood` and `agent.blood` each look for a second header themselves, and `together.blood` and `keyring.blood` each say why a server can't start. No layer that both may use has `http`, and adding one is a design change.

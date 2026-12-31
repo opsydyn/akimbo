@@ -212,7 +212,7 @@ impl<Who, Q: Answers<Out, Bad>, Out, Bad> Answers<Out, Bad> for By<Who, Q> {}
 
 // Called only by the derive for the union
 
-priv fn x_by<Who: Caller, Q: std.Json>(call: Call) -> By<Who, Q> fails { Refused } {
+priv fn x_by<Who: Caller, Q: std.Json + std.JsonSchema>(call: Call) -> By<Who, Q> fails { Refused } {
     let .Known(claims) = call.asker else { fail Refused.NotSignedIn }
     // The door has checked this too. Here it holds for whoever calls the app without going through one.
     if !claims.cover(Caller.scopes<Who>()) { fail Refused.NotAllowed }

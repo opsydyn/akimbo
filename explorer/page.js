@@ -164,11 +164,13 @@ const show = (id, { focus = false } = {}) => {
 const clearWrong = () => { document.querySelectorAll(".wrong").forEach((each) => { each.classList.remove("wrong"); each.removeAttribute("aria-invalid") }); document.querySelectorAll("form .told").forEach((each) => each.remove()) }
 const isJson = (text) => { try { JSON.parse(text); return true } catch { return false } }
 const mark = (field, why) => { field.classList.add("wrong"); field.setAttribute("aria-invalid", "true"); field.after(make("p", { className: "told", textContent: why })) }
+// "#/lines/1/count" is 1/count in the field called lines. RFC 6901 writes "/" as ~1 and "~" as ~0.
+const stepsOf = (pointer) => pointer.split("/").slice(1).map((step) => decodeURIComponent(step).replaceAll("~1", "/").replaceAll("~0", "~"))
 const blame = (value) => {
-  for (const { detail = "", pointer = "" } of value?.errors ?? []) {
-    const name = pointer.split("/")[1] ?? detail.match(/field `(.+?)`/)?.[1]
-    const field = fields().find((each) => each.name === name)
-    if (field) mark(field, detail)
+  // Each goes right under its field, so the last one goes first.
+  for (const { detail = "", pointer = "" } of [...value?.errors ?? []].reverse()) {
+    const steps = stepsOf(pointer), field = whole() ?? fields().find((each) => each.name === steps[0])
+    if (field) mark(field, `${steps.slice(whole() ? 0 : 1).join("/")} ${detail}`.trim())
   }
 }
 

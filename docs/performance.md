@@ -174,6 +174,18 @@ Every request is now asked which page it comes from, even when no site is allowe
 
 Since 30 December 2026, each of MCP's three headers is looked for twice, so that a message can't carry two. On a real server, old and new in turns, nine rounds, medians of our own CPU time: a plain call 1.35 to 1.39 µs, the longer path 5.93 to 6.02 µs. Allocations didn't change. Reading all the headers in one pass of our own would cost next to nothing, but that's one more reader to keep right.
 
+## The price of saying what's wrong
+
+Since 31 December 2026, a request we can't read is gone through a second time, to find every mistake in it. Good ones cost what they did. In memory, old and new in turns, three rounds on a busy machine, fastest times:
+
+| Whole request we refuse | Before | Now |
+|---|---|---|
+| `GET` with a bad id | 0.3 µs | 0.9 µs |
+| `POST` with two mistakes | 0.3 µs | 3 µs |
+| `POST` of 60 KB with a mistake at its end | 21 µs | 180 µs |
+
+Blood takes bodies of up to 1 MB, unless the app says otherwise. The worst one of that size that we could think of took 13 ms to refuse, and the slowest good one took 4 ms to read.
+
 ## Several servers, one storage
 
 Measured on 29 December 2026, on a disk slowed down to 5 ms a save, while four people kept signing up. 16 connections asked for an account. `accounts` has one server with workers now, see "An operation that waits".

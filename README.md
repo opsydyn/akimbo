@@ -68,6 +68,19 @@ You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. Th
 
 `akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
+## When a request is wrong
+
+Whoever sent it hears what's wrong in plain words, with a pointer to each place, and nearly always all of it at once. There's nothing to write for that, and agents hear the same:
+
+```json
+{"type":"/problems/invalid","title":"Invalid request","errors":[
+  {"detail":"must be a whole number, not text","pointer":"#/id"},
+  {"detail":"is missing","pointer":"#/lines/0/count"}
+],"status":400}
+```
+
+What only your domain can judge, such as whether something is an email address, you say yourself: see `registration` in `examples/accounts/app/wire.blood`.
+
 ## Operations that wait
 
 While an operation waits for a database or a disk, `akimbo.serve_alone` answers nobody else. So give the server workers, which are threads that run your operations:

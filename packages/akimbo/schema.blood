@@ -33,6 +33,13 @@ pub fn is_required(schema: std.json.Value, name: str) -> bool {
     false
 }
 
+/// Whether it's a number exactly as JSON writes one: not `007`, `+1` or `inf`.
+pub fn is_json_number(raw: str) -> bool {
+    let bytes: [u8] = raw
+    let end = 0
+    raw != "" && !(bytes[0] == ' ') && std.json.lex(bytes, mut end) is .Number && end == bytes.len()
+}
+
 /// What a JSON value looks like, read once from Blood's JSON Schema. Anything that has to describe a type works from this.
 @derive(Eq, Show)
 pub enum Shape {
@@ -71,17 +78,22 @@ pub fn Shape.of(schema: std.json.Value) -> Shape {
 }
 priv fn unnamed(schema: std.json.Value) -> Shape {
     if get(schema, "anyOf") is .Some(either) {
-        // Blood writes an optional enum as "this, or null".
-        for each in items(either) { if str_at(each, "type") != "null" { return .OrNull([Shape.of(each)]) } }
+        let all = items(either)
+        let some = all.filter({ each => str_at(each, "type") != "null" })
+        return or_null(some.map({ each => Shape.of(each) }), some.len() < all.len())
     }
     if get(schema, "oneOf") is .Some(cases) { return .OneOf(items(cases).map({ each => Shape.of(each) })) }
-    if get(schema, "const") is .Some(word) { return .Choice([word.as_str() ?? ""]) }
-    let kind = get(schema, "type") ?? .Null
-    if kind.as_str() is .Some(only) { return plain(schema, only) }
-    match (try kind.at(0)) {
-        .Ok(first) => .OrNull([plain(schema, first.as_str() ?? "")])
-        .Err(_) => .Anything
-    }
+    if get(schema, "const") is .Some(word) { return match word.as_str() { .Some(text) => .Choice([text.clone()]), .None => .Anything } }
+    let kinds = get(schema, "type") ?? .Null
+    if kinds.as_str() is .Some(only) { return plain(schema, only) }
+    let all = items(kinds).map({ each => each.as_str() ?? "" })
+    let some = all.filter({ each => each != "null" })
+    or_null(some.map({ each => plain(schema, each) }), some.len() < all.len())
+}
+/// Blood writes an optional value as "this, or null". Only a schema somebody wrote by hand has more to choose from.
+priv fn or_null(some: Vec<Shape>, null: bool) -> Shape {
+    let value = match some.len() { 0 => return .Anything, 1 => some[0].clone(), _ => Shape.OneOf(some.clone()) }
+    if null { .OrNull([value]) } else { value }
 }
 priv fn plain(schema: std.json.Value, kind: str) -> Shape {
     match kind {
@@ -126,3 +138,11 @@ pub fn Shape.newtypes(s: Shape, mut out: Vec<Shape>) {
 pub fn Shape.has_fields(s: Shape) -> bool { s.plainly() is .Fields(_) }
 /// Always a JSON object, never `null`.
 pub fn Shape.is_object(s: Shape) -> bool { match s.plainly() { .Fields(_) | .Named(_) => true, _ => false } }
+/// What we call it, to people.
+pub fn Shape.words(s: Shape) -> str {
+    match s {
+        .Text => "text", .Whole { .. } => "a whole number", .Fraction => "a number", .Truth => "true or false"
+        .Choice(_) => "one of a few words", .List(_) => "a list", .Named(_) => "a map", .Fields(_) => "an object", .OneOf(_) => "a union"
+        .OrNull(value) => "${value[0].words()} or null", .Newtype { name, .. } => name.clone(), .Anything => "anything"
+    }
+}

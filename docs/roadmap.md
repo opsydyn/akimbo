@@ -25,7 +25,7 @@ Working in the prototype:
 - An `accounts` example with the domain, the wire and storage kept apart. It keeps accounts in a file or in an SQLite database, and they survive a power cut in both
 - Tools listed apart from addresses, so an operation can be for people, for agents or for both
 - Each app introduces itself to agents with its own name and version
-- Every field whose value we refuse reported at once, each with a typed pointer
+- Every mistake in a request told at once, in plain words and with a pointer to each place, whether it can't be read or the app refuses it
 - The table built and checked at compile time: about 280,000 requests a second on one core, if no operation has to wait (see `performance.md`)
 - Large APIs: one with 300 operations builds in seconds, and hardly answers any slower than one with eight
 - Workers, so an operation that waits holds nobody else up. They share one storage, proven with a race and `kill -9`
@@ -39,7 +39,7 @@ Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public a
 
 Known gaps:
 
-- Messages for JSON we can't read still show Blood's internal wording, such as `Token.Str`.
+- If JSON has another name for a field, with `@std.Json(rename: ...)`, an app's own check still points at the name in Blood.
 - Using Akimbo from another project works, but only if you know which permissions to write down.
 - We've fetched the keys of real sign-in services, but never checked a real one's token.
 - The cryptography underneath hasn't been audited.
@@ -48,15 +48,15 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, and an example that asks a real database, in `examples/accounts/database`.
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, and plain words for JSON we can't read.
 
-1. **Messages in our own words** for JSON we can't read, with a pointer to the field. For an id of `abc`, people and agents now hear "expected u64, found Token.Str at byte 6". `std.json.Bad` gives the field, what it expected and what it found, but only for the first mistake.
-2. **Use from another project, then a first release.** `handoff.md` has a `package.blood` that works. Put it in the README, check that it stays true, and give people a version to ask for. The guide for newcomers can start with `blood run small.main` instead of `./setup`.
-3. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
-4. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
+1. **Use from another project, then a first release.** `handoff.md` has a `package.blood` that works. Put it in the README, check that it stays true, and give people a version to ask for. The guide for newcomers can start with `blood run small.main` instead of `./setup`.
+2. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
+3. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
 
 These can wait:
 
+- **The range of a newtype in its schema.** Blood leaves a `where` out, but our own derive can see it. Then an agent knows that a percentage ends at 100 before it asks, and a number out of range is told together with everything else.
 - **Several servers on more than two cores, and on a Mac.** Since workers, only an app with more quick requests than one core can take needs several. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
 - **Safari itself, and a screen reader,** for the explorer.
 - **A base address for problem types.** RFC 9457 recommends absolute URIs where possible, and otherwise a full path, which ours are. It can become an option, so nobody's clients break.
@@ -175,7 +175,20 @@ let (name, email) = akimbo.both(
 - `say_email` is a `match` from the domain's reason to the caller's words, so a new reason won't compile until it has some.
 - For three or more fields, nest it: `both(both(a, b), c)`.
 
-Still to do: our own words and a pointer for JSON of the wrong type, such as a number for a name. Blood's decoder stops at the first mistake, so we only hear of that one.
+JSON that can't be read never gets that far. The framework tells about it by itself, to people and agents alike:
+
+| Sent | Told |
+|---|---|
+| `"id": "abc"` | `#/id` must be a whole number, not text |
+| `"lines": [{"code": "a"}]` | `#/lines/0/count` is missing |
+| `"pay": "Cheque"` | `#/pay` must be Cash or OnAccount, or an object with only `Card` |
+| `{"id": 7` | send valid JSON: this ends too early |
+
+- **Good requests don't pay for it.** Blood's reader stops at the first mistake, and its words are for us: "expected u64, found Token.Str at byte 6". Only when it has refused does `unreadable.blood` go through the text again, beside the operation's schema, and collect them all. `performance.md` has what that costs.
+- **The schema doesn't show everything.** It leaves out a `where`, and that a type refuses names it doesn't know. Then we put what Blood stopped at into words. That's one mistake at a time, so a second number out of its range is only told once the first is right. A rule we have no words for, such as `self % 2 == 0`, becomes "isn't an allowed value". So does any rule for text, because Blood doesn't tell us which it was, except that an empty text "can't be empty".
+- **A type with its own way of reading is quoted.** If its `impl std.Json` fails with `expected: "an amount such as 12.50"`, callers hear "must be an amount such as 12.50". What starts with a capital counts as the name of a type, and stays with us. If its schema, written by hand, allows several kinds of value, we leave them all to that reader.
+- **Text that isn't JSON gets one message,** because the rest would only follow from that.
+- **An answer stops growing** after about 2,000 bytes of mistakes, since somebody could send a million.
 
 ## Design: OpenAPI 3.2
 

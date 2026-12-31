@@ -63,6 +63,12 @@ pub struct InvalidField { pub at: Option<Pointer>, pub detail: str }
 @derive(Eq, Show)
 pub struct Pointer { priv raw: str }
 pub fn Pointer.text(p: Pointer) -> str { p.raw.clone() }
+/// One step of it. RFC 6901 gives `~` and `/` a meaning, and the part of a URL after `#` takes few other signs.
+priv fn step(name: str) -> str {
+    let out = "/"
+    std.url.encode_component(mut out, name.replace("~", "~0").replace("/", "~1"))
+    out
+}
 /// Implemented for you on `RegisterAccount.Field` and the like.
 pub trait InputField { fn pointer(field: Self) -> Pointer }
 

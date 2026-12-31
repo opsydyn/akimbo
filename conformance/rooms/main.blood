@@ -166,6 +166,7 @@ test "text in a URL is decoded, and never quietly dropped" {
         assert ask(.Get, "/rooms/a%2Fb", "").starts_with("404 ")
         assert ask(.Get, "/rooms/7", "").contains("\"room\":\"7\"")
         assert ask(.Get, "/rooms/blue?x=%ff&people=3", "").starts_with("400 ")
+        assert ask(.Get, "/rooms/blue?a%2Fb=%ff", "").contains("\"pointer\":\"#/a~1b\"")
         assert ask(.Get, "/rooms/%ff", "").starts_with("400 ")
         for tall in ["inf", "NaN", "0x10", "tall"] { assert ask(.Get, "/rooms/blue?tall=${tall}", "").starts_with("400 ") }
     }

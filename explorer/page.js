@@ -1,5 +1,5 @@
 // The page works as plain reading without this. Here it learns to ask. The hall, the skull and the sounds are in crypt.js, which comes first in the same file.
-const { hall, skull, noises, still } = crypt
+const { hall, beam, skull, noises, still } = crypt
 const make = (tag, props = {}, ...inside) => { const it = Object.assign(document.createElement(tag), props); it.append(...inside); return it }
 const start = document.getElementById("akimbo--start"), sections = [...document.querySelectorAll("section[data-path]")], links = [...document.querySelectorAll("nav li a")]
 const hands = { http: true, agent: false }, HANDS = { http: "HTTP", agent: "Agent" }, seen = new Map(), opened = new Set(), latest = new Map(), refused = new Map(), log = []
@@ -387,11 +387,12 @@ const remember = (one) => {
 }
 const sizeOf = (size) => size < 1000 ? `${size} bytes` : size < 1e6 ? `${(size / 1000).toFixed(1)} KB` : `${(size / 1e6).toFixed(1)} MB`
 /** One answer, as it came. */
-const shown = ({ name, raw, failed, value }) => {
+const shown = (one) => {
+  const { name, raw, failed, value } = one, { kind, method } = now.dataset
   const pre = make("pre", { tabIndex: 0 }), more = (title, inside) => make("details", {}, make("summary", { textContent: title }), inside)
   const it = make("div", { className: failed ? "answer bad" : "answer" },
     make("h3", {}, make("span", { textContent: `${HANDS[name]}: ${failed ?? "it worked"}` }), make("small", { textContent: [raw.status ? `${raw.status} ${raw.words}`.trim() : "no status", `${raw.ms} ms`, ...(raw.status ? [sizeOf(raw.size)] : [])].join(", ") })),
-    make("div", { className: "code" }, pre, copier(pre)))
+    make("div", { className: "code" }, beam(kind, outcomeOf(one), name === "agent" ? "AGENT" : method), pre, copier(pre)))
   if (typeof value === "string") pre.textContent = value; else colour(pre, toJson(value, 2))
   if (raw.headers.length) it.append(more("Headers", make("dl", {}, ...raw.headers.flatMap(([name, value]) => [make("dt", { textContent: name }), make("dd", { textContent: value })]))))
   if (name === "agent") it.append(more("The whole message", make("pre", { textContent: toJson(raw.said, 2) })))

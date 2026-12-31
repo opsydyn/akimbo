@@ -88,7 +88,7 @@ const doors = {
   }
 }
 const padlock = (to, x, y) => {
-  for (let i = 0; i < 9; i++) for (const [at, up] of [[i * 6, 0], [i * 6 + 3, 1]]) { dab(to, up ? [96, 90, 88] : [142, 134, 128], at, y + 4 + up, 4, up ? 1 : 3); if (!up) dab(to, [30, 26, 26], at + 1, y + 5, 2) }
+  for (let i = 0; i < to.wide / 6; i++) for (const [at, up] of [[i * 6, 0], [i * 6 + 3, 1]]) { dab(to, up ? [96, 90, 88] : [142, 134, 128], at, y + 4 + up, 4, up ? 1 : 3); if (!up) dab(to, [30, 26, 26], at + 1, y + 5, 2) }
   dab(to, [40, 22, 10], x - 1, y - 1, 16, 19); dab(to, [212, 206, 196], x + 2, y, 10, 2); dab(to, [212, 206, 196], x + 2, y, 2, 7); dab(to, [150, 144, 136], x + 10, y, 2, 7)
   dab(to, [226, 170, 62], x, y + 6, 14, 11); dab(to, [255, 220, 130], x, y + 6, 14); dab(to, [150, 100, 26], x, y + 16, 14); dab(to, [48, 26, 8], x + 6, y + 9, 2, 5); dab(to, [48, 26, 8], x + 5, y + 9, 4, 2)
 }
@@ -116,8 +116,9 @@ const pellets = (to, { x, y, seed, on }) => {
     if (on === "command" || on === "agent") { dab(to, [176, 176, 184], a, b, 3, 2); dab(to, [26, 26, 32], a, b + 1, 2, 2) } else { dab(to, [22, 11, 6], a, b, 2, 2); if (i % 2) dab(to, [22, 11, 6], a + 1, b + 1, 2); dab(to, [196, 140, 92], a - 1, b, 1) }
   }
 }
-const bleed = (to, much, seed) => {
-  for (let i = 0; i < to.wide / 3; i++) { const long = Math.min(much, .12 + chance(seed + i * 7) * .9) * to.tall; if (chance(seed + i) > .2) { dab(to, [132, 10, 16], i * 3, 0, 3, long); dab(to, [208, 34, 34], i * 3 + 1, 0, 1, long - 2); dab(to, [168, 18, 22], i * 3, long - 1, 3, 3) } }
+/** `few` keeps most of it at the top, and lets only some run down. */
+const bleed = (to, much, seed, few = 0) => {
+  for (let i = 0; i < to.wide / 3; i++) { const far = chance(seed + i * 7), long = Math.min(much, .12 + (far < few ? far * .25 : far) * .9) * to.tall; if (chance(seed + i) > .2) { dab(to, [132, 10, 16], i * 3, 0, 3, long); dab(to, [208, 34, 34], i * 3 + 1, 0, 1, long - 2); dab(to, [168, 18, 22], i * 3, long - 1, 3, 3) } }
 }
 
 // The hall. One unit is as high as a wall. The doors are in the north wall, at 0, and the player stands south of it.
@@ -425,6 +426,24 @@ const hall = ({ title, rooms, gun, sound, over, shoot }) => {
   }
 }
 
+// The beam over an answer: a stretch of its door, or of the wall, after what `land` did to it
+
+/** `came` is the same as for `land`, and `sign` is what the plate says. There's room below for light, a padlock and blood. It's longer than any screen, and the page cuts it off. */
+const beam = (kind, came, sign) => {
+  const to = picture(800, 28), wall = { nothing: () => bricks([96, 90, 88], { tall: 14, long: 15, high: 7, seed: 5 }), wide: () => bricks(STONE[0], { tall: 14, high: 7 }) }[came]
+  const from = (wall ?? doors[kind])(), top = wall ? 0 : { query: 0, command: 33, agent: 42 }[kind]
+  for (let y = 0; y < 14; y++) for (let x = 0; x < to.wide; x++) to.px[y * to.wide + x] = from.px[(top + y) * from.wide + x % from.wide]
+  if (came === "open") for (let y = 13; y < 22; y++) for (let x = 0; x < to.wide; x++) if (y === 13 || .8 - (y - 13) * .1 > SPECKLE[(y & 3) * 4 + (x & 3)]) dab(to, times([255, 190, 92], y === 13 ? 1 : .62 - (y - 13) * .045), x, y)
+  if (came === "held" || came === "wide") for (let i = 0; i < 18; i++) pellets(to, { x: 62 + i * 41 + chance(i) * 20, y: 6, seed: i * 13, on: wall ? "wall" : kind })
+  if (came === "locked") padlock(to, 62, 0)
+  if (came === "broken") bleed(to, 1, 5, .7)
+  if (!wall) plate(to, sign)
+  const canvas = Object.assign(document.createElement("canvas"), { className: "beam", width: to.wide, height: to.tall }), pen = canvas.getContext("2d"), frame = pen.createImageData(to.wide, to.tall)
+  new Uint32Array(frame.data.buffer).set(to.px); pen.putImageData(frame, 0, 0)
+  canvas.dataset.came = came; canvas.setAttribute("aria-hidden", "true")
+  return canvas
+}
+
 // A skull that looks where you do, and looks away from a token
 
 const skull = () => {
@@ -471,5 +490,5 @@ const noises = () => {
   return { play: (name) => { if (on) { if (!air) start(); if (air.state === "suspended") air.resume(); all[name]?.() } }, set: (to) => { on = to } }
 }
 
-return { hall, skull, noises, still }
+return { hall, beam, skull, noises, still }
 })()

@@ -6,7 +6,7 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
 
 ## State
 
-- `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about three minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser. One test runs only in CI, in a job of its own: `conformance/real_token.py` needs a token that GitHub gives to nobody else.
+- `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about six minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser. One test runs only in CI, in a job of its own: `conformance/real_token.py` needs a token that GitHub gives to nobody else.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
 - `v0.1.0` is the first release, for Blood 0.0.27. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
 

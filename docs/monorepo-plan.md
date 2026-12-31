@@ -307,6 +307,17 @@ The files already divide along these lines, and `./check` keeps it that way.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.
 - One version for all packages until 1.0.
 
+### A newer Blood
+
+Decided on 31 December 2026. Every morning, CI runs the whole `./check` with Blood's latest release: `.github/workflows/newest-blood.yml`. It may fail, and nothing waits for it. To move there yourself:
+
+```sh
+./setup --newest     # changes workspace.blood and package.lock
+./check
+```
+
+If that passes, commit those two files, and name the new version in the docs. If it doesn't, Blood's notes on the release say what changed, and `blood rewrite` can do some of the work. See `blood guide upgrading`.
+
 ### A release
 
 Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because Blood has no registry: other projects name the tag. Each is for one version of Blood. Publishing one is up to the repository's owner.
@@ -343,9 +354,10 @@ Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because B
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
 15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked. The README, `CHANGELOG.md` and the package name the same version
 
-One thing only CI can do. `conformance/real_token.py` asks GitHub for a token that vouches for the run, and `rooms` tells it who it is, as a person and as an agent. A token made for another address, or changed on the way, gets a 401. Decided on 31 December 2026: that's a job of its own, the only one with `id-token: write`. Every program in a job may use its permissions, so nothing from npm runs in it.
+Two more things happen only in CI, each in a job of its own:
 
-On the roadmap: a regular run against the newest Blood, allowed to fail.
+- **A real token.** `conformance/real_token.py` asks GitHub for a token that vouches for the run, and `rooms` tells it who it is, as a person and as an agent. A token made for another address, or changed on the way, gets a 401. Decided on 31 December 2026: no other job has `id-token: write`. Every program in a job may use its permissions, so nothing from npm runs in this one.
+- **The newest Blood,** every morning. See "A newer Blood" above.
 
 ## Order of work
 

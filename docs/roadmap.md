@@ -99,6 +99,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Record and replay: turn a request into a test that needs no database (prototype: `akimbo.Recordable`)
 - [x] Probe: try an operation as different callers without starting a server (prototype: `akimbo.probe`)
 - [x] Contract comparison: show which changes would break existing clients, and run it in CI (prototype: `akimbo.changes`)
+- [x] Every morning, the whole check with Blood's latest release (`.github/workflows/newest-blood.yml`)
 
 ### 5. Fast
 

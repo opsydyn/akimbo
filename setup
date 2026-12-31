@@ -1,12 +1,23 @@
 #!/usr/bin/env bash
-# Installs what ./check needs. Safe to run again. ./setup blood leaves out everything from npm.
+# Installs what ./check needs. Safe to run again.
+# ./setup --without-npm leaves out everything from npm. ./setup --newest moves this checkout to Blood's latest release first.
 set -euo pipefail
 cd "$(dirname "$0")"
+OPTION=${1:-}
+case "$OPTION" in "" | --without-npm | --newest) ;; *) echo "There's no $OPTION, only --without-npm and --newest." >&2; exit 1 ;; esac
 VERSION=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood)
 
 command -v clang >/dev/null || { echo "Install Clang 16 or newer first." >&2; exit 1; }
-[ "${1:-}" = "blood" ] || command -v node >/dev/null || { echo "Install Node 22.18 or newer first." >&2; exit 1; }
+[ "$OPTION" = "--without-npm" ] || command -v node >/dev/null || { echo "Install Node 22.18 or newer first." >&2; exit 1; }
 command -v python3 >/dev/null || { echo "Install Python 3 first." >&2; exit 1; }
+
+if [ "$OPTION" = "--newest" ]; then
+  # GitHub sends us on to the release itself, and that address ends in its version.
+  release=$(curl -fsS -o /dev/null -w '%{redirect_url}' https://github.com/anomalyco/blood/releases/latest)
+  [[ "$release" =~ /v([0-9]+\.[0-9]+\.[0-9]+)$ ]] || { echo "GitHub doesn't say which Blood is the latest." >&2; exit 1; }
+  echo "Blood's latest release is ${BASH_REMATCH[1]}. We're pinned to $VERSION."
+  VERSION=${BASH_REMATCH[1]}
+fi
 
 export PATH="$HOME/.blood/bin:$PATH"
 if ! command -v blood >/dev/null; then
@@ -17,9 +28,11 @@ elif [ ! -x "$HOME/.blood/toolchains/v$VERSION/blood" ]; then
   blood toolchain install "$VERSION"
 fi
 
+# The new version pins itself, because the machine's default may be too old to read our workspace.blood.
+if [ "$OPTION" = "--newest" ]; then "$HOME/.blood/toolchains/v$VERSION/blood" toolchain use "$VERSION"; blood pkg update; fi
 # Fetches the exact packages in package.lock.
 blood pkg fetch
-if [ "${1:-}" = "blood" ]; then echo "Ready, but not for ./check"; exit 0; fi
+if [ "$OPTION" = "--without-npm" ]; then echo "Ready, but not for ./check"; exit 0; fi
 for client in effect fetch; do (cd "clients/$client" && npm ci --no-fund --no-audit); done
 (cd conformance/mcp && npm ci --no-fund --no-audit)
 (cd conformance/openapi && npm ci --no-fund --no-audit)

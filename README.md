@@ -41,7 +41,7 @@ You need [Blood](https://github.com/anomalyco/blood#get-started) and what it ask
 
 ```sh
 blood new store && cd store
-curl -fsSL https://raw.githubusercontent.com/opsydyn/akimbo/v0.1.0/examples/small/main.blood | sed 's/small/store/' > main.blood
+curl -fsSL https://raw.githubusercontent.com/opsydyn/akimbo/v0.1.1/examples/small/main.blood | sed 's/small/store/' > main.blood
 ```
 
 Make this your `package.blood`:
@@ -50,9 +50,9 @@ Make this your `package.blood`:
 Package {
     name: "store"
     entry: "store.main"
-    toolchain: "0.0.27"
+    toolchain: "0.0.28"
     deps: [
-        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", tag: "v0.1.0", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", tag: "v0.1.1", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
     grants: [
@@ -76,7 +76,7 @@ It says nothing, and waits for callers. Ask it from another terminal:
 curl http://127.0.0.1:8096/accounts/1
 ```
 
-- **You get a release, not the newest commit.** [CHANGELOG.md](CHANGELOG.md) says what's in it, and what to know first. The rest of this page is about `main`, which may be ahead: [the release has a page of its own](https://github.com/opsydyn/akimbo/blob/v0.1.0/README.md).
+- **You get a release, not the newest commit.** [CHANGELOG.md](CHANGELOG.md) says what's in it, and what to know first. The rest of this page is about `main`, which may be ahead: [the release has a page of its own](https://github.com/opsydyn/akimbo/blob/v0.1.1/README.md).
 - **For a newer one,** change the tag, and `toolchain` to the Blood it's for. Then run `blood pkg update`.
 - **Blood asks you what each package may touch.** Nearly all of this is what its own `http` needs. Akimbo adds `.Stdio`, to say that a port is taken, for example.
 - **`toolchain` is the Blood this release is tested with.** If yours is another, it offers to fetch this one.
@@ -120,7 +120,7 @@ let home = akimbo.Home.at("https://api.example.com", "https://login.example.com"
 provide { tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
 ```
 
-You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. That reads the system's certificates, so list `tls` in your `package.blood` with `caps: [.Fs]`, instead of the grant for it. On Linux, `tls.openssl` could take its place. We haven't tried that.
+You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. That reads the system's certificates, so list `tls` in your `package.blood` with `caps: [.Fs]`, instead of the grant for it. `tls.awslc` could take its place, on Linux, macOS and Windows. We haven't tried that.
 
 `akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 

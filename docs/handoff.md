@@ -9,7 +9,7 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
 - `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about six minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser. One test runs only in CI, in a job of its own: `conformance/real_token.py` needs a token that GitHub gives to nobody else.
 - Every morning, a run called "Newest Blood" tries `main` with Blood's latest release. If it's red, that release breaks something here, and `main` itself is fine. "A newer Blood" in `monorepo-plan.md` says what to do.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
-- `v0.1.0` is the first release, for Blood 0.0.27. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
+- `v0.1.1` is the latest release, for Blood 0.0.28. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
 
 ## Who has what
 
@@ -135,8 +135,6 @@ What the second one left, all small:
 
 ## Known to be stale or missing
 
-- The README's steps are for `v0.1.0`, and so for Blood v0.0.27. They speak of `tls.openssl`, which became `tls.awslc` in v0.0.28. That changes with the next release.
 - `actions/checkout@v4` and `actions/setup-node@v4` were made for Node 20. GitHub runs them on Node 24 instead, and warns about it in every run. Both have a v7.
 - `performance.md` was measured on several machines and days. Compare within a table, not between them.
-- The guide's pictures show our page as it is on `main`. Whoever follows it gets `v0.1.0`, whose page looks a little plainer and says 20 ms where it should say 1: it counted drawing the shot as well. That too changes with the next release.
 - No `CONTRIBUTING.md` or issue templates.

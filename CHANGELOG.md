@@ -2,6 +2,28 @@
 
 What each version of Akimbo brings, newest first. Each is made for one version of Blood, which still changes quickly. Before 1.0, a new version may change anything, and this page says what.
 
+## 0.1.1, for Blood 0.0.28
+
+A guide for newcomers, a better page at `/docs`, and a newer Blood. Nothing else in the framework has changed, so your callers won't notice.
+
+**It's still a prototype. Not for production:** please read "What to know first" before you build on it.
+
+To try it, follow [the guide](https://github.com/opsydyn/akimbo/blob/v0.1.1/docs/guide.md). **If you have an app on 0.1.0,** change the tag in your `package.blood` to `v0.1.1` and `toolchain` to `0.0.28`, then run `blood pkg update`. [Blood says what else is new in it](https://github.com/anomalyco/blood/releases/tag/v0.0.28).
+
+![Both guns raised in the hall of a video store: HTTP and the agent both got the film](https://raw.githubusercontent.com/opsydyn/akimbo/v0.1.1/docs/pictures/both-barrels.png)
+
+### What's new
+
+- **A guide for newcomers.** In eight short steps you open a video store that rents out old horror films, to people and to agents. Every answer it promises is checked against the code.
+- **On the page at `/docs`, each answer hangs under a piece of its own door.** After a 200 light falls out of it, after a 401 it has a padlock, and after a 404 it's bricked up.
+- **The page says how long an answer really took.** It used to count drawing the shot as well, so 1 ms looked like 20.
+- **Blood 0.0.28.** Akimbo is as fast with it as with 0.0.27, and uses no more memory.
+- **The README's commands work when you paste them into a Mac's Terminal.** Two of them didn't.
+
+### What to know first
+
+**Nobody has audited the cryptography, and one bug in an operation can stop the whole server.** [What 0.1.0 said about both, and the rest of its list](https://github.com/opsydyn/akimbo/blob/v0.1.1/CHANGELOG.md#010-for-blood-0027), still holds. Only one of those things has been tried since: a token from a real sign-in service. It's the one GitHub signs for CI runs.
+
 ## 0.1.0, for Blood 0.0.27
 
 The first version. Describe an operation once, and it serves people over HTTP and agents over MCP.

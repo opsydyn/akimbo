@@ -54,6 +54,7 @@ blood lint
 - Overflow, a failed `assert` or a bad index in a workflow stops the whole server. Give incoming numbers a range with `where`.
 - So does cutting text in the middle of a letter: `s[0..8]` stops the server if a two-byte letter sits across byte 8. Cut text from outside with `s.get_view(0, 8)`, which gives `.None` instead.
 - `blood test` can say `failed=0` when tests never ran. Look for `refused=0` too.
+- Blood is stricter with Akimbo in anyone else's project than here. In `packages/akimbo`, never use `dbg`, and put a test that needs threads or the host in a `*_tests.blood` file. Only `./check`, or `python3 conformance/another_project.py`, notices.
 - A layer around `http.App` never sees what workers answer. Put one around `akimbo.Worker` too.
 - Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.

@@ -1,0 +1,87 @@
+/// Workers while something is slow, long, or too much.
+namespace akimbo
+
+/// Holds a slow request until the test lets it go. Never for longer than five seconds, and then the test sees that nobody is held any more.
+priv shareable service Hold { fn wait(); fn has_one() -> bool; fn still_has_it() -> bool; fn let_go() }
+priv layer Holding: Hold {
+    let held: std.sync.Atomic<bool> = std.sync.Atomic.new<bool>(false)
+    let came: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move came)
+    let go: std.sync.WaitFlag = std.sync.WaitFlag.new()
+    defer std.sync.WaitFlag.close(move go)
+    fn wait() { held.store(true, .Release); came.notify_all(); let _ = go.wait_timeout(5000000000); held.store(false, .Release) }
+    fn has_one() -> bool { came.wait_timeout(5000000000) }
+    fn still_has_it() -> bool { held.load(.Acquire) }
+    fn let_go() { go.notify_all() }
+}
+/// An app with a slow operation, a quick one, a long answer and a page. Each answer says who gave it.
+priv layer SlowAndQuick: http.App, Worker needs { Hold } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
+        b.add_with_plan(.Get, "/slow", 0, .Worker {})?
+        b.add_with_plan(.Get, "/quick", 1, .Worker {})?
+        b.add_with_plan(.Get, "/long", 2, .Worker {})?
+        b.add(.Get, "/page", 3)?
+    }
+    fn handle(mut req: http.Request) -> http.Response { http.Response.text(200, "the server") }
+    fn answer(req: http.Request) -> http.Response {
+        if req.route_id() == 0 { Hold.wait() }
+        http.Response.text(200, if req.route_id() == 2 { "a worker ".repeat(2_000_000) } else { "a worker" })
+    }
+    fn decline(req: http.Request) -> http.Response { http.Response.text(503, "no room") }
+}
+/// The status and the text that come back, over a connection of its own.
+priv fn ask(port: u16, path: str) -> str needs { std.sys.Net } {
+    let heard = std.bytes.Bytes.new()
+    try {
+        let line = std.sys.Net.connect(std.sys.SocketAddr.localhost(port), .None)?
+        defer std.sys.Net.close_quiet(move line)
+        std.sys.Net.send(line, "GET ${path} HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n")?
+        while std.sys.Net.recv_upto(line, mut heard, 4096)? > 0 {}
+    } catch { bad => return "${bad}" }
+    let parts = std.text.from_utf8_lossy(heard.view_of()).split("\r\n\r\n")
+    "${parts[0].get_view(9, 12) ?? "nothing"} ${parts[parts.len() - 1]}"
+}
+/// Serves `SlowAndQuick` for as long as the caller takes.
+priv fn serving(workers: u64, room: u64, caller: |u16| -> Vec<str> from {}) -> Vec<str> needs { Hold, std.tasks.Tasks, std.sys.Net, std.sys.Poll, std.sys.Clock } fails { std.sys.IoError } {
+    let listener = http.listen_on(http.LOOPBACK, 0)?
+    defer std.sys.Net.close_quiet(move listener)
+    let port = std.sys.Net.local_port(listener)?
+    scope {
+        let all = std.tasks.scope_token()
+        let calling = fork { let heard = caller(port); all.cancel(); heard }
+        let why = provide { SlowAndQuick } { try { put_to_work(listener, workers, room, http.ServeOptions {})?; "" } catch { std.sys.IoError { path, kind } => "${std.sys.IoError { path, kind }}", http.WorkerLimitExceeded { limit, .. } => "at most ${limit} workers", clash => "${clash}" } }
+        // If it couldn't start, nobody else tells the caller to stop.
+        all.cancel()
+        let heard = std.tasks.Task.join_ok(move calling)
+        if why != "" { heard.push(why) }
+        heard
+    }
+}
+/// What `paths` hear while a slow request is held. The last word says whether it still was.
+priv fn meanwhile(port: u16, paths: Vec<str>) -> Vec<str> needs { Hold, std.tasks.Tasks, std.sys.Net } {
+    scope {
+        let slow = fork { ask(port, "/slow") }
+        let heard: Vec<str> = if Hold.has_one() { ["held"] } else { ["never came"] }
+        for path in paths { heard.push(ask(port, path)) }
+        heard.push(if Hold.still_has_it() { "still held" } else { "too late" })
+        Hold.let_go()
+        heard.push(std.tasks.Task.join_ok(move slow))
+        heard
+    }
+}
+
+test "a slow request holds nobody else up" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Holding } {
+        assert serving(2, 100, |port| meanwhile(port, ["/quick", "/page", "/quick"]))? == ["held", "200 a worker", "200 the server", "200 a worker", "still held", "200 a worker"]
+    }
+}
+test "a long answer arrives whole" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Holding } { assert serving(1, 1, |port| ["${ask(port, "/long").len()}"])? == ["${"200 ".len() + 18_000_000}"] }
+}
+test "when there's no room for a request, it's told at once" {
+    provide { std.sys.Host, std.tasks.PoolTasks, Holding } {
+        // Pages need no worker. And once the slow one is done, there's room again.
+        let heard = serving(1, 1, |port| { let all = meanwhile(port, ["/quick", "/page"]); all.push(ask(port, "/quick")); all })?
+        assert heard == ["held", "503 no room", "200 the server", "still held", "200 a worker", "200 a worker"]
+    }
+}

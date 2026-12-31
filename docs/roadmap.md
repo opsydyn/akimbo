@@ -34,13 +34,14 @@ Working in the prototype:
 - Tests without a server: probe an operation as anyone, or replay a recorded call with the people taken out
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
+- Use from another project, by steps in the README that `./check` follows too
 
 Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
 
 Known gaps:
 
 - If JSON has another name for a field, with `@std.Json(rename: ...)`, an app's own check still points at the name in Blood.
-- Using Akimbo from another project works, but only if you know which permissions to write down.
+- There's no release yet, so another project can only ask for a branch or a commit.
 - We've fetched the keys of real sign-in services, but never checked a real one's token.
 - The cryptography underneath hasn't been audited.
 
@@ -48,9 +49,9 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, and plain words for JSON we can't read.
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, and steps for using Akimbo from another project.
 
-1. **Use from another project, then a first release.** `handoff.md` has a `package.blood` that works. Put it in the README, check that it stays true, and give people a version to ask for. The guide for newcomers can start with `blood run small.main` instead of `./setup`.
+1. **A first release.** Those steps ask for the branch `main`, because there's no version to ask for. Tag one, let the README's `package.blood` name it, and say what's in it.
 2. **A token from a real sign-in service.** Try `SignedBy` with one. Fetching the keys over `https` works with Google's and GitHub's. GitHub also signs a token for a CI run, for whichever API the run names. That takes no account, only `id-token: write` in the workflow.
 3. **A regular run against the newest Blood,** allowed to fail. There were ten releases in the nine days up to v0.0.28.
 
@@ -269,7 +270,7 @@ To check: whether Azure Functions and common proxies pass QUERY through. If not,
 
 - **`akimbo.ends_as_recorded()` says so, in the test.** Not while recording: a workflow that asks something the recording doesn't have must be stopped, and a stop would take the whole server with it.
 - **Each answer is used once, in its turn,** so asking twice can give two answers.
-- **A gap stops the test and names the question.** It never makes up an answer.
+- **A gap stops the test and names the question.** It never makes up an answer. The test provides the `std.sys.Stdio` that says so, because Blood lets no fetched package choose where its output goes.
 
 **Limits**
 

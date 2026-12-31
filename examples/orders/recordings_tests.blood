@@ -16,7 +16,7 @@ const NOT_HIS: str = """
 """
 
 test "somebody else's order can't be cancelled" {
-    provide { akimbo.Player(NOT_HIS) } {
+    provide { std.sys.SystemStdio, akimbo.Player(NOT_HIS) } {
         provide { LoadOrder.Replayed } {
             provide { Orders } {
                 assert akimbo.replay(CancelOrder.operation()) is .Failed(.NotYours { .. })

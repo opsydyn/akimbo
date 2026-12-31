@@ -27,6 +27,48 @@ provide { ..., akimbo.Server(API) } { akimbo.serve_alone(8096)? }
 
 If the port is taken, it says so. This runs one operation at a time, so if yours have to wait for something, see "Operations that wait". `examples/small` is a whole app.
 
+## Start an app of your own
+
+You need [Blood](https://github.com/anomalyco/blood#get-started) and what it asks for: the Xcode Command Line Tools on a Mac, or Clang 16 or newer on Linux. Begin with our smallest app, under a name of your own:
+
+```sh
+blood new store && cd store
+curl -fsSL https://raw.githubusercontent.com/opsydyn/akimbo/main/examples/small/main.blood | sed 's/small/store/' > main.blood
+```
+
+Make this your `package.blood`:
+
+```rust
+Package {
+    name: "store"
+    entry: "store.main"
+    toolchain: "0.0.27"
+    deps: [
+        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", branch: "main", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
+    ]
+    grants: [
+        Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
+        Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
+        Grant { via: ["akimbo", "tls"], source: .Blood, caps: [.Fs] }
+    ]
+}
+```
+
+And start it:
+
+```sh
+blood pkg lock
+blood run                                 # says nothing, and waits for callers
+curl http://127.0.0.1:8096/accounts/1     # in another terminal
+```
+
+- **There's no release yet, so you get the newest commit.** `package.lock` holds on to that one until you run `blood pkg update akimbo`.
+- **Blood asks you what each package may touch.** Nearly all of this is what its own `http` needs. Akimbo adds `.Stdio`, to say that a port is taken, for example.
+- **`toolchain` is the Blood we test with.** If yours is another, it offers to fetch this one.
+- **If you list `tls` yourself,** as an app with a sign-in service does, leave out the last grant. Blood wants to hear it only once.
+- **In a workspace,** `toolchain` and `grants` go into `workspace.blood`.
+
 ## Ids and other values of their own kind
 
 ```rust
@@ -64,7 +106,7 @@ let home = akimbo.Home.at("https://api.example.com", "https://login.example.com"
 provide { tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
 ```
 
-You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. That reads the system's certificates, so list `tls` in your `package.blood` with `caps: [.Fs]`. On Linux, `tls.openssl` could take its place. We haven't tried that.
+You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. That reads the system's certificates, so list `tls` in your `package.blood` with `caps: [.Fs]`, instead of the grant for it. On Linux, `tls.openssl` could take its place. We haven't tried that.
 
 `akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
 
@@ -187,12 +229,14 @@ RECORD_TO=recordings build/orders
 Then paste the file into a test:
 
 ```rust
-provide { akimbo.Player(NOT_HIS) } {
+provide { std.sys.SystemStdio, akimbo.Player(NOT_HIS) } {
     provide { LoadOrder.Replayed } {
         provide { Orders } { assert akimbo.replay(CancelOrder.operation()) is .Failed(.NotYours { .. }) }
     }
 }
 ```
+
+If the workflow asks for something that the recording doesn't have, the test stops and says what was asked. That's what `SystemStdio` is for.
 
 See `RecordedOrders` in `examples/orders/main.blood`, and `recordings_tests.blood` beside it.
 
@@ -221,19 +265,30 @@ let sites = akimbo.Sites.of(["https://app.example.com", "http://localhost:5173"]
 provide { ..., akimbo.Server(API.open_to(sites)) } { akimbo.serve_alone(8096)? }
 ```
 
-## Try it
+## Try the examples
 
-You need Clang 16 or newer, Node 22.18 or newer, and Python 3.
+Blood is all you need for this too:
 
 ```sh
-./setup
-./check
-./build/accounts                          # port 8096
+git clone https://github.com/opsydyn/akimbo.git && cd akimbo
+blood pkg fetch
+blood run accounts.main
+```
+
+And in another terminal:
+
+```sh
 curl -H 'Content-Type: application/json' -d '{"name":"Ada","email":"ada@x.io"}' http://127.0.0.1:8096/accounts
 curl http://127.0.0.1:8096/accounts/1
 ```
 
 Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. With `ACCOUNTS_DB=accounts.db` they're kept in an SQLite database instead. Agents connect to `http://127.0.0.1:8096/mcp`.
+
+`small.main` and `orders.main` start the same way, on the same port.
+
+## Work on Akimbo
+
+This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit.
 
 ## Look around
 

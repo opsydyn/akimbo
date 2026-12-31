@@ -300,6 +300,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 - Blood is pinned to v0.0.27 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt`, `tls` and `bsqlite` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. `bsqlite` may use files, the clock, standard output and random numbers, in `examples/accounts/database/package.blood`. It asks for the last because of SQL's own `random()`, which we never call. Review any new grant.
+- Other projects fetch `packages/akimbo` from Git, with the `package.blood` in the README. Decided on 31 December 2026. Blood lets a fetched package do less than one in our workspace, and `blood check` here doesn't notice, so `./check` builds such a project. Two things follow. The framework has no `dbg`: a replay says why it stops through the `std.sys.Stdio` that the test gives it. And a test that needs threads or the host is in a `*_tests.blood` file, because Blood skips those in anyone else's project.
 - Build releases with `--lto thin`.
 - npm for the test clients. No workspaces and no moon yet: they share nothing.
 - One version for all packages until 1.0.
@@ -320,6 +321,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart. One server gets its keys the same way, alone or with workers. If the port is taken, the app says so and doesn't blame the service
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
+15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked
 
 On the roadmap: a regular run against the newest Blood, allowed to fail.
 

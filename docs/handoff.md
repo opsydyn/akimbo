@@ -8,7 +8,7 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
 
 - `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about three minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
-- Nothing has been released. `conformance/promises/` holds a first version to compare with, not a promise to anyone.
+- `v0.1.0` is the first release, for Blood 0.0.27. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
 
 ## Who has what
 
@@ -64,6 +64,7 @@ blood build rooms.main -o build/rooms && ./build/rooms
 
 - **`blood pkg add` alone doesn't do it.** Akimbo needs permissions that only your own project can give, so people paste a whole `package.blood`.
 - **A fetched package may do less than ours do here.** Blood refuses `dbg` in one, and any layer that touches the host. That goes for its tests too, unless their file is called `*_tests.blood`. Until 31 December 2026 this stopped `blood check` in everybody else's project, and every test that replays a recording. We only noticed when we tried.
+- **The README's steps name our last release,** not `main`. Leave them alone until the next one.
 - **To see what somebody else sees,** run the script and look in `build/another_project/store`.
 
 ## Never tried
@@ -130,4 +131,4 @@ What the second one left, all small:
 - Blood v0.0.28 came out on 30 December 2026, and we haven't tried it. We use nothing that it removed. Where `performance.md` speaks of `tls.openssl`, it now has `tls.awslc`.
 - `performance.md` was measured on several machines and days. Compare within a table, not between them.
 - The README takes someone new as far as an app of their own. After that there are only the examples.
-- No `CONTRIBUTING.md`, issue templates or releases.
+- No `CONTRIBUTING.md` or issue templates.

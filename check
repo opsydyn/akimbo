@@ -113,7 +113,7 @@ same conformance/small/expected.txt build/small.txt
 stop
 
 step "The same app in a project of its own, as the README has it"
-python3 conformance/another_project.py
+python3 conformance/another_project.py $UPDATE
 serve build/another_project/store/store
 # It's called something else there, but something just as long.
 python3 conformance/small/send.py | sed 's/"store"/"small"/' | diff conformance/small/expected.txt - || { echo "In a project of its own, the smallest app answers differently." >&2; exit 1; }

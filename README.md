@@ -33,7 +33,7 @@ You need [Blood](https://github.com/anomalyco/blood#get-started) and what it ask
 
 ```sh
 blood new store && cd store
-curl -fsSL https://raw.githubusercontent.com/opsydyn/akimbo/main/examples/small/main.blood | sed 's/small/store/' > main.blood
+curl -fsSL https://raw.githubusercontent.com/opsydyn/akimbo/v0.1.0/examples/small/main.blood | sed 's/small/store/' > main.blood
 ```
 
 Make this your `package.blood`:
@@ -44,7 +44,7 @@ Package {
     entry: "store.main"
     toolchain: "0.0.27"
     deps: [
-        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", branch: "main", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", tag: "v0.1.0", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
     grants: [
@@ -63,9 +63,10 @@ blood run                                 # says nothing, and waits for callers
 curl http://127.0.0.1:8096/accounts/1     # in another terminal
 ```
 
-- **There's no release yet, so you get the newest commit.** `package.lock` holds on to that one until you run `blood pkg update akimbo`.
+- **You get a release, not the newest commit.** [CHANGELOG.md](CHANGELOG.md) says what's in it, and what to know first. The rest of this page is about `main`, which may be ahead: [the release has a page of its own](https://github.com/opsydyn/akimbo/blob/v0.1.0/README.md).
+- **For a newer one,** change the tag, and `toolchain` to the Blood it's for. Then run `blood pkg update`.
 - **Blood asks you what each package may touch.** Nearly all of this is what its own `http` needs. Akimbo adds `.Stdio`, to say that a port is taken, for example.
-- **`toolchain` is the Blood we test with.** If yours is another, it offers to fetch this one.
+- **`toolchain` is the Blood this release is tested with.** If yours is another, it offers to fetch this one.
 - **If you list `tls` yourself,** as an app with a sign-in service does, leave out the last grant. Blood wants to hear it only once.
 - **In a workspace,** `toolchain` and `grants` go into `workspace.blood`.
 
@@ -298,6 +299,7 @@ This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the t
 - `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
 - `docs/handoff.md`: where things stand, what to try by hand, and what nobody has tried yet
+- `CHANGELOG.md`: what each version brings
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
 
 [MIT](LICENSE). The lettering in the explorer is [Jersey 10](https://github.com/scfried/soft-type-jersey), under the [Open Font License](explorer/art/jersey-OFL.txt).

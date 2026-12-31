@@ -1,3 +1,4 @@
+/* The lettering is Jersey 10. Copyright 2023 The Soft Type Project Authors (https://github.com/scfried/soft-type-jersey), under the SIL Open Font License 1.1: https://openfontlicense.org */
 @font-face { font-family: Jersey; src: url(@JERSEY@) format("woff2") }
 :root {
   color-scheme: dark; --ground: #120b09; --deep: #000; --wall: #221512; --line: #4a2f27; --ink: #f1e2c6; --soft: #c4ab8d; --brass: #e9b44c; --blood: #a51216; --wet: #ff7a6e; --glow: #3c1614

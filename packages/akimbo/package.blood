@@ -1,5 +1,6 @@
 Package {
     name: "akimbo"
+    version: "0.1.0"
     src: "."
     deps: [
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }

@@ -6,7 +6,7 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
 
 ## State
 
-- `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about three minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser.
+- `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about three minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser. One test runs only in CI, in a job of its own: `conformance/real_token.py` needs a token that GitHub gives to nobody else.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
 - `v0.1.0` is the first release, for Blood 0.0.27. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
 
@@ -76,7 +76,7 @@ These are gaps in what we know, not known faults:
 - **Several servers on more than two cores, on Linux.** We only had two there, and the load generator needs one.
 - **Safari itself, and a screen reader.** The explorer is tested in Chromium. On 31 December 2026 it also passed in Firefox and in WebKit, Safari's engine. We looked at what a browser would tell a screen reader, not at how it sounds.
 - **The explorer's own sounds.** We measured how loud they are. Nobody has listened to them.
-- **A token from a real sign-in service.** Ours runs on the same machine, over plain `http`. Fetching keys over `https` has been tried, with Google's and GitHub's.
+- **A sign-in service where people sign in.** The only real one whose tokens we've checked is GitHub's, which vouches for CI runs: `conformance/real_token.py`, since 31 December 2026. Its tokens are signed with RS256 and carry no scopes. So nobody has tried a real token with a scope, or one signed with ES256 or EdDSA.
 - **Claude calling a tool, or signing in.** Claude Code 2.1.329 connects to `rooms` and lists its tools, tried on 30 December 2026. The rest is only tested with the official TypeScript client.
 - **QUERY through a proxy,** or on Azure Functions.
 
@@ -94,7 +94,7 @@ Where a mistake would hurt most, and what already guards it:
 
 | Where | Why it matters | Guard |
 |---|---|---|
-| `access.blood`, `jwt.blood`, `ring.blood`, `keyring.blood` | Lets the wrong person in | Unit tests, the official MCP client, `conformance/access/` |
+| `access.blood`, `jwt.blood`, `ring.blood`, `keyring.blood` | Lets the wrong person in | Unit tests, the official MCP client, a real token in CI, `conformance/access/` |
 | `server.blood`: `turned_away`, `is_our_own_page` | Lets a strange web page act for you | Unit tests and a real browser |
 | `plain_call.blood` | A second reading of MCP, which must never accept more than Blood's | Falls back to Blood's `mcp` when unsure |
 | `unreadable.blood` | Reads whatever a stranger sends once more, and quotes parts of it back | Every part of a good order swapped for every kind of wrong one, two at a time as well, and orders damaged at random |

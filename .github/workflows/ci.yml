@@ -14,3 +14,17 @@ jobs:
         with: { node-version: 22 }
       - run: ./setup
       - run: ./check
+  # Every program in a job may use its permissions. So the one that can ask GitHub to vouch for us is a job of its own, with nothing from npm in it.
+  real-token:
+    # GitHub doesn't vouch for somebody else's fork.
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./setup blood
+      - run: PATH="$HOME/.blood/bin:$PATH" blood build rooms.main -o build/rooms
+      - run: python3 conformance/real_token.py build/rooms

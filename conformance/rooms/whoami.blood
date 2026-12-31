@@ -1,0 +1,32 @@
+/// An API that only says who is asking, to try a real sign-in service with. `conformance/real_token.py` asks it with a token that GitHub signed.
+namespace rooms.whoami
+
+struct Somebody { claims: akimbo.Claims }
+/// Anyone the service vouches for. An app that lets them do more has to look at who it is: with GitHub, every repository there can get a token for our address.
+impl akimbo.Caller for Somebody { fn from_claims(claims: akimbo.Claims) -> Option<Self> { .Some(Somebody { claims: claims.clone() }) } }
+
+/// What we read in the token.
+@derive(akimbo.Value, Eq, Show)
+struct You { subject: str, scopes: Vec<str> }
+/// Say who is asking.
+@derive(akimbo.Query)
+struct WhoAmI {}
+impl akimbo.Answers<You, akimbo.Never> for WhoAmI {}
+
+@derive(akimbo.Routes)
+enum Route { WhoAmI(akimbo.By<Somebody, WhoAmI>) }
+const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "whoami", version: "1" }, [WhoAmI.operation().get("/me")], [WhoAmI.operation().tool()])
+
+layer Mirror: akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } {
+        let .WhoAmI(q) = Route.parse(call)?
+        akimbo.always(q, You { subject: q.who.claims.subject.clone(), scopes: q.who.claims.scopes.clone() })
+    }
+}
+
+test "you hear what the token says about you, and nothing without one" {
+    provide { Mirror } {
+        assert akimbo.probe(WhoAmI {}, akimbo.signed_in("repo:ada@1/engine@2:pull_request", ["read"])) is .Answered(you) && you == You { subject: "repo:ada@1/engine@2:pull_request", scopes: ["read"] }
+        for nobody in [akimbo.Asker.Silent, akimbo.Asker.BadToken] { assert akimbo.probe(WhoAmI {}, nobody) is .Refused(.NotSignedIn) }
+    }
+}

@@ -129,7 +129,7 @@ What the second one left, all small:
 
 ## Known to be stale or missing
 
-- We're still on Blood v0.0.27. v0.0.28 came out on 30 December 2026, and everything passes with it in CI. Where `performance.md` speaks of `tls.openssl`, it now has `tls.awslc`.
+- The README's steps are for `v0.1.0`, and so for Blood v0.0.27. They speak of `tls.openssl`, which became `tls.awslc` in v0.0.28. That changes with the next release.
 - `actions/checkout@v4` and `actions/setup-node@v4` were made for Node 20. GitHub runs them on Node 24 instead, and warns about it in every run. Both have a v7.
 - `performance.md` was measured on several machines and days. Compare within a table, not between them.
 - The README takes someone new as far as an app of their own. After that there are only the examples.

@@ -37,7 +37,7 @@ Working in the prototype:
 - Use from another project, by steps in the README that `./check` follows too
 - Releases that such a project can name, the first being `v0.1.0`
 
-Runs on Blood v0.0.27, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
+Runs on Blood v0.0.28, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
 
 Known gaps:
 
@@ -49,12 +49,9 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, a real token that GitHub signs for a CI run, and a morning run with Blood's latest release.
+Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, a real token that GitHub signs for a CI run, a morning run with Blood's latest release, and the move to Blood v0.0.28. What's left can wait:
 
-1. **The move to Blood v0.0.28.** On 31 December 2026 everything passed with it, without a change. So `./setup --newest` and new version numbers in the docs are all it takes. It also has a TLS for Linux, macOS and Windows, `tls.awslc`, that an app could choose instead of `tls.Unaudited`. We haven't tried that one.
-
-These can wait:
-
+- **Another TLS.** Blood v0.0.28 has one for Linux, macOS and Windows, `tls.awslc`, that an app could choose instead of `tls.Unaudited`. We haven't tried it. It runs C code in the app's process, and needs permission for that.
 - **The range of a newtype in its schema.** Blood leaves a `where` out, but our own derive can see it. Then an agent knows that a percentage ends at 100 before it asks, and a number out of range is told together with everything else.
 - **Several servers on more than two cores, and on a Mac.** Since workers, only an app with more quick requests than one core can take needs several. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
 - **Safari itself, and a screen reader,** for the explorer.

@@ -1,0 +1,14 @@
+// What no storage may say. `another_project.py` puts this into the accounts example, and Blood has to refuse each line under a `// Refused:`, in those words.
+namespace accounts.storage
+
+// Having an account means that somebody registered it, and an event that the rules agreed.
+// Refused: privacy_violation: @sealed struct
+priv fn made_up(old: accounts.domain.Account) -> accounts.domain.Account { accounts.domain.Account { id: accounts.domain.AccountId { number: 0 }, name: old.name.clone(), email: old.email.clone() } }
+// Refused: privacy_violation: priv struct
+priv fn undecided(account: accounts.domain.Account) -> accounts.domain.AccountRegistered { accounts.domain.AccountRegistered { account: account.clone() } }
+// Refused: sealed_field_write: account
+priv fn rewritten(move event: accounts.domain.AccountRegistered, other: accounts.domain.Account) -> accounts.domain.AccountRegistered { event.account = other.clone(); event }
+// Refused: privacy_violation: priv struct
+priv fn unchecked() -> accounts.domain.Email { accounts.domain.Email { raw: "nope" } }
+// Refused: type_mismatch: expected `accounts.domain.Email`, found `str`
+priv fn hasty(name: accounts.domain.Name) -> accounts.domain.Registration { accounts.domain.Registration { name: name.clone(), email: "ada@x.io" } }

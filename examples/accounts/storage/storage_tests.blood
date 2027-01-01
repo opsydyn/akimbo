@@ -5,7 +5,7 @@ priv const FILE: str = "/data/accounts.jsonl"
 
 /// The new id, or `None` when the domain refused or the disk did.
 priv fn sign_up(name: str, email: str) -> Option<u64> needs { accounts.domain.SignUp } {
-    try { accounts.domain.SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account.id.number }
+    try { accounts.domain.SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account().id.number }
 }
 priv fn is_there(id: u64) -> bool needs { accounts.domain.LoadAccount } { (try accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: id })) is .Ok(.Some(_)) }
 
@@ -34,9 +34,10 @@ test "an unfinished last line is dropped, and a damaged one stops the start" {
     assert (try replay("${ADA}nonsense\n")) is .Err(.Damaged { line }) && line == 2
     // Zeros are only an unfinished write at the very end. Before other lines, they are damage.
     assert (try replay("{\"Acc\0\0\n${ADA}")) is .Err(.Damaged { line: at }) && at == 1
-    // The same account twice, and an email the domain would refuse.
+    // The same account twice, and an email and an id the domain would never give.
     assert (try replay("${ADA}${ADA}")) is .Err(.Damaged { .. })
     assert (try replay(ADA.replace("ada@x.io", "nope"))) is .Err(.Damaged { .. })
+    assert (try replay(ADA.replace(":1,", ":0,"))) is .Err(.Damaged { .. })
 }
 
 test "saving works again after an unfinished line" {

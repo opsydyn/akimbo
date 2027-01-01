@@ -60,7 +60,7 @@ pub fn registration(c: RegisterAccount) -> domain.Registration fails { akimbo.In
 fn say_name(bad: domain.NameRejected) -> str { match bad { .Empty => "can't be empty" } }
 fn say_email(bad: domain.EmailRejected) -> str { match bad { .NotAnAddress => "isn't an email address" } }
 
-pub fn registered(event: domain.AccountRegistered) -> Registered { Registered { id: shown(event.account.id) } }
+pub fn registered(event: domain.AccountRegistered) -> Registered { Registered { id: shown(event.account().id) } }
 pub fn register_problem(bad: domain.RegisterFailed) -> RegisterProblem {
     match bad { .EmailTaken { email } => .EmailTaken { email: email.text() } }
 }

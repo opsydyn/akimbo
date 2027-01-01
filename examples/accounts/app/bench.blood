@@ -7,7 +7,7 @@ namespace accounts
 layer OnlyAda: domain.LoadAccount {
     fn by_id(id: domain.AccountId) -> Option<domain.Account> {
         if id.number != 1 { return .None }
-        try { domain.Account { id, name: domain.Name.parse("Ada")?, email: domain.Email.parse("ada@x.io")? } }
+        try domain.Account.registered_before(1, "Ada", "ada@x.io")
     }
 }
 layer SavesNothing: domain.SignUp {

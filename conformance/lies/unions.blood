@@ -1,0 +1,37 @@
+// What our derives refuse. `another_project.py` puts this into the orders example. Blood stops here before it checks any types.
+namespace orders
+
+/// Put labels on an order.
+@derive(akimbo.Command)
+struct LabelOrder { id: OrderId, labels: Map<str, str> }
+impl akimbo.Answers<Order, akimbo.Never> for LabelOrder {}
+// Refused: callers choose the names in `LabelOrder.labels`
+@derive(akimbo.Routes)
+enum Labels { LabelOrder(LabelOrder) }
+
+// Refused: this case is called `FindOrder` but holds `CancelOrder`
+@derive(akimbo.Routes)
+enum Swapped { FindOrder(CancelOrder) }
+
+/// Find a part.
+@derive(akimbo.Query)
+struct FindSKU { code: str }
+/// Find another.
+@derive(akimbo.Query)
+struct FindSku { code: str }
+// Refused: callers would know both this and `FindSKU` as `find_sku`
+@derive(akimbo.Routes)
+enum Parts { FindSKU(FindSKU), FindSku(FindSku) }
+
+// Refused: say what this operation does in a `///` comment
+@derive(akimbo.Query)
+struct Unsaid { id: OrderId }
+
+// Refused: it holds a pair, and a recording can't tell its parts apart
+@derive(akimbo.Recordable)
+shareable service LoadBoth { fn by_id(id: OrderId) -> Option<(Order, Customer)> }
+@derive(akimbo.Value)
+struct Both { all: Vec<(Order, Customer)> }
+// Refused: `Both.all` holds a pair
+@derive(akimbo.Recordable)
+shareable service LoadAll { fn now() -> Both }

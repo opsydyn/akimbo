@@ -17,20 +17,15 @@ pub enum CantOpen {
 priv enum Line { AccountRegistered { id: u64, name: str, email: str } }
 
 priv fn written(event: accounts.domain.AccountRegistered) -> str {
-    let account = event.account
+    let account = event.account()
     let line: Line = .AccountRegistered { id: account.id.number, name: account.name.text(), email: account.email.text() }
     std.json.encode(line).concat("\n")
 }
 
 priv struct Unreadable {}
-/// Old lines pass the same checks as new requests, so nothing unchecked gets into the accounts.domain.
-priv fn read_line(raw: [u8]) -> accounts.domain.AccountRegistered fails { Unreadable } {
+priv fn read_line(raw: [u8]) -> accounts.domain.Account fails { Unreadable } {
     try {
-        match std.json.decode_bytes<Line>(raw)? {
-            .AccountRegistered { id, name, email } => accounts.domain.AccountRegistered {
-                account: accounts.domain.Account { id: accounts.domain.AccountId { number: id }, name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? }
-            }
-        }
+        match std.json.decode_bytes<Line>(raw)? { .AccountRegistered { id, name, email } => accounts.domain.Account.registered_before(id, name, email)? }
     } catch { _ => fail Unreadable {} }
 }
 
@@ -52,12 +47,12 @@ priv fn replay(bytes: [u8]) -> Replayed fails { CantOpen } {
         let .Some(stop) = newline(rest) else { break }
         line += 1
         let raw = rest[0..stop]
-        let event = read_line(raw) catch { Unreadable {} => {
+        let account = read_line(raw) catch { Unreadable {} => {
             // JSON never holds a zero byte. In the last line, it's a write the power cut short.
             if log.end + stop + 1 == bytes.len() && has_zero(raw) { break }
             fail CantOpen.Damaged { line }
         } }
-        if !log.accounts.add(event) { fail CantOpen.Damaged { line } }
+        if !log.accounts.add(account) { fail CantOpen.Damaged { line } }
         log.end += stop + 1
     }
     log
@@ -137,6 +132,6 @@ priv fn decide_and_save(fd: std.os.Fd, mut log: Log, known: std.sync.Mutex<accou
         fail accounts.domain.NotRegistered.NotSaved
     } }
     log.end += line.len()
-    let _ = known.with { mut all => all.add(event) }
+    let _ = known.with { mut all => all.add(event.account()) }
     event
 }

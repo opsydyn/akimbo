@@ -117,7 +117,7 @@ impl akimbo.Answers<Done, akimbo.Never> for SortThings {}
 /// Label things. A map is an object, whatever its names are.
 @derive(akimbo.Command)
 @std.Json(transparent)
-struct LabelThings { labels: Map<str, str> }
+struct LabelThings { labels: std.BTreeMap<str, str> }
 impl akimbo.Answers<Done, akimbo.Never> for LabelThings {}
 /// Keep something. It takes any JSON, so an object will do.
 @derive(akimbo.Command)
@@ -159,6 +159,40 @@ test "a URL can only carry fields, so an input without any needs a body" {
 test "a QUERY has something to send" {
     let found = akimbo.mistakes(akimbo.draft<Reading>(ME, [Read.operation().query("/a/{id}")]))
     assert found.len() == 1 && found[0] is .NothingToQuery { .. }
+}
+
+test "a method keeps its promise, even in a binding that was rewritten" {
+    let (taking, reading) = (TakeMcp.operation().post("/taken"), Read.operation().get("/a/{id}"))
+    taking.method = .Get
+    reading.op.purpose = .Command
+    for found in [akimbo.mistakes(akimbo.draft<Taking>(ME, [move taking])), akimbo.mistakes(akimbo.draft<Reading>(ME, [move reading]))] {
+        assert found.len() == 1 && found[0] is .WrongMethod { .. }
+    }
+}
+
+@derive(akimbo.Value)
+struct Paired { all: Vec<(str, u8)> }
+/// Measure a thing, and say nothing about which number is which.
+@derive(akimbo.Query)
+struct Measure { within: (u8, u8) }
+impl akimbo.Answers<Done, akimbo.Never> for Measure {}
+/// Weigh things. Only the answer has pairs.
+@derive(akimbo.Query)
+struct Weigh {}
+impl akimbo.Answers<Paired, akimbo.Never> for Weigh {}
+/// Count things. It may be called `prefixItems`, as long as it isn't a pair.
+@derive(akimbo.Query)
+struct Count { @std.Json(rename: "prefixItems") first: Vec<u8> }
+impl akimbo.Answers<Done, akimbo.Never> for Count {}
+@derive(akimbo.Routes)
+enum Measuring { Measure(Measure), Weigh(Weigh), Count(Count) }
+
+test "every part has a name, in what callers send and in what they get" {
+    let none: Vec<akimbo.Binding> = []
+    let found = akimbo.mistakes(akimbo.draft<Measuring>(ME, none, [Measure.operation().tool(), Weigh.operation().tool(), Count.operation().tool()]))
+    let refused: Vec<str> = Vec.new()
+    for each in found { if each is .PartsWithoutNames { operation } { refused.push(operation.text()) } }
+    assert refused == ["measure", "weigh"] && found.len() == 2
 }
 
 /// Fails by a name Akimbo uses itself.

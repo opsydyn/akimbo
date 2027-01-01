@@ -294,8 +294,8 @@ Blood is all you need for this too, in the version that `main` is for:
 
 ```sh
 git clone https://github.com/opsydyn/akimbo.git && cd akimbo
-blood toolchain install 0.0.28
-export BLOOD_TOOLCHAIN=0.0.28
+blood toolchain install 0.0.30
+export BLOOD_TOOLCHAIN=0.0.30
 blood pkg fetch
 blood run accounts.main
 ```

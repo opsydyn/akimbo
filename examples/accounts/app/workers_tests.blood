@@ -4,7 +4,7 @@ namespace accounts
 priv const FILE: str = "/data/accounts.jsonl"
 priv const DB: str = "/data/accounts.db"
 priv fn sign_up(name: str, email: str) -> Option<u64> needs { domain.SignUp } {
-    try { domain.SignUp.register(domain.Registration { name: domain.Name.parse(name)?, email: domain.Email.parse(email)? })?.account.id.number }
+    try { domain.SignUp.register(domain.Registration { name: domain.Name.parse(name)?, email: domain.Email.parse(email)? })?.account().id.number }
 }
 priv fn is_there(id: u64) -> bool needs { domain.LoadAccount } { (try domain.LoadAccount.by_id(domain.AccountId { number: id })) is .Ok(.Some(_)) }
 

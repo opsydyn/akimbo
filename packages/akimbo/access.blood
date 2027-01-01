@@ -61,8 +61,8 @@ priv fn listed(scopes: [Scope]) -> str {
 }
 
 /// "This operation, asked by one of these." Only Akimbo can make one, after checking.
-pub struct By<Who, Q> { pub who: Who, pub asks: Q, priv checked: Checked }
-priv struct Checked {}
+@sealed
+pub struct By<Who, Q> { pub who: Who, pub asks: Q }
 
 /// Who may ask for an operation. It comes from the union, so it can't be said differently elsewhere.
 @derive(Eq, Show)
@@ -206,7 +206,7 @@ test "a site is one address, never a pattern" {
 // To everyone but its caller, an operation in `By` is the same operation
 
 impl<Who, Q: Named> Named for By<Who, Q> { fn operation_name() -> OperationName { Named.operation_name<Q>() } }
-impl<Who, Q: Purposeful> Purposeful for By<Who, Q> { fn purpose() -> Purpose { Purposeful.purpose<Q>() } }
+impl<Who, Q: Purposeful> Purposeful for By<Who, Q> { fn purpose() -> Marked<By<Who, Q>> { Marked { purpose: Purposeful.purpose<Q>().purpose } } }
 impl<Who, Q: std.JsonSchema> std.JsonSchema for By<Who, Q> { fn json_schema() -> std.json.Value { std.JsonSchema.json_schema<Q>() } }
 impl<Who, Q: Answers<Out, Bad>, Out, Bad> Answers<Out, Bad> for By<Who, Q> {}
 
@@ -217,7 +217,7 @@ priv fn x_by<Who: Caller, Q: std.Json + std.JsonSchema>(call: Call) -> By<Who, Q
     // The door has checked this too. Here it holds for whoever calls the app without going through one.
     if !claims.cover(Caller.scopes<Who>()) { fail Refused.NotAllowed }
     let .Some(who) = Caller.from_claims<Who>(claims) else { fail Refused.NotAllowed }
-    By<Who, Q> { who, asks: x_argument<Q>(call)?, checked: Checked {} }
+    By<Who, Q> { who, asks: x_argument<Q>(call)? }
 }
 priv fn x_only<Who: Caller>(move op: Described, who: str) -> Described { op.access = .Only { who: who.clone(), scopes: Caller.scopes<Who>() }; op }
 

@@ -2,7 +2,7 @@
 
 Blood lets a package that was fetched do less than one in the same workspace. It may not call `dbg`, for one, or choose where output goes. Nothing else we run would notice.
 
-There are two projects. `store` is what the README's steps lead to, and is left built for ./check to start and ask. `apps` holds every app we have, without the framework.
+There are two projects. `store` is what the README's steps lead to, and is left built for ./check to start and ask. `apps` holds every app we have, without the framework. That one also hears every lie in conformance/lies, and has to refuse them all.
 
 The README's steps name our last release and the Blood it's for, also when we use a newer Blood ourselves. What we try here is the framework as it is now, under that name.
 
@@ -101,6 +101,18 @@ def with_every_app(akimbo):
     return apps
 
 
+def refuses(apps, lies, folder):
+    """Puts a file of lies into this folder. Blood has to refuse every line under a `// Refused:`, in the words that it says there, and nothing else."""
+    lines, told = (ROOT / f"conformance/lies/{lies}.blood").read_text().splitlines(), apps / folder / "lies.blood"
+    wanted = {f"{folder}/lies.blood:{number}:": line.removeprefix("// Refused: ") for number, line in enumerate(lines, 2) if line.startswith("// Refused: ")}
+    told.write_text("\n".join(lines) + "\n")
+    said = [line for line in blood(apps, "check", ".", "--all-errors", fails=True).splitlines() if "] rejected " in line]
+    told.unlink()
+    for at, words in wanted.items():
+        if not any(at in line and words in line for line in said): sys.exit(f"Blood should refuse {at} {words}\nIt says:\n" + "\n".join(said))
+    if len(said) != len(wanted): sys.exit(f"Blood should refuse {len(wanted)} lies, and nothing else. It says:\n" + "\n".join(said))
+
+
 manifest = only("a package.blood", r"```\w*\n(Package \{.*?)```", README)
 address, tag = only("Akimbo's address and a tag", r'url: "(https://github.com/opsydyn/akimbo.git)", tag: "([^"]+)"', manifest)
 app, change = only("a line that fetches our smallest app", r"raw\.githubusercontent\.com/opsydyn/akimbo/[^/]+/(\S+) \| sed '([^']+)' > main\.blood", README)
@@ -126,4 +138,5 @@ with ThreadPoolExecutor() as both:
     for each in [both.submit(blood, store, "build", "-o", "store"), both.submit(blood, apps, "check", ".")]: each.result()
 said = blood(apps, "test", "examples/orders/gap_tests.blood", fails=True)
 if WHY not in said or "refused=0" not in said: sys.exit(f"A gap in a recording should say:\n{WHY}\nIt says:\n{said}")
+for lies, folder in (("helpers", "examples/orders"), ("unions", "examples/orders"), ("orders", "examples/orders"), ("storage", "examples/accounts/storage")): refuses(apps, lies, folder)
 print("Another project: ok")

@@ -98,19 +98,12 @@ priv fn text(of: str) -> bsqlite.OwnedVal { bsqlite.OwnedVal.text(of) }
 /// SQLite's numbers end half way through a `u64`, so nobody can have an id above that.
 priv fn number(id: accounts.domain.AccountId) -> Option<i64> { if id.number <= std.i64.MAX.to_u64() { .Some(id.number.to_i64()) } else { .None } }
 
-/// A row passes the same checks as a new request, so nothing unchecked gets into the domain.
 priv fn read_row(rows: bsqlite.RowSet) -> accounts.domain.Account fails { bsqlite.Error } {
     let .Some(.Int(id)) = rows.cell(0, 0) else { fail bsqlite.Error.Corrupt }
     let .Some(.Text(name)) = rows.cell(0, 1) else { fail bsqlite.Error.Corrupt }
     let .Some(.Text(email)) = rows.cell(0, 2) else { fail bsqlite.Error.Corrupt }
-    if id < 1 { fail bsqlite.Error.Corrupt }
-    try {
-        accounts.domain.Account {
-            id: accounts.domain.AccountId { number: id.to_u64() },
-            name: accounts.domain.Name.parse(std.text.from_utf8_slice(name)?)?,
-            email: accounts.domain.Email.parse(std.text.from_utf8_slice(email)?)?,
-        }
-    } catch { _ => fail bsqlite.Error.Corrupt }
+    if id < 0 { fail bsqlite.Error.Corrupt }
+    try { accounts.domain.Account.registered_before(id.to_u64(), std.text.from_utf8_slice(name)?, std.text.from_utf8_slice(email)?)? } catch { _ => fail bsqlite.Error.Corrupt }
 }
 priv fn look_up(mut db: bsqlite.Database, id: accounts.domain.AccountId) -> Option<accounts.domain.Account> needs { std.sys.Fs } fails { bsqlite.Error } {
     let .Some(wanted) = number(id) else { return .None }
@@ -129,7 +122,7 @@ priv fn so_far(mut db: bsqlite.Database, email: accounts.domain.Email) -> accoun
 priv fn decide_and_save(mut db: bsqlite.Database, form: accounts.domain.Registration) -> accounts.domain.AccountRegistered needs { std.sys.Fs } fails { accounts.domain.RegisterFailed, bsqlite.Error } {
     db.transaction_immediate(|mut db: bsqlite.Database| {
         let event = accounts.domain.register(so_far(mut db, form.email)?, form)?
-        let account = event.account
+        let account = event.account()
         let .Some(id) = number(account.id) else { fail bsqlite.Error.IntegerOverflow }
         let _ = db.exec_params("INSERT INTO accounts (id, name, email) VALUES (?, ?, ?)", [bsqlite.OwnedVal.Int(id), text(account.name.text()), text(account.email.text())])?
         event
@@ -157,7 +150,7 @@ pub layer Sqlite(path: str, workers: u64): accounts.domain.LoadAccount, accounts
             bad => { complain("could not save", bad); fail accounts.domain.NotRegistered.NotSaved }
         }
         // It's saved, whatever happens now.
-        if event.account.id.number % TIDY_EVERY == 0 { saving.ask(|mut db: bsqlite.Database| tidy(mut db)?) catch { bad => complain("could not tidy the log", bad) } }
+        if event.account().id.number % TIDY_EVERY == 0 { saving.ask(|mut db: bsqlite.Database| tidy(mut db)?) catch { bad => complain("could not tidy the log", bad) } }
         event
     }
 }

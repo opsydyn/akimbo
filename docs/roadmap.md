@@ -20,6 +20,7 @@ Working in the prototype:
 - MCP 2026-07-28 over HTTP, and older clients too, tested with the official TypeScript client
 - Generated clients, one in plain TypeScript and one for Effect, type-checked and run. An operation with two addresses is one function, at the first
 - Names, failure kinds and methods taken from types, not strings
+- What has to be true can't be made up: who is asking, what an operation does, and in `accounts` that somebody has an account. `./check` tries to lie about each
 - A check that lists, as typed values, the mismatches the compiler can't see
 - RFC 9457 problems for every HTTP error Akimbo sends (Blood answers some broken requests itself, in plain text), read back as tagged values by both clients
 - An `accounts` example with the domain, the wire and storage kept apart. It keeps accounts in a file or in an SQLite database, and they survive a power cut in both
@@ -38,7 +39,7 @@ Working in the prototype:
 - A guide for newcomers, with pictures. `./check` follows that as well, and `examples/store` is what it leads to
 - Releases that such a project can name, the first being `v0.1.0`
 
-Runs on Blood v0.0.28, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
+Runs on Blood v0.0.30, as a normal project outside Blood's source tree. Public at [opsydyn/akimbo](https://github.com/opsydyn/akimbo) under the MIT licence since 29 December 2026, with every check run in CI.
 
 Known gaps:
 
@@ -50,9 +51,10 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 30 December 2026. What came first then was built the day after: slow operations that hold up nobody else, with `akimbo.serve_with_workers`, an example that asks a real database, in `examples/accounts/database`, plain words for JSON we can't read, steps for using Akimbo from another project, a first release, a real token that GitHub signs for a CI run, a morning run with Blood's latest release, the move to Blood v0.0.28, and a guide for newcomers. What's left can wait:
+Nobody has started on any of these. The order comes from a review of this page on 1 January 2027. What came first before that is built: everything from workers to the guide for newcomers, and the move to Blood v0.0.30.
 
-- **Another TLS.** Blood v0.0.28 has one for Linux, macOS and Windows, `tls.awslc`, that an app could choose instead of `tls.Unaudited`. We haven't tried it. It runs C code in the app's process, and needs permission for that.
+- **Cryptography that an app can choose.** This is the biggest reason why Akimbo isn't fit for production. Blood says to use AWS-LC for real apps: that has been audited, though Blood's thin layer around it hasn't. `tls.awslc` can already take the place of `tls.Unaudited`, but we haven't tried it. For tokens, `crypto.Crypto` has had every kind of signature that we check since v0.0.29, so `Check.accepts` can ask it instead. Both run C code in the app's process, and need permission for that.
+- **What went wrong, in the app's own log.** Akimbo prints it to standard error. Through Blood's `std.Log` an app could choose where it goes, and search it.
 - **The range of a newtype in its schema.** Blood leaves a `where` out, but our own derive can see it. Then an agent knows that a percentage ends at 100 before it asks, and a number out of range is told together with everything else.
 - **Several servers on more than two cores, and on a Mac.** Since workers, only an app with more quick requests than one core can take needs several. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
 - **Safari itself, and a screen reader,** for the explorer.

@@ -219,6 +219,10 @@ pub enum Mistake {
     NotForUrls { operation: OperationName, field: str }
     /// Everything it takes is in the path, so a QUERY would have nothing to send. Use `get`.
     NothingToQuery { operation: OperationName }
+    /// GET and QUERY promise to change nothing, and the other methods don't. The compiler sees to it, unless somebody rewrites a binding.
+    WrongMethod { operation: OperationName }
+    /// Only their place tells the parts of a pair apart, and no caller can know what each of them is. Make it a struct, where each has a name.
+    PartsWithoutNames { operation: OperationName }
     /// RFC 9457 already gives this name a meaning.
     ReservedProblemField { operation: OperationName, field: str }
     /// Akimbo or another failure already tells callers about a problem by this name. Capitals make no difference: `SKUTaken` and `SkuTaken` are both `/problems/sku-taken`.
@@ -239,6 +243,7 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
     let meanings: Map<str, (OperationName, str)> = Map.new()
     let types: Map<str, str> = Map.new()
     for op in t.contract.operations() {
+        if has_pair(op.input) || has_pair(op.output) || has_pair(op.problems) { out.push(.PartsWithoutNames { operation: op.name.clone() }) }
         for each in op.known {
             let case = each.type_.name()
             let type_ = each.type_.text()
@@ -280,6 +285,7 @@ pub fn mistakes(t: Draft) -> Vec<Mistake> {
             }
         }
         if b.method is .Query && !whole && !b.slots.any({ each => each.source is .Body }) { out.push(.NothingToQuery { operation: operation.clone() }) }
+        if (b.method is .Get | .Query) != (b.op.purpose is .Query) { out.push(.WrongMethod { operation: operation.clone() }) }
         if whole && !has_body(b.method) { out.push(.NotForUrls { operation: operation.clone(), field: "the whole input" }) }
         for each in b.slots {
             if each.takes is .Nested && !(each.source is .Body) { out.push(.NotForUrls { operation: operation.clone(), field: each.name.clone() }) }
@@ -300,6 +306,21 @@ priv fn agents_can_send(input: Shape) -> bool {
         .Newtype { holds, .. } => agents_can_send(holds[0])
         .OneOf(cases) => cases.all({ each => agents_can_send(each) })
         .Text | .Whole { .. } | .Fraction | .Truth | .Choice(_) | .List(_) | .OrNull(_) => false
+    }
+}
+
+/// A field may be called `prefixItems` too, but that one holds a schema and not a list.
+priv fn has_pair(schema: std.json.Value) -> bool {
+    match schema {
+        .Object { keys, values } => {
+            for i in 0..keys.len() { if (keys[i] == "prefixItems" && values[i] is .List { .. }) || has_pair(values[i]) { return true } }
+            false
+        }
+        .List { items } => {
+            for i in 0..items.len() { if has_pair(items[i]) { return true } }
+            false
+        }
+        .Null | .Bool { .. } | .Number { .. } | .Str { .. } => false
     }
 }
 

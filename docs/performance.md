@@ -161,6 +161,29 @@ Looked at and left out:
 - **AWS-LC.** `tls.awslc` replaces `tls.openssl`. An app can choose it on Linux, macOS and Windows, with nothing to install first. It runs C code in the app's process and needs permission for that. Not tried.
 - **`crypto.Crypto` for checking tokens.** It can now run on AWS-LC, but still has no RS256 or ES256.
 
+## Checked: Blood v0.0.30
+
+One line had to change, in `jwt.blood`. In memory we got a little faster, though not by more than the noise. Old and new in turns on 1 January 2027, on the same busy Mac as the two tables above. The new side also has that day's seals and checks, which cost nothing while serving.
+
+| | v0.0.28 | v0.0.30 |
+|---|---|---|
+| `GET`, in memory, median of 5 | 260 ns | 236 ns |
+| Not found, in memory | 278 ns | 267 ns |
+| MCP call, in memory | 880 ns | 840 ns |
+| `GET`, real server, our CPU time, median of 4 | 0.66 µs | 0.81 µs |
+| MCP call, real server, our CPU time, median of 6 | 1.20 µs | 1.27 µs |
+| Most memory used by the server | 2.5 MB | 2.3 MB |
+| `blood check .`, from nothing, median of 3 | 4.3 s | 3.7 s |
+
+**Blood's own server takes 0.12 µs more for a request, on a Mac.** Our code from before, on the new Blood, costs the same. Since this version the server owns each connection's descriptor, and probably looks it up for every read and write. With the kernel's share a request takes about 5 µs, so nobody will notice. Linux has a server of its own in Blood, which we haven't compared.
+
+What we use from it:
+
+- **`@sealed`,** for who is asking, what an operation does, and an account. See `monorepo-plan.md`.
+- **`audience: .RequireNonEmpty`,** which replaces `require_aud: true` for tokens and means the same.
+
+Looked at and left for later: RS256 and ES256 in `crypto.Crypto`, and `std.Log`. Both are under "Next" in `roadmap.md`.
+
 ## The price of being right
 
 After the review of 27 December 2026, a `GET` decodes and checks its path, and MCP answers check whether they hold an object. In memory, old and new in turns, five rounds, fastest times: `GET` 327 to 353 ns, not found 342 to 354 ns, MCP call 1,023 to 1,050 ns. Allocations didn't change.

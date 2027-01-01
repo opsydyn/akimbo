@@ -339,13 +339,13 @@ If that passes, commit those two files, and name the new version in the docs. "T
 
 Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because Blood has no registry: other projects name the tag. Each is for one version of Blood. Publishing one is up to the repository's owner.
 
-1. On a branch, start a part at the top of `CHANGELOG.md`, headed by the new version and the Blood in `workspace.blood`. Give the README's steps, the beginning of the guide and `packages/akimbo/package.blood` the same. `./check` compares them.
+1. On a branch, start a part at the top of `CHANGELOG.md`, headed by the new version and the Blood in `workspace.blood`. What belongs in it is under "For the next release" in `handoff.md`. Give the README's steps, the beginning of the guide and `packages/akimbo/package.blood` the same. `./check` compares them. Only you can notice when that Blood asks for a newer Clang, and both pages have to say so.
 2. Run `./check --release`. From then on, `./check` says what would break the callers of this release.
 3. Merge it once CI is green, and publish it right away. Until then, the README names a tag that doesn't exist:
 
    ```sh
    git fetch origin
-   git show origin/main:CHANGELOG.md | awk '/^## /{n++; next} n==1' | gh release create v0.1.1 --target "$(git rev-parse origin/main)" --prerelease --title "Akimbo 0.1.1, for Blood 0.0.28" --notes-file -
+   git show origin/main:CHANGELOG.md | awk '/^## /{n++; next} n==1' | gh release create v0.1.2 --target "$(git rev-parse origin/main)" --prerelease --title "Akimbo 0.1.2, for Blood 0.0.30" --notes-file -
    ```
 4. Follow the README's steps and the guide once, from GitHub. `gh workflow run newest-blood.yml` does that in its job `newcomer`.
 

@@ -59,6 +59,7 @@ priv fn Search.here(s: Search) -> str {
 }
 priv fn Search.stopped_here(mut s: Search) { if s.place is .None { s.place = .Some(s.here()) } }
 priv fn Search.say(mut s: Search, detail: str) {
+    if s.said > ENOUGH { return () }
     let raw = s.here()
     s.said += raw.len() + detail.len()
     s.found.push(InvalidField { at: .Some(Pointer { raw }), detail: detail.clone() })

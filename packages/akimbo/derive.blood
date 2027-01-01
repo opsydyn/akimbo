@@ -75,9 +75,11 @@ priv fn checked(mut b: std.meta.Builder, s: std.meta.Schema, field: std.meta.Fie
     std.meta.let_expr(mut b, "from", u64_ty, at, whole)
 }
 
-/// Marks a type, and says the same as a value.
+/// Marks a type, and says the same as a value. It's sealed, so an app can't pass off something that changes things as something that only looks.
+@sealed
 @deriver(akimbo.derive_changes_nothing, outputs: ["default", "impl akimbo.Purposeful for {T}"], uses: [akimbo.Purposeful, akimbo.x_query])
 pub trait ChangesNothing {}
+@sealed
 @deriver(akimbo.derive_changes_something, outputs: ["default", "impl akimbo.Purposeful for {T}"], uses: [akimbo.Purposeful, akimbo.x_command])
 pub trait ChangesSomething {}
 pub fn derive_changes_nothing(s: std.meta.Schema) -> std.meta.DerivePlan { mark(s, "akimbo.x_query") }
@@ -90,7 +92,7 @@ priv fn mark(s: std.meta.Schema, purpose: str) -> std.meta.DerivePlan {
         let target = std.meta.named_ty(mut b, s.target)
         std.meta.items(b, [
             std.meta.Item.Impl { trait_def: s.trait_def, self_type: target, fns: [] },
-            std.meta.Item.Impl { trait_def: purposeful, self_type: target, fns: [std.meta.ImplFn { name: "purpose", overflow: std.meta.OverflowMode.Default, body: quote { $say() } }] },
+            std.meta.Item.Impl { trait_def: purposeful, self_type: target, fns: [std.meta.ImplFn { name: "purpose", overflow: std.meta.OverflowMode.Default, body: quote { $say::<$target>() } }] },
         ])
     } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
 }
@@ -232,6 +234,11 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
                 fail std.meta.Refused { field: case.clone(), reason: "callers would know both this and `${other}` as `${text}`: give one of them another name" }
             }
             names.insert(text.clone(), case.clone())
+            // Blood's hash has no secret, so somebody can pick names that all land in one place.
+            let hashed = x_place(s, if guarded { parts[1] } else { payload }, { ty => path_of(s, ty) is "std.Map" | "std.OrderedMap" })
+            if hashed is .Some(place) {
+                fail std.meta.Refused { field: case.clone(), reason: "callers choose the names in `${place}`, and with enough bad ones a hash map holds up the whole server: make it a `std.BTreeMap`, which has the same JSON" }
+            }
             let pat = std.meta.str_pat(mut b, text)
             if guarded {
                 let (who, asks) = (parts[0], parts[1])
@@ -250,14 +257,42 @@ pub fn derive_routes(s: std.meta.Schema) -> std.meta.DerivePlan {
     } catch { std.meta.Refused { field, reason } => std.meta.DerivePlan.Refuse { field, reason } }
 }
 
+/// The field that holds something unwanted, however deep in this type. It's empty if the type does so itself.
+pub fn x_place(s: std.meta.Schema, whole: std.meta.Ty, unwanted: std.meta.Ty -> bool) -> Option<str> {
+    let work: Vec<(str, std.meta.Ty)> = [("", whole)]
+    let seen: Vec<u64> = []
+    while (try work.pop()) is .Ok((place, ty)) {
+        if unwanted(ty) { return .Some(place) }
+        match std.meta.ty_node(s, ty) {
+            .Named { def, args } => {
+                let info = std.meta.def_info(s, def)
+                for each in args { work.push((place.clone(), each)) }
+                // What's inside Blood's own types never shows in JSON.
+                if info.path.starts_with("std.") || seen.contains(def.id) { continue }
+                seen.push(def.id)
+                match info.shape {
+                    .Struct { fields, .. } => for f in fields { work.push(("${info.name}.${f.name}", f.ty)) }
+                    .Enum { variants, .. } => for v in variants { for f in v.fields { work.push(("${info.name}.${v.name}", f.ty)) } }
+                    _ => ()
+                }
+            }
+            .Tuple { items } => for each in items { work.push((place.clone(), each)) }
+            _ => ()
+        }
+    }
+    .None
+}
 priv fn name_of(s: std.meta.Schema, ty: std.meta.Ty) -> str {
     match std.meta.ty_node(s, ty) { .Named { def, .. } => std.meta.def_info(s, def).name, _ => "" }
 }
+priv fn path_of(s: std.meta.Schema, ty: std.meta.Ty) -> str {
+    match std.meta.ty_node(s, ty) { .Named { def, .. } => std.meta.def_info(s, def).path, _ => "" }
+}
 
-// For the code that the derives above write. Only `x_pointer` is public: HTTP calls it too, and that's another layer.
+// For the code that the derives above write. `x_pointer` is public because HTTP calls it too, and that's another layer. So is `x_place` above, for Recording.
 
-priv fn x_query() -> Purpose { .Query }
-priv fn x_command() -> Purpose { .Command }
+priv fn x_query<Q>() -> Marked<Q> { Marked { purpose: .Query } }
+priv fn x_command<Q>() -> Marked<Q> { Marked { purpose: .Command } }
 priv fn x_name(raw: str, type_: str) -> OperationName { OperationName { raw: raw.clone(), type_: type_.clone() } }
 pub fn x_pointer(name: str) -> Pointer { Pointer { raw: if name == "" { "#" } else { "#${step(name)}" } } }
 priv fn x_problem<Case: Failure>(name: str, case: Case) -> KnownProblem { known_problem(name, case.problem()) }

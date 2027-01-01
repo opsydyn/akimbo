@@ -87,6 +87,7 @@ akimbo/
     openapi/             the OpenAPI documents, and a check that they are true
     access/              who can ask for what, one line an operation
     promises/            what callers of the last release rely on
+    lies/                what no app may say, each with the words Blood refuses it in
     rooms/               an app of awkward cases, called by both clients
     browser/             a web page that uses rooms, and the pages at /docs, in a real browser
 ```
@@ -111,7 +112,10 @@ Added when needed: `packages/access`.
 
 - **Dependency direction:** `./check` builds each layer as a package, in a workspace that holds only what it may use. Between packages Blood checks `deps` itself since v0.0.26, but the layers are files in one package.
 - **A pure core:** Contract and the `accounts` domain are checked with `caps: []` and no other package in sight.
-- **Valid by construction:** domain values are one-field structs with private fields, built only through a checking function at the type's home. Tested in v0.0.23: building an `Email` directly from another namespace is a compile error.
+- **Valid by construction:** domain values are one-field structs with private fields, built only through a checking function at the type's home. Building an `Email` anywhere else is a compile error.
+- **Sealed where trust is established, and nowhere else.** Decided on 1 January 2027. If having a value means that something was checked, only the place that checks it can make one: a `By`, an `Account`, or what a derive says about an operation. The rest stays open, because a seal that proves nothing is only in the way.
+- **`@sealed` or a `priv` field?** Anyone can read what's `@sealed`, and only its home can make one, but its public fields can still be written. So where nobody else may change a value either, it has a `priv` field. `AccountRegistered` does: with `@sealed` alone, a storage could put another account in an event that the rules had agreed to. Changing your own copy of an `Account` stays possible, and so does swapping the caller in a `By` that an app already holds. By then somebody has been let in, and the rest is the app's own business.
+- **What's in a file is checked like what's in a form.** A storage gets its accounts back through `Account.registered_before`, which refuses whatever the domain wouldn't have written. In the log, such a line counts as damaged.
 - **Stages can't be skipped:** passing an `Unvalidated` form where `Validated` is expected is a compile error.
 - **Purity is checked:** a function that uses a capability must say so in `needs`. F# can't check this.
 - **Capabilities, not repositories:** each workflow asks for the few things it uses, as small services. There is no general `Users` service with find, add, update and delete.
@@ -132,7 +136,7 @@ enum Route { FindOrder(FindOrder), CancelOrder(akimbo.By<Customer, CancelOrder>)
 .CancelOrder(c) => akimbo.answer(c, try cancel(c.who, c.asks))
 ```
 
-  Tested in v0.0.25: calling `cancel` without a customer, making a `By` or a `Token` by hand, and naming a type that isn't a `Caller` are all compile errors. An app's own code can still build a `Customer` itself, as storage must. To rule that out elsewhere, seal the type in the domain package.
+  Calling `cancel` without a customer, making a `By` or a `Token` by hand, and naming a type that isn't a `Caller` are all compile errors. An app's own code can still build a `Customer` itself, as storage must. To rule that out elsewhere, put the type in the domain package and make it `@sealed`.
 - **Workflows can be recorded and replayed.** `@derive(akimbo.Recordable)` writes both layers: one keeps each answer of the real capability with the people taken out, the other gives them again with no database, and the workflow doesn't change. See `roadmap.md`.
 
 Where Blood differs from F#: `needs` replaces passing dependencies as function parameters, method chaining or `let` steps replace `|>`, and ownership means some explicit `.clone()` calls.
@@ -201,6 +205,9 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "accounts", ver
 - **An operation that can't fail** declares `akimbo.Never` and answers with `akimbo.always(q, value)`.
 - **An app says who it is.** `akimbo.App { name, version }` comes first in the table, and agents are told both. The build stops if either is empty: Blood's `mcp` won't start without both, so agents couldn't even list the tools.
 - **A `Reply` is sealed.** Only `answer`, `always` and `broken` can make one, so a workflow can't send JSON its contract doesn't promise.
+- **An operation can't lie about what it does.** Decided on 1 January 2027. Browsers send a GET whenever they like, and agents may use a tool that only looks without asking anybody. So only the derives `Query` and `Command` can say which of the two an operation is, with a `Marked` that nobody else can make. For a binding that somebody has rewritten, the table compares the method with it once more. Until then, an app could mark a command by hand and serve it by GET.
+- **A caller can't pick names that hold everybody up.** Decided on 1 January 2027. Blood's `std.Map` hashes without a secret, so somebody can send names that all land in one place. We tried: 100,000 of them, less than 1 MB, kept a server busy for 1.4 seconds, and everybody else waited. With a `std.BTreeMap`, which compares names instead, the same request takes 9 ms, and the JSON is the same. An honest map that big takes 18 ms instead of 3. So the build stops at a `std.Map` or `std.OrderedMap` in anything callers send, however deep. In an answer they're fine.
+- **Every part has a name.** Decided on 1 January 2027. Since v0.0.29 Blood writes a pair, such as `(f64, f64)`, as a list where only the place says which is which. *Domain Modeling Made Functional* turns one into a record before it leaves, and so do we: the table refuses a pair in what an operation takes or gives back, and `Recordable` refuses one in what a capability hears or says. Allowing it later would break nobody.
 - **What an answer looks like is a union, `Shape`,** worked out at build time. The client and the checks `match` on it, not on JSON Schema text.
 - **We read JSON, and only when the request says it is JSON.** One rule for every method and for agents. A form or plain text from another website is refused before the app sees it.
 - **Web pages are shut out unless you name their site.** `API.open_to(sites)` gives the same table, open to those. A command from any other page gets a 403 before the app sees it, so nothing happens behind anyone's back. A read still runs, because it changes nothing, but the browser keeps the answer from the page. There's no "any site".
@@ -241,9 +248,9 @@ impl akimbo.Failure for FindProblem.Case {
 - **The route union reads calls itself.** `@derive(akimbo.Routes)` gives `Route.parse(call)`, so the app layer is one one-line function. Arguments are read as the named operation's own type, so a caller can't name a different one.
 - **One derive word per type:** `Value`, `Newtype`, `Query`, `Command`, `Problems` or `Routes`. All but `Routes` include JSON and its schema. Derives write only what a person would otherwise retype, never behaviour.
 
-What the compiler refuses, each tested in v0.0.23: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a failure with no meaning given, a route case that doesn't match the operation it holds, an operation with no doc comment, and a made-up `OperationName`. Also two operations that callers would know by one name, tested in v0.0.26, and an app that calls one of the framework's private helpers, tested in v0.0.27.
+What the compiler refuses: the wrong answer type, two answers for one operation, a query on a command's method and the reverse, a mark that a derive didn't write, a failure with no meaning given, a route case that doesn't match the operation it holds, two operations that callers would know by one name, an operation with no doc comment, a hash map in what callers send, a pair in a recording, a made-up `OperationName`, `Reply`, `By` or `Token`, and one of the framework's private helpers. Each of these is in `conformance/lies`, and `./check` tries to get away with it every time.
 
-`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an app without a name or a version, an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a QUERY with nothing to send, a list or nested value in a URL, an input without fields in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name that Akimbo or another failure has, whatever its capitals.
+`akimbo.table` checks more, and in a `const` a mistake stops the build. Blood doesn't print the reason, so `akimbo.mistakes(akimbo.draft(...))` lists them as typed values: an app without a name or a version, an operation nobody can reach, a binding or tool missing from the union, a tool listed twice, a malformed path, a path field the operation doesn't have, a problem field that reuses an RFC 9457 name, a tool whose input isn't always a JSON object, two bindings on one address, a binding on `/mcp`, a method that breaks the operation's promise, a pair, a QUERY with nothing to send, a list or nested value in a URL, an input without fields in a URL, a failure whose JSON was renamed, one failure name with two meanings, a newtype whose name is taken, and a failure with a name that Akimbo or another failure has, whatever its capitals.
 
 Still to build:
 
@@ -254,7 +261,7 @@ Known limits:
 - **Text in a path can't hold a slash,** not even an encoded one, and Blood answers that 400 itself, in plain text. Take such a value from the query string or the body.
 - **Token checking rests on cryptography nobody has audited.** Blood says so of its `jwt`, `tls` and `std.crypto`. Until that changes, let a gateway you trust check tokens for anything that matters.
 - `akimbo.Jwt` is given its keys when the app starts. When the sign-in service changes them, restart, or use `akimbo.SignedBy`.
-- **You can't swap the cryptography that checks tokens.** Blood's replaceable `crypto.Crypto` has Ed25519, but neither RS256 nor ES256, which most services sign with. Moving one of the three would look as if your choice covered them all. When it has all three, `Check.accepts` can move.
+- **You can't swap the cryptography that checks tokens.** Blood's replaceable `crypto.Crypto` has RS256 and ES256 since v0.0.29, and so all three that we check. `Check.accepts` can move to it now: see "Next" in `roadmap.md`.
 - **A key the service withdraws works for up to an hour more,** or a day if we can't reach the service.
 - **Fetching keys rests on Blood's own HTTPS client,** which hasn't been audited either. Tried by hand on 30 December 2026 with v0.0.27: it fetched the keys of Google's and GitHub's real services, and refused a certificate nobody vouched for. `./check` uses plain `http` on this machine. CI also checks a real token from GitHub, with keys it fetches over `https`.
 - `http.Client.Host` won't call a private address, so a sign-in service inside your own network needs an `http.ClientFetch` that may.
@@ -274,11 +281,12 @@ Known limits:
 - **A server with workers has one thread that talks to everyone.** On a Mac that was enough for about 108,000 quick requests a second. Several servers with workers each can't be had yet.
 - **On a Mac, one of several servers gets every caller.** macOS lets listeners share a port but doesn't spread callers over them. See `handoff.md`.
 - **A trap in a workflow stops the whole server,** on a worker too. That's Blood's rule for integer overflow, a failed `assert` or an index out of range, and `Reply.broken` can't catch it. Give numbers a range where they enter, such as `type Percent = u8 where self <= 100`. A value outside it gets a 400.
+- **A very large API doesn't fit in a `const`.** Blood works one out with at most 64 MB, and then says `VM byte cap spent`. On 1 January 2027 that was at about 370 small operations, or 160 with nested input. Made in a function instead, `fn api() -> akimbo.Table`, a table with 300 of the large ones works, and is ready within half a second. But then a mistake in it stops the app when it starts, not the build.
 - Blood answers some broken requests itself, such as a malformed header or an oversized body. Those errors are plain text, not RFC 9457 problems.
 - The log is never shortened, and every account is kept in memory. Fine for an example, not for a big service. The database has neither limit.
 - **In a crowd, the file may let somebody wait for as long as the rush lasts,** because Blood's locks don't keep an order. The database has a queue of its own for that.
 - Each save waits for the disk. Saving several at once would be the next step if that's too slow.
-- Three of the framework's own helpers are public, because another layer calls them: `x_describe`, `x_pointer` and `x_try`. With `x_pointer`, an app could point at a field that doesn't exist. The other two give it nothing it can't get anyway.
+- Four of the framework's own helpers are public, because another layer calls them: `x_describe`, `x_place`, `x_pointer` and `x_try`. With `x_pointer`, an app could point at a field that doesn't exist. The others give it nothing it can't get anyway.
 - `FindAccount.get(...)`, without `operation()`, isn't possible: Blood refuses an `impl` for every type at once.
 - Two apps in one package can both have a `FindFailed`, but its `impl akimbo.Failure for` needs the full name, such as `app.rooms.FindFailed.Case`.
 - The cost is one input struct, one `Answers` line and usually one failure union with its problems per operation. This is the first thing to judge against "the smallest app stays small".
@@ -302,7 +310,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ## Tooling
 
-- Blood is pinned to v0.0.28 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt`, `tls` and `bsqlite` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
+- Blood is pinned to v0.0.30 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt`, `tls` and `bsqlite` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. `bsqlite` may use files, the clock, standard output and random numbers, in `examples/accounts/database/package.blood`. It asks for the last because of SQL's own `random()`, which we never call. Review any new grant.
 - Other projects fetch `packages/akimbo` from Git, with the `package.blood` in the README. Decided on 31 December 2026. Blood lets a fetched package do less than one in our workspace, and `blood check` here doesn't notice, so `./check` builds such a project. Two things follow. The framework has no `dbg`: a replay says why it stops through the `std.sys.Stdio` that the test gives it. And a test that needs threads or the host is in a `*_tests.blood` file, because Blood skips those in anyone else's project.
 - The README's steps and the guide say which Blood to use, and so do `./setup` and `./check`, with `BLOOD_TOOLCHAIN`. Decided on 1 January 2027. Since v0.0.29, Blood refuses a project that's pinned to an older version, unless that variable names it. Its own page gives people the latest release, so our steps stopped at `blood pkg lock` an hour after 0.1.1 came out. They fetch our version in a line of its own, because Blood doesn't offer to when CI or an agent runs it.
@@ -361,7 +369,7 @@ Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because B
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart. One server gets its keys the same way, alone or with workers. If the port is taken, the app says so and doesn't blame the service
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
-15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked. The README, `CHANGELOG.md` and the package name the same version, and the README's steps the Blood it's for
+15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, a gap in a recording says what was asked, and Blood refuses everything in `conformance/lies`. The README, `CHANGELOG.md` and the package name the same version, and the README's steps the Blood it's for
 16. Whoever follows the guide for newcomers gets every answer it promises, and ends up with `examples/store`. An agent can do there what the guide says, and both TypeScript clients rent a film. TypeScript misses the line that the guide has you take out, and finds in Effect's types what the guide says is there. A test shows what's wrong with a table
 
 Three more things happen only in CI, each in a job of its own:

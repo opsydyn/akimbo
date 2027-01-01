@@ -107,7 +107,7 @@ priv const LEEWAY: u64 = 60
 /// What a token says, once we know who made it, that it was made for us, and that it still holds. `now` is in seconds since 1970.
 /// Pure, so it can be tested, and asked why it refuses a token.
 pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims fails { jwt.Error } {
-    let rules = jwt.Validation { allowed_algorithms: jwt.AlgorithmSet.empty(), now, leeway: LEEWAY, issuer: .Some(home.issuer().to_owned()), require_aud: true, require_sub: true }
+    let rules = jwt.Validation { allowed_algorithms: jwt.AlgorithmSet.empty(), now, leeway: LEEWAY, issuer: .Some(home.issuer().to_owned()), audience: .RequireNonEmpty, require_sub: true }
     let kinds: Vec<str> = Vec.new()
     for each in keys.all { kinds.push(each.check.algorithm()) }
     let read = jwt.verify_with(token, kinds, rules, LONGEST_SIGNATURE, { header, signed, signature => keys.accept(header, signed, signature) })?

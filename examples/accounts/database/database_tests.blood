@@ -5,7 +5,7 @@ priv const FILE: str = "/data/accounts.db"
 
 /// The new id, or `None` when the domain refused or the disk did.
 priv fn sign_up(name: str, email: str) -> Option<u64> needs { accounts.domain.SignUp } {
-    try { accounts.domain.SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account.id.number }
+    try { accounts.domain.SignUp.register(accounts.domain.Registration { name: accounts.domain.Name.parse(name)?, email: accounts.domain.Email.parse(email)? })?.account().id.number }
 }
 priv fn is_there(id: u64) -> bool needs { accounts.domain.LoadAccount } { (try accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: id })) is .Ok(.Some(_)) }
 

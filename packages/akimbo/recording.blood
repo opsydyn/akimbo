@@ -195,6 +195,14 @@ pub fn derive_recordable(s: std.meta.Schema) -> std.meta.DerivePlan {
         let replayed: Vec<std.meta.ImplFn> = Vec.new()
         for op in ops {
             let from = "${info.name}.${op.sig.name}"
+            let heard: Vec<std.meta.Ty> = [op.sig.return_type]
+            for p in op.sig.params { heard.push(p.ty) }
+            for each in op.sig.fails { heard.push(std.meta.named_ty(mut b, each)) }
+            for each in heard {
+                let .Some(place) = x_place(s, each, { ty => std.meta.ty_node(s, ty) is .Tuple { .. } }) else { continue }
+                let holder = if place == "" { "it" } else { "`${place}`" }
+                fail std.meta.Refused { field: op.sig.name.clone(), reason: "${holder} holds a pair, and a recording can't tell its parts apart: make it a struct, where each has a name" }
+            }
             let asked: Vec<std.meta.Expr> = Vec.new()
             let args: Vec<std.meta.CallArg> = Vec.new()
             for p in op.sig.params {

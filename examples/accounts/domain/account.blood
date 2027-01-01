@@ -15,21 +15,37 @@ pub fn Name.parse(raw: str) -> Name fails { NameRejected } {
 }
 pub fn Name.text(n: Name) -> str { n.raw.clone() }
 
+/// Everybody may read it, but only the domain can make one. So having one means that somebody registered it.
+@sealed
 @derive(Eq, Show)
 pub struct Account { pub id: AccountId, pub name: Name, pub email: Email }
 
-/// Everyone who has an account: what all the events so far add up to.
-pub struct Accounts { priv by_id: Map<u64, Account>, priv emails: std.Set<str>, priv last: u64 }
-pub fn Accounts.none() -> Accounts { Accounts { by_id: Map.new(), emails: std.Set.new(), last: 0 } }
+/// What a storage kept can't be an account.
+@derive(Eq, Show)
+pub struct NeverRegistered {}
+/// For a storage that kept one. It passes the same checks as a new one, so nothing unchecked gets back in.
+pub fn Account.registered_before(id: u64, name: str, email: str) -> Account fails { NeverRegistered } {
+    // The first account got 1.
+    if id == 0 { fail NeverRegistered {} }
+    try { Account { id: AccountId { number: id }, name: Name.parse(name)?, email: Email.parse(email)? } } catch { _ => fail NeverRegistered {} }
+}
+
+test "what a storage kept passes the same checks as a new account" {
+    assert Account.registered_before(1, " Ada ", "ada@x.io")?.name.text() == "Ada"
+    for (id, name, email) in [(0u64, "Ada", "ada@x.io"), (1, " ", "ada@x.io"), (1, "Ada", "nope")] { assert (try Account.registered_before(id, name, email)).is_err() }
+}
+
+/// Everyone who has an account. We choose the ids, but people choose their emails, so those aren't hashed: with enough bad ones a `std.Set` gets slow.
+pub struct Accounts { priv by_id: Map<u64, Account>, priv emails: std.BTreeSet<str>, priv last: u64 }
+pub fn Accounts.none() -> Accounts { Accounts { by_id: Map.new(), emails: std.BTreeSet.new(), last: 0 } }
 pub fn Accounts.find(all: Accounts, id: AccountId) -> Option<Account> { try all.by_id.get(id.number) }
 /// As much of them as it takes to decide about someone with this email.
 pub fn Accounts.so_far(all: Accounts, email: Email) -> SoFar { SoFar { email_taken: all.emails.contains(email.text()), last_id: all.last } }
-/// Adds what happened. `false` if it can't have happened: two accounts never share an id or an email.
-pub fn Accounts.add(mut all: Accounts, event: AccountRegistered) -> bool {
-    let account = event.account.clone()
+/// `false` if that can't be: two accounts never share an id or an email.
+pub fn Accounts.add(mut all: Accounts, account: Account) -> bool {
     if all.by_id.contains(account.id.number) || all.emails.contains(account.email.text()) { return false }
     if account.id.number > all.last { all.last = account.id.number }
     all.emails.insert(account.email.text())
-    all.by_id.insert(account.id.number, account)
+    all.by_id.insert(account.id.number, account.clone())
     true
 }

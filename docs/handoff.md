@@ -8,10 +8,11 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
 
 - `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about six minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser. One test runs only in CI, in a job of its own: `conformance/real_token.py` needs a token that GitHub gives to nobody else.
 - Every morning, a run called "Newest Blood" does two things with Blood's latest release. "A newer Blood" in `monorepo-plan.md` says what to do about either.
-  - `newest-blood` tries `main` with it. If that's red, the release breaks something here, and `main` itself is fine. It's been red since Blood 0.0.29, which replaced a setting that `jwt.blood` uses.
+  - `newest-blood` tries `main` with it. If that's red, the release breaks something here, and `main` itself is fine.
   - `newcomer` follows the README's steps and the guide, with our last release. If that's red, nobody new gets in.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
 - `v0.1.1` is the latest release, for Blood 0.0.28. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
+- `main` is ahead of it, and for Blood 0.0.30. See "For the next release" below.
 
 ## Who has what
 
@@ -20,6 +21,16 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
 | Everything under "Next" in `roadmap.md` | Nobody yet |
 
 Add a row when you start, and take it out when it's done. More than one of us pushes here. Fetch before you start and again before you push, and work on a branch if it takes more than a sitting.
+
+## For the next release
+
+What has changed since v0.1.1 for somebody who has an app:
+
+- **Two holes are closed, and v0.1.1 has both.** A few hand-written lines could make a command pass for a query, so that browsers and agents took it for harmless. And whoever sent a map with enough bad names held up the whole server.
+- **A name that's there twice, 100,000 times over,** got an answer six times as long as the request. Now that one stops growing too, like every other list of mistakes.
+- **So some apps won't build until they change a line.** In what callers send, a `Map` or `std.OrderedMap` has to become a `std.BTreeMap`. Its JSON is the same, so callers notice nothing. Somebody who wrote `impl akimbo.ChangesNothing for` or `impl akimbo.Purposeful for` by hand uses `akimbo.Query` or `akimbo.Command` instead.
+- **Blood 0.0.30 asks for a newer Clang on two kinds of computer:** Apple's Clang 17 on a Mac, and Clang 18 on Linux with an Arm processor. On other Linux machines, 16 still does. The README and the guide say what 0.0.28 needs, so change them along with the version.
+- **Since Blood 0.0.29, a pair has JSON.** We refuse one, so an app that tries gets a `PartsWithoutNames` from `akimbo.mistakes`.
 
 ## Try it by hand
 
@@ -106,6 +117,7 @@ Where a mistake would hurt most, and what already guards it:
 |---|---|---|
 | `access.blood`, `jwt.blood`, `ring.blood`, `keyring.blood` | Lets the wrong person in | Unit tests, the official MCP client, a real token in CI, `conformance/access/` |
 | `server.blood`: `turned_away`, `is_our_own_page` | Lets a strange web page act for you | Unit tests and a real browser |
+| `derive.blood`, `operation.blood` | Says whether an operation changes anything. Browsers and agents go by it | `conformance/lies/`, and the table |
 | `plain_call.blood` | A second reading of MCP, which must never accept more than Blood's | Falls back to Blood's `mcp` when unsure |
 | `unreadable.blood` | Reads whatever a stranger sends once more, and quotes parts of it back | Every part of a good order swapped for every kind of wrong one, two at a time as well, and orders damaged at random |
 | `workers.blood` | Every answer comes from another thread, and a full house is turned away | Tests over real connections, the recorded requests, a race |

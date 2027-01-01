@@ -1,0 +1,5 @@
+// What no app can reach. `another_project.py` puts this into the orders example. Blood stops at a name it can't find before it looks at anything else.
+namespace orders
+
+// Refused: unbound_name: akimbo.x_query
+fn borrowed() -> akimbo.Marked<CancelOrder> { akimbo.x_query<CancelOrder>() }

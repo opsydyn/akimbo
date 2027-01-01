@@ -61,15 +61,18 @@ pub struct Described {
     pub access: Access = .Anyone
 }
 
-/// Query or command, as a value. The derives write it.
-pub trait Purposeful { fn purpose() -> Purpose }
+/// Query or command, as a value. Only the derives can write it, because nobody else can make a `Marked`.
+pub trait Purposeful { fn purpose() -> Marked<Self> }
+/// What the derive of `Q` says about `Q`, and about no other type.
+@sealed
+pub struct Marked<Q> { pub purpose: Purpose }
 
 /// Called only by the derive for the union, the bindings and the tools.
 pub fn x_describe<Q: Answers<Out, Bad> + Named + Purposeful + std.JsonSchema, Out: std.JsonSchema, Bad: std.JsonSchema + Cases>(op: Operation<Q, Out, Bad>) -> Described {
     let input = std.JsonSchema.json_schema<Q>()
     Described {
         name: Named.operation_name<Q>()
-        purpose: Purposeful.purpose<Q>()
+        purpose: Purposeful.purpose<Q>().purpose
         about: str_at(input, "description")
         input
         output: Out.json_schema()

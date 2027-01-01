@@ -4,8 +4,10 @@ namespace accounts.domain
 @derive(Eq, Show)
 pub struct Registration { pub name: Name, pub email: Email }
 
+/// Only `register` can make one, and nobody can put another account in it. So a storage can't say that somebody has an account unless the rules agreed.
 @derive(Eq, Show)
-pub struct AccountRegistered { pub account: Account }
+pub struct AccountRegistered { priv account: Account }
+pub fn AccountRegistered.account(event: AccountRegistered) -> view Account from { event } { event.account }
 
 @derive(Eq, Show)
 pub enum RegisterFailed { EmailTaken { email: Email } }
@@ -34,7 +36,7 @@ test "a used email is refused, and a new one gets the next id" {
     let everyone = Accounts.none()
     let ada = Registration { name: Name.parse("Ada")?, email: Email.parse("ada@x.io")? }
     let bob = Registration { name: Name.parse("Bob")?, email: Email.parse("bob@x.io")? }
-    assert everyone.add(register(everyone.so_far(ada.email), ada)?)
+    assert everyone.add(register(everyone.so_far(ada.email), ada)?.account)
     assert (try register(everyone.so_far(ada.email), ada)) == .Err(.EmailTaken { email: ada.email.clone() })
     assert register(everyone.so_far(bob.email), bob)?.account.id.number == 2
 }

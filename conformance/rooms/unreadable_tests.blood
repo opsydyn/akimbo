@@ -33,7 +33,7 @@ struct SendOrder {
     pay: Pay
     way: Way
     lines: Vec<Line>
-    tags: Map<str, Vec<bool>>
+    tags: std.BTreeMap<str, Vec<bool>>
     gift: bool
     price: f64
     note: Option<str>
@@ -367,6 +367,11 @@ test "a million mistakes don't make a long answer" {
     for _ in 0..5000 { lines.push(",3") }
     let said = with("[{\"code\":\"a\",\"count\":1},{\"code\":\"b\",\"count\":2}]", "[${lines}]")
     assert said.starts_with("#/lines/0 must be an object, not a number; #/lines/1 must") && said.len() < 2200
+    // Nor does one name that's there again and again.
+    let again = "\"to/whom\":\"Ada\""
+    for _ in 0..5000 { again.push(",\"to/whom\":\"Ada\"") }
+    let said = heard("pay_out", "{${again}}")
+    assert said.starts_with("#/to~1whom is there twice; #/to~1whom is") && said.len() < 2400
 }
 
 priv const JSON: str = "Content-Type: application/json\r\n"

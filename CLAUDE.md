@@ -21,6 +21,7 @@ blood lint
 - **The North Star is *Domain Modeling Made Functional*.** Types are the design, illegal states can't be built, and expected errors are values.
 - **Domain code knows nothing of the edge.** No JSON, HTTP, MCP, `akimbo` or host access in `examples/accounts/domain`. `wire.blood` does the mapping.
 - **Prefer newtypes and unions to strings and flags.** Seal the field with `priv` and give the type one checking function.
+- **Seal what proves trust, and nothing else.** If having a value means that something was checked, only the place that checks it may make one. Use `@sealed` where others read it, such as `By` or `Account`. Its public fields can still be written, so use a `priv` field where nobody else may change it either, such as `AccountRegistered`.
 - **A `match` should list every case.** Avoid `_`, so a new case fails to compile.
 - **Functional style.** Functions and types, not annotations on handlers. A derive may write what a person would otherwise retype, never behaviour.
 - **Small apps stay small.** If `examples/small/main.blood` gets longer, say why.
@@ -29,6 +30,8 @@ blood lint
 - **Say who may ask.** `By<Customer, CancelOrder>` in the union, and a `Customer` in the workflow's signature. An operation without `By` is open to everyone.
 - **Never print or log a token.** To see why one is refused, call `akimbo.claims_in` in a test.
 - **Never guess what a body is.** Read it only when `MediaType.of` says JSON.
+- **What callers fill is a `std.BTreeMap` or a `std.BTreeSet`.** Somebody can pick names that a hash map chokes on, and then the whole server waits.
+- **Every part has a name.** A pair becomes a struct before it's sent, answered or recorded.
 - **Opening bracket on the same line.** As in Rust and TypeScript.
 - **One word for each idea.** Use the words in `docs/language.md`.
 
@@ -40,6 +43,7 @@ blood lint
 - **A new file:** put it in a layer in `docs/context-map.md`.
 - **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **A line in `conformance/access/`:** it changes who can ask for what. Never accept it without asking first.
+- **Something new that no app may say:** put it in `conformance/lies/`, under a `// Refused:` with the words Blood refuses it in. `./check` tries them all.
 - **"BREAKS" from `./check`:** a caller of the last release would stop working. Undo it, or give the app a new major version if that's what was asked for. Never edit `conformance/promises/` by hand to make it pass.
 - **`conformance/openapi/`:** what other people's tools read.
 - **An answer in `conformance/`:** a diff there is a change callers will see. Explain it in the commit.
@@ -63,6 +67,6 @@ blood lint
 - Blood won't build a package with a symbolic link in its folder, however deep, unless the link or a folder above it is hidden. Never put a `node_modules` in one: pnpm's is full of links.
 - Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.
-- The framework's `x_` helpers are `priv`, so apps can't call them, but a derive can. If the helper is in another file, name it in `uses:` without `akimbo.`. Three are public because another layer calls them, `x_describe`, `x_pointer` and `x_try`: apps must not use those.
+- The framework's `x_` helpers are `priv`, so apps can't call them, but a derive can. If the helper is in another file, name it in `uses:` without `akimbo.`. Four are public because another layer calls them, `x_describe`, `x_place`, `x_pointer` and `x_try`: apps must not use those.
 - Two apps in one package can share a failure name only if `impl akimbo.Failure for` spells it out in full.
 - `plain_call.blood` only handles the common MCP call. When unsure it must return `.None`, so Blood's `mcp` answers.

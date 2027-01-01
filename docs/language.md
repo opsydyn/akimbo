@@ -14,7 +14,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 |---|---|---|
 | App | What an app calls itself, and its version. Agents are told both | `App` |
 | Contract | Everything an API promises: its operations, shapes and failures, and which are tools | `Contract` |
-| Operation | One thing a caller can ask for. Either a query or a command | `Operation` `Described` `Answers` `Purpose` `Purposeful` |
+| Operation | One thing a caller can ask for. Either a query or a command | `Operation` `Described` `Answers` `Purpose` `Purposeful` `Marked` |
 | Operation name | What an operation is called, taken from its type | `OperationName` `Named` |
 | Query | An operation that changes nothing | `Query` `ChangesNothing` |
 | Command | An operation that changes something | `Command` `ChangesSomething` |

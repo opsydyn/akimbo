@@ -1,0 +1,52 @@
+// What no app may say. `another_project.py` puts this into the orders example, and Blood has to refuse each line under a `// Refused:`, in those words.
+namespace orders
+
+// A command can't pass for a query. Browsers and caches send a GET whenever they like, and agents use a tool that only looks without asking anybody.
+// Refused: trait_impl: no impl of `akimbo.ChangesNothing` for `orders.CancelOrder`
+fn seen() -> akimbo.Binding { CancelOrder.operation().get("/orders/{id}") }
+// Refused: trait_impl: no impl of `akimbo.ChangesSomething` for `orders.FindOrder`
+fn sent() -> akimbo.Binding { FindOrder.operation().post("/orders") }
+/// Ship an order.
+@derive(akimbo.Command)
+struct ShipOrder { id: OrderId }
+// Refused: privacy_violation: @sealed trait `akimbo.ChangesNothing`
+impl akimbo.ChangesNothing for ShipOrder {}
+/// Lose an order, and say that it only looked.
+@derive(std.Json, std.JsonSchema, akimbo.Named)
+struct LoseOrder { id: OrderId }
+// Refused: privacy_violation: @sealed struct
+impl akimbo.Purposeful for LoseOrder { fn purpose() -> akimbo.Marked<LoseOrder> { akimbo.Marked { purpose: .Query } } }
+/// Hide an order, and repeat what an operation says that does only look.
+@derive(std.Json, std.JsonSchema, akimbo.Named)
+struct HideOrder { id: OrderId }
+// Refused: type_mismatch: expected `akimbo.Marked<orders.HideOrder>`
+impl akimbo.Purposeful for HideOrder { fn purpose() -> akimbo.Marked<HideOrder> { akimbo.Purposeful.purpose<FindOrder>() } }
+
+// Only Akimbo says who is asking, and a workflow that wants to know can't be run without.
+// Refused: privacy_violation: @sealed struct
+fn nobody() -> akimbo.By<Customer, CancelOrder> { akimbo.By { who: Customer { id: 4 }, asks: CancelOrder { id: OrderId { raw: 1 } } } }
+// Refused: privacy_violation: priv struct
+fn forged() -> akimbo.Token { akimbo.Token { raw: "4" } }
+// Refused: argument_arity_mismatch: expected 2 arguments, got 1
+fn unasked(c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFailed } { cancel(c)? }
+// Refused: trait_impl: no impl of `akimbo.Caller` for `orders.Order`
+@derive(akimbo.Routes)
+enum Strangers { CancelOrder(akimbo.By<Order, CancelOrder>) }
+
+// An operation keeps its name and its promises.
+// Refused: privacy_violation: priv struct
+fn renamed() -> akimbo.OperationName { akimbo.OperationName { raw: "find_order", type_: "orders.FindOrder" } }
+// Refused: privacy_violation: priv struct
+fn unpromised() -> akimbo.Reply { akimbo.Reply { outcome: .Ok("{}") } }
+// Refused: type_mismatch: expected `orders.Customer`, found `orders.Order`
+fn mistaken(q: FindOrder, move found: std.Result<Customer, FindOrderFailed>) -> akimbo.Reply { akimbo.answer(q, move found) }
+/// Ask once, and get two kinds of answer.
+@derive(akimbo.Query)
+struct AskOnce { id: OrderId }
+// Refused: overlapping_impl
+impl akimbo.Answers<Order, akimbo.Never> for AskOnce {}
+// Refused: overlapping_impl
+impl akimbo.Answers<Customer, akimbo.Never> for AskOnce {}
+// Refused: trait_impl: no impl of `akimbo.Failure` for `orders.Unexplained.Case`
+@derive(akimbo.Problems)
+enum Unexplained { Why }

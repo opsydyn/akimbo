@@ -187,6 +187,40 @@ Whoever sent it hears what's wrong in plain words, with a pointer to each place,
 
 What only your domain can judge, such as whether something is an email address, you say yourself: see `registration` in `examples/accounts/app/wire.blood`.
 
+## When something breaks
+
+Some things are no caller's fault, such as a full disk. Answer with `akimbo.Reply.broken(why)`, and all they hear is "Internal Server Error". You hear why, on standard error:
+
+```text
+akimbo: close_room is broken: the badge reader is on fire
+```
+
+To keep it, or to search it, give your app a log. Blood has several. Add this to the `deps` in your `package.blood`, and run `blood pkg lock`:
+
+```rust
+Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
+```
+
+Then `main` provides one, like everything else. This one writes a line of JSON for each thing it hears:
+
+```rust
+pub fn main() needs { std.Log } fails { ... } {
+    provide { log.Stderr(log.Stderr.Config { format: .Json }), ..., akimbo.Server(API) } { akimbo.serve_alone(8096)? }
+}
+```
+
+```json
+{"ts":"2027-01-01T12:00:00Z","level":"error","kind":"event","target":"akimbo.http","msg":"close_room is broken","fields":{"operation":"close_room","why":"the badge reader is on fire"}}
+```
+
+- **`target` says where it came up:** `akimbo.http` for people, `akimbo.mcp` for agents, and `akimbo.keys` for the keys of a sign-in service. If those can't be fetched, that's a warning, because the ones you have stay good for a day. Everything else is an error.
+- **Any `std.Log` will do.** Blood also has `log.File` for a file, and `otel.http` for sending it to a service: see `blood guide telemetry`. We've only tried `log.Stderr`.
+- **Every `main` says `needs { std.Log }`,** with a log or without. If there's none, or yours doesn't take errors, Akimbo prints them instead. So nothing gets lost.
+- **We never add who asked, or what they sent.** The reason is the one you gave, so leave that out of it too.
+- **Why a server can't start is always printed.** Your app gets that as a failure too, so it can log it.
+
+**This is new on `main`.** Our last release, 0.1.2, always prints, and its `main` needs no log.
+
 ## Operations that wait
 
 While an operation waits for a database or a disk, `akimbo.serve_alone` answers nobody else. So give the server workers, which are threads that run your operations:
@@ -354,7 +388,7 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. With `A
 
 ## Work on Akimbo
 
-This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit, and fetches AWS-LC the first time. Both find the right Blood by themselves.
+This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit, and fetches AWS-LC and Blood's `log` the first time. Both find the right Blood by themselves.
 
 ## Look around
 

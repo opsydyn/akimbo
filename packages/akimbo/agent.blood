@@ -12,7 +12,7 @@ pub fn tools(c: Contract, era: mcp.Version.Era = .Modern) -> Vec<mcp.Tool> fails
             out.push(if op.answers_data(era) { tool.with_output_schema(mcp.JsonObject.from_value(op.output)?) } else { tool })
         } catch {
             // One bad tool stops all of them, so say which it is.
-            mcp.Error { kind, message } => fail mcp.Error { kind, message: op.complaint(message) }
+            mcp.Error { kind, message } => fail mcp.Error { kind, message: "${op.name.text()} is broken: ${message}" }
         }
     }
     out
@@ -50,11 +50,15 @@ priv fn rpc_error(status: u16, id: [u8], error: jsonrpc.RpcError) -> http.Respon
 /// For a message that nobody has read, or that doesn't say which request it is.
 priv const NO_ID: str = ""
 
-/// Something broke on our side. The log says what, and the agent only hears that it did.
-priv fn our_fault(id: [u8], why: str) -> http.Response needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln(why)
-    rpc_error(500, id, jsonrpc.RpcError.internal_error("Internal Server Error"))
+/// Something broke on our side. The app's own log says what, and the agent only hears that it did.
+priv fn our_fault(id: [u8]) -> http.Response { rpc_error(500, id, jsonrpc.RpcError.internal_error("Internal Server Error")) }
+/// The same, when it's no single operation that broke.
+priv fn no_answer(id: [u8], why: str) -> http.Response needs { std.Log, std.sys.Stdio } {
+    x_tell(AGENTS, .Error, "couldn't answer an agent", why)
+    our_fault(id)
 }
+/// Which part of us speaks, in the app's own log.
+priv const AGENTS: str = "akimbo.mcp"
 
 /// For a web page from a site we weren't told about. MCP wants a 403 for it.
 pub fn mcp_refusal() -> http.Response { rpc_error(403, NO_ID, jsonrpc.RpcError.invalid_request_msg("browser origins are not allowed")) }
@@ -66,7 +70,7 @@ pub fn mcp_no_room(req: http.Request) -> http.Response {
 }
 
 /// Whoever calls this has already turned strangers' web pages away.
-pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.Log, std.sys.Stdio } {
     match MediaType.of(req.header("content-type")) {
         .Json => ()
         .Unsaid => return rpc_error(400, NO_ID, jsonrpc.RpcError.invalid_request_msg(SAY_JSON.clone()))
@@ -90,10 +94,10 @@ pub fn mcp_response(contract: Contract, req: http.Request) -> http.Response need
 
 /// MCP wants a 401 or a 403 here, not a tool that failed: it's how a client knows to sign its user in, or to ask for more.
 priv struct Stopped { response: http.Response }
-priv fn admitted(op: Described, req: http.Request, id: [u8]) -> Asker needs { SignIn, std.sys.Stdio } fails { Stopped } {
+priv fn admitted(op: Described, req: http.Request, id: [u8]) -> Asker needs { SignIn, std.Log, std.sys.Stdio } fails { Stopped } {
     if op.access is .Anyone { return .Silent }
     if single_header(req, "Authorization") is .Twice { fail Stopped { response: rpc_error(400, id, jsonrpc.RpcError.invalid_request_msg(SAY_WHO_ONCE.clone())).with_header("WWW-Authenticate", SAID_TWICE) } }
-    let asker = op.asker(req.bearer()) catch { SignInDown { why } => fail Stopped { response: our_fault(id, op.complaint(why)) } }
+    let asker = op.asker(req.bearer()) catch { SignInDown { why } => { op.complain(AGENTS, why); fail Stopped { response: our_fault(id) } } }
     if op.turns_away(asker) is .Some(why) {
         let (status, says): (u16, str) = if why is .NotAllowed { (403, NOT_ALLOWED) } else { (401, NOT_SIGNED_IN) }
         fail Stopped { response: rpc_error(status, id, jsonrpc.RpcError.new(-32000, says)).with_header("WWW-Authenticate", op.challenge(asker, SignIn.home(), "/mcp")) }
@@ -104,7 +108,7 @@ priv fn admitted(op: Described, req: http.Request, id: [u8]) -> Asker needs { Si
 priv const BROKEN: str = "{\"type\":\"about:blank\",\"title\":\"Internal Server Error\"}"
 
 /// The operation's JSON, or the problem to tell the agent about.
-priv fn run_tool(op: Described, move asker: Asker, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api, std.sys.Stdio } {
+priv fn run_tool(op: Described, move asker: Asker, name: str, arguments: [u8]) -> std.Result<str, str> needs { Api, std.Log, std.sys.Stdio } {
     let reply = Api.call(Call { name, arguments, asker }) catch {
         Invalid { errors } => return .Err(Invalid { errors }.explain().closed())
         Refused.NotSignedIn => return .Err(Refused.NotSignedIn.explain().closed())
@@ -120,7 +124,7 @@ priv fn run_tool(op: Described, move asker: Asker, name: str, arguments: [u8]) -
         }
         .Broken { why } => why
     }
-    std.sys.Stdio.eprintln(op.complaint(why))
+    op.complain(AGENTS, why)
     .Err(BROKEN)
 }
 
@@ -209,7 +213,7 @@ priv fn status_of(answer: [u8], era: mcp.Version.Era) -> u16 {
 }
 
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
-priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.Log, std.sys.Stdio } {
     let request = match only_message(req.body_bytes()) {
         .Request { request } => request
         .Notification { .. } => {
@@ -250,6 +254,6 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
             let answer = frame.bytes.view_of()
             return rpc_response(status_of(answer, era), std.text.from_utf8_lossy(answer))
         }
-        our_fault(id, "akimbo: nothing answered an agent's request")
-    } catch { mcp.Error { message, .. } => our_fault(id, "akimbo: couldn't answer an agent: ${message}") }
+        no_answer(id, "Blood's `mcp` gave no answer")
+    } catch { mcp.Error { message, .. } => no_answer(id, message) }
 }

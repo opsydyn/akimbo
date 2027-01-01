@@ -41,7 +41,7 @@ test "every mistake is reported" {
 /// How many requests may wait for the storage at once.
 const WORKERS: u64 = 32
 
-pub fn main() -> u8 fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
+pub fn main() -> u8 needs { std.Log } fails { std.sys.IoError, http.RouteConflict, http.WorkerLimitExceeded } {
     provide { std.sys.Host } {
         if std.sys.Env.var("PRINT_FETCH") is .Some(_) {
             std.sys.Stdio.write_out(akimbo.fetch_client(API)) ?? ()

@@ -97,7 +97,7 @@ const API: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "store", versio
     ListFilms.operation().get("/films"),
 ], [])
 
-pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+pub fn main() needs { std.Log } fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, Store, akimbo.Server(API.documented()) } {
         akimbo.serve_alone(8096)?
     }
@@ -135,6 +135,7 @@ You get that on a single line. It's a whole API already, so what did you just wr
 - **`Route` names every operation, and `Store` answers them,** with a line for each.
 - **`API` is the table:** what can be asked, and where. The first list is for people over HTTP. The second is for agents, and still empty.
 - **`main` provides what the program needs,** and opens the store.
+- **`needs { std.Log }` is where a log would go.** Without one, this terminal tells you why if something breaks on your side.
 
 You've also seen `fails` and `?`. They're about what can go wrong, and that's step 2.
 
@@ -599,6 +600,7 @@ And when you need it, the README has:
 |---|---|
 | Use a real sign-in service | [Who may ask](../README.md#who-may-ask) |
 | Keep things in a database, without anyone waiting | [Operations that wait](../README.md#operations-that-wait) |
+| Keep or search what went wrong on your side | [When something breaks](../README.md#when-something-breaks) |
 | Let a web page use your API | [Web pages](../README.md#web-pages) |
 | See what would break your callers | [Change it safely](../README.md#change-it-safely) |
 | Turn a request that failed into a test | [Turn a failed request into a test](../README.md#turn-a-failed-request-into-a-test) |

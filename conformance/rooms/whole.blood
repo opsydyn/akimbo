@@ -25,12 +25,12 @@ layer Counts: akimbo.Api {
         }
     }
 }
-priv fn heard(method: http.Method, path: str, body: str) -> str needs { std.sys.Stdio } {
+priv fn heard(method: http.Method, path: str, body: str) -> str needs { std.Log, std.sys.Stdio } {
     provide { Counts, akimbo.Server(API.documented()) } { std.text.from_utf8_lossy(http.call(method, path, "Content-Type: application/json\r\n", body).body.as_bytes()) }
 }
 
 test "each arrives as it was sent" {
-    provide { std.sys.Stdio.Null } {
+    provide { rooms.Hush } {
         assert heard(.Query, "/busy", "\"ThisWeek\"") == "{\"id\":7}"
         assert heard(.Query, "/found", "\"All\"") == "{\"id\":0}" && heard(.Query, "/found", "{\"Near\":{\"place\":\"Rome\"}}") == "{\"id\":4}"
         assert heard(.Post, "/followed", "12") == "{\"id\":12}"
@@ -42,7 +42,7 @@ test "each arrives as it was sent" {
 }
 
 test "what's wrong with it is told in the same way" {
-    provide { std.sys.Stdio.Null } {
+    provide { rooms.Hush } {
         for (method, path, body, told) in [
             (http.Method.Query, "/busy", "\"Never\"", "[{\"detail\":\"must be Today or ThisWeek\",\"pointer\":\"#\"}]")
             (http.Method.Query, "/found", "{\"Far\":{}}", "[{\"detail\":\"must be All, or an object with only `Near`\",\"pointer\":\"#\"}]")
@@ -85,7 +85,7 @@ test "both clients take all of it, and send it as it is" {
 }
 
 test "our page has one box for it, and offers what there is to pick from" {
-    provide { std.sys.Stdio.Null } {
+    provide { rooms.Hush } {
         let page = heard(.Get, "/docs", "")
         for line in [
             "<label for=\"how_busy-which\">Which one</label><select id=\"how_busy-which\" data-fills=\"how_busy-all\"><option value=\"&quot;Today&quot;\">&quot;Today&quot;</option><option value=\"&quot;ThisWeek&quot;\">&quot;ThisWeek&quot;</option></select>"

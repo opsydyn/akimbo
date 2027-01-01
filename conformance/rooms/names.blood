@@ -26,12 +26,12 @@ layer Empty: akimbo.Api {
         }
     }
 }
-priv fn heard(method: http.Method, path: str, headers: str, body: str) -> str needs { std.sys.Stdio } {
+priv fn heard(method: http.Method, path: str, headers: str, body: str) -> str needs { std.Log, std.sys.Stdio } {
     provide { Empty, akimbo.Server(API) } { std.text.from_utf8_lossy(http.call(method, path, headers, body).body.as_bytes()) }
 }
 
 test "capitals in a row are one word, for people and for agents" {
-    provide { std.sys.Stdio.Null } {
+    provide { rooms.Hush } {
         let names: Vec<str> = Vec.new()
         for op in API.contract().operations() { names.push(op.name.text()) }
         assert names == ["find_sku", "list_skus"]

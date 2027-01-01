@@ -18,13 +18,13 @@ test "a signature we can't check is our own fault, and our log says what to do" 
     let (head, body) = ("Authorization: Bearer ${SIGNED}\r\n${JSON}", "{\"why\":\"a leak\"}")
     let (agents_head, call) = tool_request(SIGNED, "close_room", "{\"room\":\"blue\",\"why\":\"a leak\"}", "")
     // It's a good token, for whoever can tell.
-    provide { std.sys.Stdio.Null, std.sys.Clock.Fixed, akimbo.Unaudited, Rooms, akimbo.Jwt(home, keys), akimbo.Guarded(API) } {
+    provide { Hush, std.sys.Clock.Fixed, akimbo.Unaudited, Rooms, akimbo.Jwt(home, keys), akimbo.Guarded(API) } {
         assert http.call(.Post, "/rooms/blue/close", head, body).status == 200 && http.call(.Post, "/mcp", agents_head, call).status == 200
     }
     // Blood's own, without ours on top of it, only knows EdDSA. Each door writes to a log of its own here, so neither can hide behind the other.
     for (path, head, body) in [("/rooms/blue/close", head, body), ("/mcp", agents_head, call)] {
-        provide { std.sys.Stdio.Capture, std.sys.Clock.Fixed, crypto.Unaudited, Rooms, akimbo.Jwt(home, keys), akimbo.Guarded(API) } { assert blames_us(path, head, body)? }
-        provide { std.sys.Stdio.Capture, std.sys.Clock.Fixed, crypto.Unaudited, Rooms, akimbo.SignedBy(home), akimbo.Guarded(API) } {
+        provide { std.Log.Null, std.sys.Stdio.Capture, std.sys.Clock.Fixed, crypto.Unaudited, Rooms, akimbo.Jwt(home, keys), akimbo.Guarded(API) } { assert blames_us(path, head, body)? }
+        provide { std.Log.Null, std.sys.Stdio.Capture, std.sys.Clock.Fixed, crypto.Unaudited, Rooms, akimbo.SignedBy(home), akimbo.Guarded(API) } {
             akimbo.Keyring.got(keys, 0)
             assert blames_us(path, head, body)?
         }

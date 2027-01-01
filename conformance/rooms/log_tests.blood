@@ -1,0 +1,64 @@
+/// What an app hears in its own log, if it has one. No caller hears any of it.
+namespace rooms
+
+/// Takes every call, and can't do a thing with it.
+priv layer OnFire: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("the wall is on fire") } }
+
+/// What's in the log, one line for each: who says it, how bad it is, what, and what to search by.
+priv fn heard() -> Vec<str> needs { std.sim.Log } {
+    std.sim.Log.records().map({ each =>
+        let line = "${each.target} ${each.level.as_str()} ${each.msg}"
+        for field in each.fields { if field.value is .Str(text) { line.push(" ${field.key}=[${text}]") } }
+        line
+    })
+}
+
+test "what goes wrong is in the app's own log, and nowhere else" {
+    let give = "{\"room\":\"blue\",\"why\":\"a leak\"}"
+    // "unlucky" is a token that nobody can check.
+    for (token, why) in [("staff", "the wall is on fire"), ("unlucky", "the badge reader is on fire")] {
+        let (quick_head, quick) = tool_request(token, "close_room", give, "")
+        // Anything in `_meta` sends the call down the longer path.
+        let (long_head, long) = tool_request(token, "close_room", give, ",\"x.io/other\":1")
+        for (from, path, head, body) in [("akimbo.http", "/rooms/blue/close", "Authorization: Bearer ${token}\r\n${JSON}", "{\"why\":\"a leak\"}"), ("akimbo.mcp", "/mcp", quick_head, quick), ("akimbo.mcp", "/mcp", long_head, long)] {
+            provide { std.Log.Sim, std.sys.Stdio.Capture, OnFire, Badges, akimbo.Guarded(API) } {
+                let answer = http.call(.Post, path, head, body)
+                assert heard() == ["${from} error close_room is broken operation=[close_room] why=[${why}]"]
+                assert answer.status is 500 | 200 && !std.text.from_utf8_lossy(answer.body.as_bytes()).contains("fire")
+                assert std.sys.Stdio.Capture.stderr_text()? == ""
+            }
+        }
+    }
+}
+
+test "a caller's own mistake isn't in the log" {
+    provide { std.Log.Sim, std.sys.Stdio.Capture } {
+        assert close("Bearer staff", JSON, "{\"why\":3}").starts_with("400 ") && close("", JSON, "{\"why\":3}").starts_with("401 ") && ask(.Delete, "/bookings/404", "").starts_with("404 ")
+        assert call_tool("close_room", "{\"room\":\"blue\"}", "").starts_with("401 ") && call_tool("no_such_tool", "{}", "").starts_with("200 ")
+        assert std.sim.Log.len() == 0 && std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
+/// Say how busy the rooms were. It takes a single word, and MCP wants an object.
+@derive(Copy, akimbo.Query)
+enum HowBusy { Today, ThisWeek }
+impl akimbo.Answers<Vec<str>, akimbo.Never> for HowBusy {}
+@derive(akimbo.Routes)
+enum WithOneBad { ListRooms(ListRooms), HowBusy(HowBusy) }
+/// Answers agents from a contract that nobody checked. A table would refuse this one, but the next surprise may be one it can't see.
+layer Unchecked: http.App needs { akimbo.Api, std.Log, std.sys.Stdio } {
+    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Post, akimbo.MCP_PATH, 0)? }
+    fn handle(mut req: http.Request) -> http.Response {
+        let contract = akimbo.Contract.of<WithOneBad>(ME, [ListRooms.operation().tool(), HowBusy.operation().tool()])
+        provide { akimbo.Nobody } { akimbo.mcp_response(contract, req) }
+    }
+}
+
+test "when the agents' own side breaks, the log says where and why, and the agent isn't told" {
+    let (head, body) = tool_request("", "list_rooms", "{}", ",\"x.io/other\":1")
+    provide { std.Log.Sim, std.sys.Stdio.Capture, Rooms, Unchecked } {
+        let r = http.call(.Post, "/mcp", head, body)
+        assert r.status == 500 && std.text.from_utf8_lossy(r.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"},\"id\":1}"
+        assert heard() == ["akimbo.mcp error couldn't answer an agent why=[how_busy is broken: schema must declare top-level \"type\": \"object\"]"] && std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}

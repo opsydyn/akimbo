@@ -11,7 +11,7 @@ pub fn Token.lent(t: Token) -> view str from { t } { t.raw }
 @derive(Eq, Show)
 pub struct Claims { pub subject: str, pub scopes: Vec<str> }
 
-/// We couldn't find out. `why` goes to our own log, and the caller hears that it's our fault, not theirs.
+/// We couldn't find out. `why` goes to the app's own log, and the caller hears that it's our fault, not theirs.
 pub struct SignInDown { pub why: str }
 
 /// The app's way of checking a token. `None` means it's no good: made up, expired, or meant for someone else.

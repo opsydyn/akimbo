@@ -53,12 +53,12 @@ layer Looks: akimbo.Api {
         akimbo.always(q, Many { id: q.id, some: q.share, paint: q.paint, ..many })
     }
 }
-priv fn look(path: str) -> str needs { std.sys.Stdio } {
+priv fn look(path: str) -> str needs { std.Log, std.sys.Stdio } {
     provide { Looks, akimbo.Server(API) } { std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) }
 }
 
 test "a URL can hold them" {
-    provide { std.sys.Stdio.Null } {
+    provide { rooms.Hush } {
         assert look("/look/3?share=9&paint=Red").starts_with("{\"id\":3,\"share\":5,\"code\":null,\"some\":9,\"paint\":\"Red\"")
         assert look("/look/3?share=101").contains("/problems/invalid") && look("/look/x").contains("/problems/invalid")
     }

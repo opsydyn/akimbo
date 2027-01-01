@@ -84,7 +84,7 @@ layer InMemory: LoadAccount {
 }
 layer OneEmail: CheckEmail { fn is_taken(email: str) -> bool { email == "ada@x.io" } }
 
-pub fn main() fails { std.sys.IoError, http.RouteConflict } {
+pub fn main() needs { std.Log } fails { std.sys.IoError, http.RouteConflict } {
     provide { std.sys.Host, InMemory, OneEmail, Accounts, akimbo.Server(API) } {
         if std.sys.Env.var("PRINT_EFFECT") is .Some(_) {
             std.sys.Stdio.write_out(akimbo.effect_client(API))?

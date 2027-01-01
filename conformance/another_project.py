@@ -2,7 +2,7 @@
 
 Blood lets a package that was fetched do less than one in the same workspace. It may not call `dbg`, for one, or choose where output goes. Nothing else we run would notice.
 
-There are three projects. `store` is what the README's steps lead to, and is left built for ./check to start and ask. `apps` holds every app we have, without the framework. That one also hears every lie in conformance/lies, and has to refuse them all. `awslc` is our app for the sign-in tests, changed over to AWS-LC as the README says, and is left built too. Only there may C code run: our own workspace doesn't allow it.
+There are three projects. `store` is what the README's steps lead to, and is left built for ./check to start and ask. `apps` holds every app we have, without the framework. That one also hears every lie in conformance/lies, and has to refuse them all. `awslc` is our app for the sign-in tests, changed over to AWS-LC and given a log as the README says, and is left built too. Only there may C code run: our own workspace doesn't allow it.
 
 The README's steps name our last release and the Blood it's for, also when we use a newer Blood ourselves. What we try here is the framework as it is now, under that name.
 
@@ -104,16 +104,18 @@ def with_every_app(akimbo):
 
 
 def with_awslc(akimbo):
-    """`rooms` in a project of its own, with the lines and the names that the README gives for AWS-LC."""
-    # Our lock doesn't know AWS-LC. So what Blood wrote down about it last time comes along, or it would ask GitHub every time.
+    """`rooms` in a project of its own, with the lines and the names that the README gives for AWS-LC, and for a log."""
+    # Our lock knows neither. So what Blood wrote down about them last time comes along, or it would ask GitHub every time.
     last = HERE / "awslc/package.lock"
-    known = re.findall(r'    LockedDep \{\n      name: "\w+\.awslc"\n.*?\n    \}\n', last.read_text(), re.S) if last.exists() else []
+    known = re.findall(r'    LockedDep \{\n      name: "(?:\w+\.awslc|log)"\n.*?\n    \}\n', last.read_text(), re.S) if last.exists() else []
     awslc = empty("awslc")
     (awslc / "package.lock").write_text((awslc / "package.lock").read_text().replace("  deps: [\n", "  deps: [\n" + "".join(known), 1))
     rooms = awslc / "conformance/rooms"
     shutil.copytree(ROOT / "conformance/rooms", rooms)
     (awslc / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", 'members: ["conformance/rooms"]', WORKSPACE))
     allowed = only("the lines that allow AWS-LC", r'```rust\n((?:Dep \{ name: "\w+\.awslc"[^\n]*\n)+)```', README)
+    allowed += only("the line that allows Blood's log", r'```rust\n(Dep \{ name: "log"[^\n]*\n)```', README)
+    its_log = only("what an app with a log provides", r"\n    provide \{ (log\.\w+\(.*?\)), \.\.\.,", README)
     shown = only("what an app provides with Blood's own cryptography", r"\n(provide \{ akimbo\.Unaudited[^\n]*)\n", README)
     manifest, main = rooms / "package.blood", rooms / "main.blood"
     if only("the line for Blood's own TLS", r'```rust\n(Dep \{ name: "tls"[^\n]*)\n```', README) not in manifest.read_text(): sys.exit("The README and conformance/rooms list `tls` differently.")
@@ -124,7 +126,9 @@ def with_awslc(akimbo):
         app, shown = app.replace(ours, theirs), shown.replace(ours, theirs)
     if "Unaudited" in app: sys.exit("The README doesn't say what to provide instead of everything Unaudited in conformance/rooms.")
     if f"\n{shown}\n" not in README: sys.exit(f"The README should also show the app with AWS-LC:\n{shown}")
-    main.write_text(app)
+    signs_in = "provide { std.sys.Host, Rooms, Badges,"
+    if app.count(signs_in) != 1: sys.exit(f"conformance/rooms should have `{signs_in}` once, for the README's log to go in.")
+    main.write_text(app.replace(signs_in, f"provide {{ std.sys.Host, {its_log}, Rooms, Badges,"))
     return awslc
 
 
@@ -162,7 +166,7 @@ if "--published" in sys.argv: as_somebody_who_starts_today(); sys.exit(print("An
 manifest = manifest.replace(address, publish(tag)).replace(f'toolchain: "{its_blood}"', f'toolchain: "{our_blood}"')
 akimbo = only("Akimbo as a dependency", r'Dep \{ name: "akimbo", source: \.Git \{[^}]*\}[^}]*\}', manifest)
 awslc, builds = with_awslc(akimbo), ("build", "rooms.main", "-o", "rooms")
-if "--awslc" in sys.argv: blood(awslc, "pkg", "lock"); blood(awslc, *builds); sys.exit(print("Another project, with AWS-LC: built"))
+if "--awslc" in sys.argv: blood(awslc, "pkg", "lock"); blood(awslc, *builds); sys.exit(print("Another project, with AWS-LC and a log: built"))
 store, apps = as_the_readme_says(manifest, app, change), with_every_app(akimbo)
 # One after the other, because they share a cache.
 for each in (store, apps, awslc): blood(each, "pkg", "lock")

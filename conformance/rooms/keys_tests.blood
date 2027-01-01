@@ -37,7 +37,7 @@ priv fn looked(times: u64) -> bool needs { Looks, std.sys.Clock, std.tasks.Tasks
 }
 // In made-up time, so waiting costs nothing and can't be too short.
 test "keys are watched over for as long as the servers run, and no longer" {
-    provide { std.tasks.SimClock, std.tasks.Tasks.Deterministic, std.sys.Stdio.Null, http.Client.Stub(.empty()), Counts } {
+    provide { std.tasks.SimClock, std.tasks.Tasks.Deterministic, Hush, http.Client.Stub(.empty()), Counts } {
         assert akimbo.with_fresh_keys(|| looked(2))
         let after = Looks.looks()
         std.tasks.sleep(std.time.millis(600))?
@@ -54,13 +54,22 @@ priv layer Wants(service: str): akimbo.Keyring, Looks {
     fn issuer() -> str { service.clone() }
     fn looks() -> u64 { count.with_mutex { mut n => n } }
 }
+test "the app's log hears which service won't give us its keys" {
+    provide { std.Log.Sim, std.sys.Stdio.Capture, std.sys.Clock.Fixed, http.Client.Stub(.empty()), Wants("https://login.example.com") } {
+        http.ClientStubCtrl.on_get("/.well-known/openid-configuration", 503, "")
+        akimbo.freshen()
+        assert heard() == ["akimbo.keys warn couldn't refresh the sign-in keys issuer=[https://login.example.com] why=[CantFetch.Answered { url: https://login.example.com/.well-known/openid-configuration, status: 503 }]"]
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+    }
+}
+
 test "a question we cut short ourselves isn't the service's fault" {
     provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Disabled, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         // It takes the question and never answers.
         let hangs = http.listen_on(http.LOOPBACK, 0)?
         defer std.sys.Net.close_quiet(move hangs)
         let service = "http://127.0.0.1:${std.sys.Net.local_port(hangs)?}"
-        provide { std.sys.Stdio.Capture, Wants(service) } {
+        provide { std.Log.Null, std.sys.Stdio.Capture, Wants(service) } {
             assert akimbo.with_fresh_keys(|| looked(1))
             assert std.sys.Stdio.Capture.stderr_text()? == ""
         }

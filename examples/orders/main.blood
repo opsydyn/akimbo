@@ -137,7 +137,7 @@ layer TwoSessions: akimbo.SignIn {
 }
 
 /// Set `RECORD_TO` to a folder, and every answered call is recorded there.
-pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict } {
+pub fn main() needs { std.Log } fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict } {
     provide { std.sys.Host, TwoOrders, TwoSessions } {
         if std.sys.Env.var("RECORD_TO") is .Some(folder) {
             provide { akimbo.Folder(folder), RecordedOrders, akimbo.Guarded(API.documented()) } { return akimbo.serve_alone(8096)? }

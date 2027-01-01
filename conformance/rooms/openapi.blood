@@ -81,8 +81,8 @@ const TAKEN: akimbo.Table = akimbo.table<Route>(akimbo.App { name: "notes", vers
 layer Nothing: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("nothing here") } }
 
 test "an operation at /docs keeps it, and the server won't start with two" {
-    provide { std.sys.Stdio.Null, Nothing, akimbo.Server(TAKEN) } { assert (try http.compile_app()).is_ok() }
-    provide { std.sys.Stdio.Null, Nothing, akimbo.Server(TAKEN.documented()) } { assert (try http.compile_app()).is_err() }
+    provide { rooms.Hush, Nothing, akimbo.Server(TAKEN) } { assert (try http.compile_app()).is_ok() }
+    provide { rooms.Hush, Nothing, akimbo.Server(TAKEN.documented()) } { assert (try http.compile_app()).is_err() }
 }
 
 test "the access list names every scope" {

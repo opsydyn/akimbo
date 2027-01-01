@@ -88,7 +88,7 @@ priv fn text_at_url(url: str) -> str needs { http.Client } fails { CantFetch } {
 }
 
 /// One look at whether we need newer keys, and one try at getting them.
-pub fn freshen() needs { Keyring, http.Client, std.sys.Clock, std.sys.Stdio } {
+pub fn freshen() needs { Keyring, http.Client, std.Log, std.sys.Clock, std.sys.Stdio } {
     if !Keyring.is_due(seconds()) { return }
     // Missed until we hear otherwise, so whoever comes meanwhile is told the truth.
     Keyring.missed(seconds())
@@ -97,14 +97,14 @@ pub fn freshen() needs { Keyring, http.Client, std.sys.Clock, std.sys.Stdio } {
         .Err(why) => {
             // Told to stop, for instance because the port is taken. That's not the service's fault.
             if std.tasks.scope_cancelled() { return }
-            // Part of this comes from outside. Encoded, it can't pretend to be more than one line.
-            std.sys.Stdio.eprintln("akimbo: couldn't refresh the sign-in keys: ${std.json.encode("${why}")}")
+            // A warning, because the keys we have stay good for a day.
+            x_tell("akimbo.keys", .Warn, "couldn't refresh the sign-in keys", "${why}", [.Str("issuer", Keyring.issuer())])
         }
     }
 }
 
 /// Serves like `serve_alone`, and keeps the keys of `SignedBy` fresh meanwhile. Only the task in the background waits for the service.
-pub fn serve(port: u16, options: http.ServeOptions = http.ServeOptions {}) needs { http.App, Keyring, http.Client, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, http.RouteConflict } {
+pub fn serve(port: u16, options: http.ServeOptions = http.ServeOptions {}) needs { http.App, Keyring, http.Client, std.Log, std.tasks.Tasks, std.sys.Clock, std.sys.Net, std.sys.Poll, std.sys.Stdio } fails { std.sys.IoError, http.RouteConflict } {
     scope {
         let watching = fork { watch_over_keys() }
         defer watching.cancel()
@@ -118,14 +118,14 @@ pub fn serve(port: u16, options: http.ServeOptions = http.ServeOptions {}) needs
 /// Keeps the keys of `SignedBy` fresh for as long as `run` takes, and gives back what it gave. For whatever serves the app: `akimbo.with_fresh_keys(|| akimbo.serve_with_workers(8096, 32)?)`
 // `run` stays on this thread. Without `@inline`, Blood takes it for one that doesn't, and refuses `http.App` in it.
 @inline
-pub fn with_fresh_keys<T>(run: || -> T from {} fails E) -> T needs { Keyring, http.Client, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio } fails E {
+pub fn with_fresh_keys<T>(run: || -> T from {} fails E) -> T needs { Keyring, http.Client, std.Log, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio } fails E {
     scope {
         let watching = fork { watch_over_keys() }
         defer watching.cancel()
         run()?
     }
 }
-priv fn watch_over_keys() needs { Keyring, http.Client, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio } {
+priv fn watch_over_keys() needs { Keyring, http.Client, std.Log, std.tasks.Tasks, std.sys.Clock, std.sys.Stdio } {
     loop {
         freshen()
         std.tasks.sleep(std.time.millis(250)) catch { std.tasks.Cancelled { .. } => break }

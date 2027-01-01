@@ -26,6 +26,7 @@ Add a row when you start, and take it out when it's done. More than one of us pu
 What changes for somebody who has an app goes here first, and into `CHANGELOG.md` with the release.
 
 - **An app with `akimbo.SignedBy` or `akimbo.Jwt` names its cryptography.** To keep what it has, add `akimbo.Unaudited` to what `main` provides. Or choose AWS-LC: see "Choose your cryptography" in the README. Until then Blood says that the layer "needs `crypto.Crypto`, which nothing provides here". A test that calls `akimbo.claims_in` needs the same. Callers won't notice. Then the README can stop saying that this is new on `main`.
+- **Every `main` says `needs { std.Log }`,** as in `pub fn main() needs { std.Log } fails { ... }`. So does a function of your own that serves a `Door`. A test that provides `akimbo.Server` or `akimbo.Guarded` also provides `std.Log.Null`. Until then Blood says that the layer "needs `std.Log`, which nothing provides here". Whoever reads what's printed will see that each line starts with `akimbo: ` now. Callers won't notice. To keep what went wrong, see "When something breaks" in the README, which can then stop saying that this is new on `main`.
 
 ## Try it by hand
 
@@ -95,6 +96,7 @@ These are gaps in what we know, not known faults:
 - **A sign-in service where people sign in.** The only real one whose tokens we've checked is GitHub's, which vouches for CI runs: `conformance/real_token.py`, since 31 December 2026. Its tokens are signed with RS256 and carry no scopes. So nobody has tried a real token with a scope, or one signed with ES256 or EdDSA.
 - **Claude calling a tool, or signing in.** Claude Code 2.1.329 connects to `rooms` and lists its tools, tried on 30 December 2026. The rest is only tested with the official TypeScript client.
 - **AWS-LC on Windows,** or on Linux with an Arm processor. We've tried it on a Mac with Apple's chip, and CI tries it on Linux with an Intel or AMD one.
+- **A log that writes to a file, or sends to a service.** Of Blood's own, we've only tried `log.Stderr`.
 - **QUERY through a proxy,** or on Azure Functions.
 
 ## On a Mac

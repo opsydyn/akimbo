@@ -12,13 +12,20 @@ Akimbo is a prototype, so don't put anything real in your store yet.
 
 ## Before you open
 
-Let Blood make you a small program to start from:
+This release of Akimbo is for Blood 0.0.28. Fetch that one, even if yours is newer, and have your terminal use it:
+
+```sh
+blood toolchain install 0.0.28
+export BLOOD_TOOLCHAIN=0.0.28
+```
+
+Let it make you a small program to start from:
 
 ```sh
 blood new store && cd store
 ```
 
-Open a second terminal in that folder too. The first one is for the store, and the other is to ask it things.
+Open a second terminal in that folder too, and give it the line with `export` as well. The first one is for the store, and the other is to ask it things.
 
 Make this your `package.blood`:
 
@@ -97,7 +104,7 @@ pub fn main() fails { std.sys.IoError, http.RouteConflict } {
 }
 ```
 
-Fetch Akimbo, and open the store. If Blood asks to fetch another version of itself first, say yes: it wants the one named in `package.blood`.
+Fetch Akimbo, and open the store:
 
 ```sh
 blood pkg lock
@@ -598,6 +605,7 @@ And when you need it, the README has:
 
 ## When something goes wrong
 
+- **`older than the minimum allowed checkout pin`:** this terminal doesn't know which Blood to use yet. Give it the line with `export` from [the beginning](#before-you-open).
 - **`` no arm matches `RentFilm` ``:** `Route` has an operation that `Store` doesn't answer yet.
 - **`` layer `store.Store` needs `store.Films` ``:** nothing provides it. Add its layer to the others in `main`.
 - **`assertion_failed (store:store.API)`:** the table doesn't fit your types. For example, a path says `{number}` where the field is called `id`, or an operation is in `Route` but in neither list. Blood can't say what's wrong, but a test can. Put this in a new file, `table_tests.blood`, with your own two lists in it, and run `blood test`:

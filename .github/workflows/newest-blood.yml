@@ -1,5 +1,5 @@
 name: Newest Blood
-# The whole check, every morning, with Blood's latest release instead of the one we're pinned to. It may fail, and nothing waits for it.
+# Every morning, with Blood's latest release: does Akimbo work with it, and can somebody who starts today follow our steps? It may fail, and nothing waits for it.
 on:
   schedule: [{ cron: "23 5 * * *" }]
   workflow_dispatch:
@@ -8,6 +8,7 @@ on:
 permissions:
   contents: read
 jobs:
+  # The whole check, with the latest release instead of the one we're pinned to.
   newest-blood:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -19,3 +20,19 @@ jobs:
         with: { node-version: 22 }
       - run: ./setup --newest
       - run: ./check
+  # The README's steps and the guide, with our last release. Blood's own page gives people its latest one, and ours has to work from there.
+  newcomer:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Get TypeScript, to see what an editor would say
+        run: for client in effect fetch; do (cd "clients/$client" && npm ci --no-fund --no-audit); done
+      - name: Install Blood, as its own page says
+        run: |
+          curl -fsSL https://blood-lang.org/install.sh | sh
+          echo "$HOME/.blood/bin" >> "$GITHUB_PATH"
+      - run: blood --version && python3 conformance/another_project.py --published
+      - run: python3 conformance/guide.py --published

@@ -4,6 +4,8 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 export PATH="$HOME/.blood/bin:$PATH" NO_PROXY=127.0.0.1 no_proxy=127.0.0.1
+# The Blood that we're pinned to, whichever this machine uses. A newer one refuses our workspace unless it's told.
+BLOOD_TOOLCHAIN=$(sed -n 's/.*toolchain: "\(.*\)".*/\1/p' workspace.blood); export BLOOD_TOOLCHAIN
 UPDATE=${1:-}
 APP=$PWD/build/accounts
 mkdir -p build

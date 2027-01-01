@@ -37,7 +37,14 @@ If you want, your API also gets a page where people can read it and try it, over
 
 [The guide](docs/guide.md) takes you there step by step, and explains what you write. This is the short way, with an app that's already finished.
 
-You need [Blood](https://github.com/anomalyco/blood#get-started) and what it asks for: the Xcode Command Line Tools on a Mac, or Clang 16 or newer on Linux. Begin with our smallest app, under a name of your own:
+You need [Blood](https://github.com/anomalyco/blood#get-started) and what it asks for: the Xcode Command Line Tools on a Mac, or Clang 16 or newer on Linux. This release of Akimbo is for Blood 0.0.28, so fetch that one, even if yours is newer, and have your terminal use it:
+
+```sh
+blood toolchain install 0.0.28
+export BLOOD_TOOLCHAIN=0.0.28
+```
+
+Begin with our smallest app, under a name of your own:
 
 ```sh
 blood new store && cd store
@@ -77,9 +84,9 @@ curl http://127.0.0.1:8096/accounts/1
 ```
 
 - **You get a release, not the newest commit.** [CHANGELOG.md](CHANGELOG.md) says what's in it, and what to know first. The rest of this page is about `main`, which may be ahead: [the release has a page of its own](https://github.com/opsydyn/akimbo/blob/v0.1.1/README.md).
-- **For a newer one,** change the tag, and `toolchain` to the Blood it's for. Then run `blood pkg update`.
+- **For a newer one,** change the tag, and `toolchain` to the Blood it's for. Run the first two commands for that Blood, and then `blood pkg update`.
 - **Blood asks you what each package may touch.** Nearly all of this is what its own `http` needs. Akimbo adds `.Stdio`, to say that a port is taken, for example.
-- **`toolchain` is the Blood this release is tested with.** If yours is another, it offers to fetch this one.
+- **Each release is for one version of Blood,** because Blood changes quickly. `toolchain` says which. A newer Blood refuses to work on an app for an older one, unless the terminal has that `export`. So give it to every new terminal.
 - **If you list `tls` yourself,** as an app with a sign-in service does, leave out the last grant. Blood wants to hear it only once.
 - **In a workspace,** `toolchain` and `grants` go into `workspace.blood`.
 
@@ -283,10 +290,12 @@ provide { ..., akimbo.Server(API.open_to(sites)) } { akimbo.serve_alone(8096)? }
 
 ## Try the examples
 
-Blood is all you need for this too:
+Blood is all you need for this too, in the version that `main` is for:
 
 ```sh
 git clone https://github.com/opsydyn/akimbo.git && cd akimbo
+blood toolchain install 0.0.28
+export BLOOD_TOOLCHAIN=0.0.28
 blood pkg fetch
 blood run accounts.main
 ```
@@ -304,7 +313,7 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. With `A
 
 ## Work on Akimbo
 
-This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit.
+This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit. Both find the right Blood by themselves.
 
 ## Look around
 

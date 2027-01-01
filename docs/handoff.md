@@ -1,13 +1,15 @@
 # Where things stand
 
-For whoever picks this up next, a person or an agent. Updated on 31 December 2026. When something here stops being true, change it or take it out.
+For whoever picks this up next, a person or an agent. Updated on 1 January 2027. When something here stops being true, change it or take it out.
 
 Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and `roadmap.md` for what's next.
 
 ## State
 
 - `main` passes `./check` in CI on GitHub (Ubuntu 24.04, about six minutes). On a Mac it passes too, but five of its scripts need npm packages and haven't run there: the official MCP client, its sign-in, the OpenAPI validator, and two of the pages in a browser. One test runs only in CI, in a job of its own: `conformance/real_token.py` needs a token that GitHub gives to nobody else.
-- Every morning, a run called "Newest Blood" tries `main` with Blood's latest release. If it's red, that release breaks something here, and `main` itself is fine. "A newer Blood" in `monorepo-plan.md` says what to do.
+- Every morning, a run called "Newest Blood" does two things with Blood's latest release. "A newer Blood" in `monorepo-plan.md` says what to do about either.
+  - `newest-blood` tries `main` with it. If that's red, the release breaks something here, and `main` itself is fine. It's been red since Blood 0.0.29, which replaced a setting that `jwt.blood` uses.
+  - `newcomer` follows the README's steps and the guide, with our last release. If that's red, nobody new gets in.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
 - `v0.1.1` is the latest release, for Blood 0.0.28. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
 
@@ -21,7 +23,7 @@ Add a row when you start, and take it out when it's done. More than one of us pu
 
 ## Try it by hand
 
-With Blood installed, this is enough. It's the smallest app:
+With Blood installed, and [our version of it in use](../README.md#try-the-examples), this is enough. It's the smallest app:
 
 ```sh
 blood pkg fetch
@@ -71,6 +73,7 @@ blood build rooms.main -o build/rooms && ./build/rooms
 - **`blood pkg add` alone doesn't do it.** Akimbo needs permissions that only your own project can give, so people paste a whole `package.blood`.
 - **A fetched package may do less than ours do here.** Blood refuses `dbg` in one, and any layer that touches the host. That goes for its tests too, unless their file is called `*_tests.blood`. Until 31 December 2026 this stopped `blood check` in everybody else's project, and every test that replays a recording. We only noticed when we tried.
 - **The README's steps name our last release,** not `main`. Leave them alone until the next one.
+- **They also say which Blood to use.** From 0.0.29 on, it refuses a project that's pinned to an older one. So on the evening of 31 December 2026 our steps stopped working for everybody who had just installed Blood. Nothing of ours noticed, because every check ran with the pinned one. `python3 conformance/another_project.py --published`, and then `guide.py` with the same option, now follow them with the Blood that's installed and the release from GitHub.
 - **To see what somebody else sees,** run the script and look in `build/another_project/store`.
 - **The guide goes on from there.** `conformance/guide.py` builds its video store in that same project, one step after another, and stops where the guide promises something that isn't so. It needs the other script to have run first. To see the store by itself, run `blood run store.main`.
 

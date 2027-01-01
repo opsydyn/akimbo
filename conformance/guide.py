@@ -1,17 +1,20 @@
 """Follows docs/guide.md to the letter, as a newcomer would: adds its code, runs its commands, and compares what comes back with what it says.
 
-It starts from the project that conformance/another_project.py has just made from the README, because both give the same package.blood. What it ends with is examples/store.
+It starts from the project that conformance/another_project.py has just made from the README, because both begin the same way. What it ends with is examples/store.
+
+After another_project.py --published, give this --published too. It then uses the Blood that the guide asks for, and fetches Effect from npm.
 
 --update writes that example anew. --pictures takes the pictures anew, for when our page looks different."""
-import json, pathlib, re, shutil, socket, subprocess, sys, time
+import json, os, pathlib, re, shutil, socket, subprocess, sys, time
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 GUIDE, README = [(ROOT / name).read_text() for name in ("docs/guide.md", "README.md")]
 STORE, EXAMPLE, PICTURES, PORT = ROOT / "build/another_project/store", ROOT / "examples/store", ROOT / "docs/pictures", 8096
 # Where the guide puts what calls the store with Effect.
 CALLER = STORE.parent / "caller"
-# another_project.py has done the first two. The last needs a real agent, so an_agent_rents() stands in for it.
-LEFT_OUT = r"blood new store && cd store|blood pkg lock|claude mcp add .*"
+PUBLISHED = "--published" in sys.argv
+# another_project.py has done all but the last. That one needs a real agent, so an_agent_rents() stands in for it.
+LEFT_OUT = r"blood toolchain install .*|export BLOOD_TOOLCHAIN=.*|blood new store && cd store|blood pkg lock|claude mcp add .*"
 ABOVE = "@derive(akimbo.Routes)\n"
 # This check opens it anew by itself, so only this notices when a reader isn't told to.
 NOT_TOLD = "Somebody who follows the guide has old code running here, because it doesn't say to open the store again after a change: {}"
@@ -82,10 +85,10 @@ def install(command):
 def run(command):
     if command == "blood run": return serve()
     if command == "blood test": build(); return blood("test")
-    if command.startswith("npm install "): return install(command)
+    if command.startswith("npm install ") and not PUBLISHED: return install(command)
     if command.startswith("PRINT_"): build()
     elif command.startswith(("curl ", "node ")): serve()
-    elif not command.startswith("npm pkg "): sys.exit(f"The guide says `{command}`, and this check doesn't know how to follow that.")
+    elif not command.startswith("npm "): sys.exit(f"The guide says `{command}`, and this check doesn't know how to follow that.")
     ran = subprocess.run(command.replace("blood run", "./store"), shell=True, cwd=STORE, capture_output=True, text=True)
     if ran.returncode: sys.exit(f"Following the guide, `{command}` fails:\n{ran.stdout}{ran.stderr}")
     # Node still runs what it finds odd, but the reader sees its warning first.
@@ -177,11 +180,17 @@ def advice():
     heard = blood("build", "-o", "store", fails=True)
     shutil.rmtree(linked)
     if says not in heard: sys.exit(f"With a link in its folder, Blood should say `{says}`. It says:\n{heard}")
+    if not PUBLISHED: return
+    # A terminal without that `export`. A Blood that still takes our version has nothing to say about it.
+    ran, says = subprocess.run(["blood", "pkg", "fetch"], cwd=STORE, env={name: value for name, value in os.environ.items() if name != "BLOOD_TOOLCHAIN"}, capture_output=True, text=True), re.search(r"`(older than .*?)`", GUIDE)[1]
+    if ran.returncode and says not in ran.stderr: sys.exit(f"Without the line with `export`, Blood should say `{says}`. It says:\n{ran.stderr}")
 
 
-if re.search(r"```\w*\n(Package \{.*?)```", README, re.S)[0] not in GUIDE: sys.exit("The package.blood in docs/guide.md should be the same as the README's.")
+for what, begins in (("The package.blood", r"Package \{"), ("Which Blood to use", "blood toolchain install ")):
+    if re.search(rf"```\w*\n{begins}.*?```", README, re.S)[0] not in GUIDE: sys.exit(f"{what} in docs/guide.md should be the same as in the README.")
 for command in (line for page in (GUIDE, README) for block in re.findall(r"```sh\n(.*?)```", page, re.S) for line in block.splitlines()):
     if re.search(r"\s#", command): sys.exit(f"A Mac's Terminal passes a comment on to the command. Say it in words above this one instead: {command}")
+if PUBLISHED: os.environ["BLOOD_TOOLCHAIN"] = re.search(r"^export BLOOD_TOOLCHAIN=(.*)$", GUIDE, re.M)[1]; shutil.rmtree(CALLER, ignore_errors=True)
 if not (STORE / "package.lock").exists(): sys.exit("Run conformance/another_project.py first. It makes the project that this starts from.")
 opening, *steps = re.split(r"^(?=## )", GUIDE, flags=re.M)
 try:

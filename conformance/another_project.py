@@ -4,7 +4,9 @@ Blood lets a package that was fetched do less than one in the same workspace. It
 
 There are two projects. `store` is what the README's steps lead to, and is left built for ./check to start and ask. `apps` holds every app we have, without the framework.
 
-The README's steps name our last release and the Blood it's for, also when we use a newer Blood ourselves. What we try here is the framework as it is now, under that name."""
+The README's steps name our last release and the Blood it's for, also when we use a newer Blood ourselves. What we try here is the framework as it is now, under that name.
+
+--published does what somebody does who starts today: it types the README's commands, with the Blood that's installed here and our release from GitHub. Only `store` is made then, and it has to answer."""
 import os, pathlib, re, shutil, subprocess, sys
 from concurrent.futures import ThreadPoolExecutor
 
@@ -40,6 +42,10 @@ def blood(project, *args, fails=False):
     return ran.stdout + ran.stderr
 
 
+def part(heading):
+    return README.partition(f"## {heading}\n")[2].partition("\n## ")[0]
+
+
 def publish(tag):
     """Puts the framework as it is now in a Git repository, under the tag that the README asks for."""
     at = HERE / "akimbo"
@@ -67,6 +73,24 @@ def as_the_readme_says(manifest, app, change):
     return store
 
 
+def as_somebody_who_starts_today():
+    """Types the README's commands in one terminal until the app would start, and asks it what the README asks."""
+    typed, store = [], HERE / "store"
+    for kind, text in re.findall(r"```(\w+)\n(.*?)```", part("Start an app of your own"), re.S):
+        typed += text.splitlines() if kind == "sh" else [f"cat > package.blood <<'END'\n{text}END"]
+    *before, ask = typed
+    if before.pop() != "blood run" or not ask.startswith("curl http"): sys.exit("The README's steps should end with `blood run`, and then a question with curl.")
+    shutil.rmtree(store, ignore_errors=True)
+    # A new terminal doesn't know which Blood to use, whatever ours knows.
+    os.environ.pop("BLOOD_TOOLCHAIN", None)
+    # One command on each line, because `set -e` overlooks the first of two with && between them.
+    script = "\n".join([*before, "blood --db ../store.store build -o store"]).replace(" && ", "\n")
+    if subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=HERE).returncode: sys.exit("Somebody who follows the README today gets no further than this.")
+    server = subprocess.Popen([store / "store"])
+    try: subprocess.run(ask.replace("curl", "curl -sf --retry 9 --retry-connrefused", 1) + " && echo", shell=True, check=True)
+    finally: server.kill(); server.wait()
+
+
 def with_every_app(akimbo):
     """Our own workspace, except that each app fetches Akimbo as the README says instead of finding it next door."""
     apps = empty("apps")
@@ -86,8 +110,13 @@ tags = {tag, "v" + re.search(r'version: "([^"]*)"', OURS)[1], *re.findall(r"opsy
 if tags != {f"v{version}"} or f'toolchain: "{its_blood}"' not in manifest:
     sys.exit(f"The newest version in CHANGELOG.md is {version}, for Blood {its_blood}. The README's steps and links, and packages/akimbo/package.blood, should say the same.")
 if "--release" in sys.argv and its_blood != our_blood: sys.exit(f"CHANGELOG.md says that {version} is for Blood {its_blood}, but this is Blood {our_blood}.")
+# Blood refuses an app for an older version of itself, so each terminal has to hear which one to use. The examples come with what's on main.
+for heading, its in (("Start an app of your own", its_blood), ("Try the examples", our_blood)):
+    lines = f"blood toolchain install {its}\nexport BLOOD_TOOLCHAIN={its}\n"
+    if lines not in part(heading): sys.exit(f"In the README, \"{heading}\" should have people use Blood {its}:\n{lines}")
 
 HERE.mkdir(parents=True, exist_ok=True)
+if "--published" in sys.argv: as_somebody_who_starts_today(); sys.exit(print("Another project, with our release: ok"))
 manifest = manifest.replace(address, publish(tag)).replace(f'toolchain: "{its_blood}"', f'toolchain: "{our_blood}"')
 store = as_the_readme_says(manifest, app, change)
 apps = with_every_app(only("Akimbo as a dependency", r'Dep \{ name: "akimbo", source: \.Git \{[^}]*\}[^}]*\}', manifest))

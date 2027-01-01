@@ -46,11 +46,12 @@ blood lint
 - **An allocation budget:** raise it only with a reason. To find the cause: `blood profile accounts.main --alloc --lines`.
 - **A grant in `workspace.blood`, or `caps` in a `package.blood`:** it widens what a dependency may touch. Ask first.
 - **A release:** follow "A release" in `docs/monorepo-plan.md`. Ask before publishing one, and never move a tag.
-- **A newer Blood:** `./setup --newest` moves your checkout to it. The README's steps stay with the last release. Only the next release changes them.
+- **A newer Blood:** `./setup --newest` moves your checkout to it. The README's steps stay with the last release. Only the next release changes them. Those under "Try the examples" are for `main`, so they move along.
 - **A decision:** update `docs/monorepo-plan.md` in the same commit.
 
 ## Traps
 
+- A newer Blood refuses a workspace that's pinned to an older one. `./setup` and `./check` take care of it. To run `blood` yourself, first `export BLOOD_TOOLCHAIN=` the version in `workspace.blood`.
 - After the server stops, its port stays open for about 10 ms. Wait for it to close before starting another, as `conformance/crash.py` does. A request that fails doesn't show that: only a refused connection does.
 - `blood check` accepts code that crosses layers inside `packages/akimbo`. Only `./check`, or `python3 tools/design.py`, catches it.
 - A path or table mistake stops the build without saying why. In a test, `dbg(akimbo.mistakes(akimbo.draft<Route>(app, [...])))` shows the reason.

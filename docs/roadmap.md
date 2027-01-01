@@ -1,6 +1,6 @@
 # Akimbo roadmap
 
-Last updated: 31 December 2026. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`, and `handoff.md` says who is doing what.
+Last updated: 1 January 2027. Akimbo is an HTTP framework for [Blood](https://github.com/anomalyco/blood): one description of an API serves people over HTTP and agents over MCP. Not for production. Terms are defined in `language.md`, and `handoff.md` says who is doing what.
 
 ## Principles
 
@@ -124,6 +124,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Use from another project, written down and checked
 - [x] A first release, `v0.1.0`
 - [x] A guide for newcomers (`guide.md`), with both TypeScript clients
+- [x] Steps that work whichever Blood somebody has, followed every morning with its latest release and ours
 - [ ] `CONTRIBUTING.md`
 
 ## Design: errors (RFC 9457)

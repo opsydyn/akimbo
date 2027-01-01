@@ -305,6 +305,7 @@ The files already divide along these lines, and `./check` keeps it that way.
 - Blood is pinned to v0.0.28 (v0.0.24 was the first release with `std.JsonSchema`), by `toolchain` in `workspace.blood`. `package.lock` pins Blood's `http`, `mcp`, `jsonrpc`, `jwt`, `tls` and `bsqlite` packages to match. `mcp.client` and `mcp.oauth` are only for the tests in `conformance/rooms`.
 - `workspace.blood` grants what `http`'s own dependencies may use: a clock for `schedule`, and files and network for `tls.io`. Files for `tls` are allowed in `packages/akimbo/package.blood`, because `akimbo.Jwt` uses it directly, and in `conformance/rooms/package.blood`, because an app chooses its TLS. It asks for them to find the system's certificates. `bsqlite` may use files, the clock, standard output and random numbers, in `examples/accounts/database/package.blood`. It asks for the last because of SQL's own `random()`, which we never call. Review any new grant.
 - Other projects fetch `packages/akimbo` from Git, with the `package.blood` in the README. Decided on 31 December 2026. Blood lets a fetched package do less than one in our workspace, and `blood check` here doesn't notice, so `./check` builds such a project. Two things follow. The framework has no `dbg`: a replay says why it stops through the `std.sys.Stdio` that the test gives it. And a test that needs threads or the host is in a `*_tests.blood` file, because Blood skips those in anyone else's project.
+- The README's steps and the guide say which Blood to use, and so do `./setup` and `./check`, with `BLOOD_TOOLCHAIN`. Decided on 1 January 2027. Since v0.0.29, Blood refuses a project that's pinned to an older version, unless that variable names it. Its own page gives people the latest release, so our steps stopped at `blood pkg lock` an hour after 0.1.1 came out. They fetch our version in a line of its own, because Blood doesn't offer to when CI or an agent runs it.
 - `docs/guide.md` is where a newcomer starts. Decided on 31 December 2026. `conformance/guide.py` follows it to the letter: it adds the code, runs the commands and compares every answer. So the guide can't fall behind the code, and `examples/store` is written from it, never by hand. Its pictures are of the real page, taken with `python3 conformance/guide.py --pictures`. `./check` doesn't compare them, because letters look different on another computer. Keep them small all the same, since Git never forgets one. Whoever uses Akimbo doesn't fetch them: Blood asks for the package's own files only.
 - The guide puts what uses the Effect client in a project beside the store, not inside it. Blood refuses to build a package with a link in its folder, unless it's hidden, and pnpm, for one, fills `node_modules` with them. `./check` doesn't fetch Effect for this. It uses the one from `clients/effect`, and the guide has to name the same version.
 - Build releases with `--lto thin`.
@@ -313,20 +314,24 @@ The files already divide along these lines, and `./check` keeps it that way.
 
 ### A newer Blood
 
-Decided on 31 December 2026. Every morning, CI runs the whole `./check` with Blood's latest release: `.github/workflows/newest-blood.yml`. It may fail, and nothing waits for it. GitHub mails a failure to whoever last changed the schedule. After 60 days without activity in the repository, it stops such runs. To move there yourself:
+Decided on 31 December 2026. Every morning, CI runs the whole `./check` with Blood's latest release: `.github/workflows/newest-blood.yml`. It may fail, and nothing waits for it. GitHub mails a failure to whoever last changed the schedule. It may start such a run late or leave one out, and it stops them after 60 days without activity in the repository.
+
+Since 1 January 2027 that run has a second job, `newcomer`. It installs Blood as Blood's own page says, and follows the README's steps and the guide with our last release. If that one is red, nobody new gets in, so look at it first.
+
+To move there yourself:
 
 ```sh
 ./setup --newest     # changes workspace.blood and package.lock
 ./check
 ```
 
-If that passes, commit those two files, and name the new version in the docs. If it doesn't, Blood's notes on the release say what changed, and `blood rewrite` can do some of the work. See `blood guide upgrading`.
+If that passes, commit those two files, and name the new version in the docs. "Try the examples" in the README needs it too, and `./check` says so. If it doesn't, Blood's notes on the release say what changed, and `blood rewrite` can do some of the work. See `blood guide upgrading`.
 
 ### A release
 
 Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because Blood has no registry: other projects name the tag. Each is for one version of Blood. Publishing one is up to the repository's owner.
 
-1. On a branch, start a part at the top of `CHANGELOG.md`, headed by the new version and the Blood in `workspace.blood`. Give the README's steps, the guide's `package.blood` and `packages/akimbo/package.blood` the same. `./check` compares them.
+1. On a branch, start a part at the top of `CHANGELOG.md`, headed by the new version and the Blood in `workspace.blood`. Give the README's steps, the beginning of the guide and `packages/akimbo/package.blood` the same. `./check` compares them.
 2. Run `./check --release`. From then on, `./check` says what would break the callers of this release.
 3. Merge it once CI is green, and publish it right away. Until then, the README names a tag that doesn't exist:
 
@@ -334,7 +339,7 @@ Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because B
    git fetch origin
    git show origin/main:CHANGELOG.md | awk '/^## /{n++; next} n==1' | gh release create v0.1.1 --target "$(git rev-parse origin/main)" --prerelease --title "Akimbo 0.1.1, for Blood 0.0.28" --notes-file -
    ```
-4. Follow the README's steps and the guide once, from GitHub.
+4. Follow the README's steps and the guide once, from GitHub. `gh workflow run newest-blood.yml` does that in its job `newcomer`.
 
 - **Never move a tag.** Blood refuses one that no longer holds the commit in somebody's `package.lock`. Make a new release instead.
 - **The README's steps and the guide belong to the last release.** When we move to a newer Blood, they stay as they are. `./check` tries them with the framework and the Blood of the checkout. If they need another change to work, they no longer fit the last release, so make a new one along with it.
@@ -356,13 +361,13 @@ Decided on 31 December 2026. A release is a Git tag, such as `v0.1.0`, because B
 12. A sign-in service hangs, recovers and changes its keys. Nobody waits for it, four servers cause one question, and the new key works on each without a restart. One server gets its keys the same way, alone or with workers. If the port is taken, the app says so and doesn't blame the service
 13. Nothing breaks callers of the last release, unless the version says so. Clients generated earlier agree about what would
 14. Real calls to `orders` are recorded, nobody is in the files, and the tests replay the same recording
-15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked. The README, `CHANGELOG.md` and the package name the same version
+15. In a project of its own that fetches Akimbo as the README says, the smallest app gives the same answers. All the others pass `blood check` that way too, and a gap in a recording says what was asked. The README, `CHANGELOG.md` and the package name the same version, and the README's steps the Blood it's for
 16. Whoever follows the guide for newcomers gets every answer it promises, and ends up with `examples/store`. An agent can do there what the guide says, and both TypeScript clients rent a film. TypeScript misses the line that the guide has you take out, and finds in Effect's types what the guide says is there. A test shows what's wrong with a table
 
-Two more things happen only in CI, each in a job of its own:
+Three more things happen only in CI, each in a job of its own:
 
 - **A real token.** `conformance/real_token.py` asks GitHub for a token that vouches for the run, and `rooms` tells it who it is, as a person and as an agent. A token made for another address, or changed on the way, gets a 401. Decided on 31 December 2026: no other job has `id-token: write`. Every program in a job may use its permissions, so nothing from npm runs in this one.
-- **The newest Blood,** every morning. See "A newer Blood" above.
+- **The newest Blood, and a newcomer,** every morning. See "A newer Blood" above.
 
 ## Order of work
 

@@ -19,7 +19,8 @@ if [ "$OPTION" = "--newest" ]; then
   VERSION=${BASH_REMATCH[1]}
 fi
 
-export PATH="$HOME/.blood/bin:$PATH"
+# Blood hands over to this version, whichever this machine uses. A newer one refuses our workspace unless it's told.
+export PATH="$HOME/.blood/bin:$PATH" BLOOD_TOOLCHAIN=$VERSION
 if ! command -v blood >/dev/null; then
   tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
   curl -fsSL -o "$tmp/install.sh" "https://github.com/anomalyco/blood/raw/v$VERSION/tools/install/install.sh"

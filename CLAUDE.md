@@ -58,6 +58,7 @@ blood lint
 - A newer Blood refuses a workspace that's pinned to an older one. `./setup` and `./check` take care of it. To run `blood` yourself, first `export BLOOD_TOOLCHAIN=` the version in `workspace.blood`.
 - After the server stops, its port stays open for about 10 ms. Wait for it to close before starting another, as `conformance/crash.py` does. A request that fails doesn't show that: only a refused connection does.
 - `blood check` accepts code that crosses layers inside `packages/akimbo`. Only `./check`, or `python3 tools/design.py`, catches it.
+- Blood's own `crypto.Unaudited` only knows EdDSA. With nothing else provided, an RS256 or ES256 token gets a 500. Use `akimbo.Unaudited`, in tests too.
 - A path or table mistake stops the build without saying why. In a test, `dbg(akimbo.mistakes(akimbo.draft<Route>(app, [...])))` shows the reason.
 - Overflow, a failed `assert` or a bad index in a workflow stops the whole server. Give incoming numbers a range with `where`.
 - So does cutting text in the middle of a letter: `s[0..8]` stops the server if a two-byte letter sits across byte 8. Cut text from outside with `s.get_view(0, 8)`, which gives `.None` instead.

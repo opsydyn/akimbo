@@ -1,0 +1,144 @@
+/// Blood's own cryptography, for an app that wants no C in it. Nobody has audited it.
+namespace akimbo
+
+/// Knows every signature that a token may have. That's `crypto.Unaudited`, and the two kinds that it leaves out.
+pub layer Unaudited = { crypto.Unaudited, TokenSignatures }
+
+/// RS256 and ES256, checked by Blood's `tls`. That has them for certificates.
+priv layer TokenSignatures: crypto.Crypto needs { crypto.Crypto } {
+    fn rsa_verify(modulus: [u8], exponent: [u8], padding: crypto.rsa.Padding, digest: crypto.rsa.Digest, message: [u8], signature: [u8]) -> bool fails { crypto.Error } {
+        if padding != .Pkcs1v15 || digest != .Sha256 { fail crypto.Error.Unsupported }
+        // Takes off the zeros that may be in front. `tls` refuses a key with them.
+        let key = crypto.rsa.PublicKey.from_components(modulus, exponent)?
+        (try tls.rsa_pkcs1_verify(key.modulus(), key.exponent(), .Sha256, std.crypto.sha256(message), signature)).is_ok()
+    }
+    fn p256_verify(public_xy: [u8; 64], message: [u8], signature: [u8; 64]) -> bool fails { crypto.Error } {
+        // SEC 1 writes a point as 4, then both halves.
+        let point: Vec<u8> = [4]
+        for b in public_xy { point.push(b) }
+        if (try tls.ecdsa_verify(.P256, point, std.crypto.sha256(message), der(signature))).is_ok() { return true }
+        // `tls` doesn't say which of the two was wrong, and looking costs time. So we only look when something is.
+        if tls.ec_point_valid(.P256, point) { false } else { fail crypto.Error.InvalidKey }
+    }
+    ..
+}
+/// A token writes the two halves of an ES256 signature side by side. Certificates, and so `tls`, write them in DER.
+priv fn der(raw: [u8]) -> Vec<u8> {
+    let inside: Vec<u8> = Vec.new()
+    push_number(mut inside, raw[0..32])
+    push_number(mut inside, raw[32..64])
+    let out: Vec<u8> = [0x30, inside.len().to_u8()]
+    for b in inside { out.push(b) }
+    out
+}
+/// Without leading zeros, but with one when it would otherwise look negative.
+priv fn push_number(mut out: Vec<u8>, half: [u8]) {
+    let at: u64 = 0
+    while at < 31 && half[at] == 0 { at = at + 1 }
+    let pad: u64 = if half[at] >= 128 { 1 } else { 0 }
+    out.push(2)
+    out.push((32 - at + pad).to_u8())
+    if pad == 1 { out.push(0) }
+    for b in half[at..32] { out.push(b) }
+}
+
+// Made by Node, so that we aren't only agreeing with ourselves
+priv const SERVICE_KEYS: str = "{\"keys\":[{\"kty\":\"RSA\",\"n\":\"wlh4u8r51TZPBAN0hWcLFBJGM64JPUodQWkkuVRJDEuRDMi7WzAyb8oIHJVCLB4XbBfTW4BoDF99rp69FEEgLiMYoX4QDPeTUmY_awUpXjAuhQUKNc0kQwVosPYH9_BgnE6WvqZHOGmZ-enx-CvfZMYdWeXwCW7Ss--5-pi9ridiqGqK8i2jIhCO7kHdifu88Xc8z56ily56nxK-Xf1_h6LpsYfcQauRKW-3b7l3mUbM9epL1Las88GSApQ2lyMPnDZKkHki-g8fsGOf6VJsMBrz8M8n4929ZO8t-Z4NTArWxiWNUeG3IPSzWrZxPvccHADfFRambJQzVghp-InLqw\",\"e\":\"AQAB\",\"kid\":\"rsa\"},{\"kty\":\"EC\",\"x\":\"ORtBsnwPR0ZoUjjSvfq_NOmwZSOtTfmIna48IRQsJ7Y\",\"y\":\"euz73hN2p6rQ5DFPDhya1-lxvJY1s0Sl0AP6XlZDhrA\",\"crv\":\"P-256\",\"kid\":\"ec\"}]}"
+priv const RS256_TOKEN: str = "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYSJ9.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsInNjb3BlIjoic3RhZmYifQ.EZqBr2mI5jieVGPckTNZLejaY3wVd8uQnKz2UApP6kAwXzlDv8hXv3WDnZiZr4Igb-k-923hHg6ioxX2t_vxbD3iIpJ6PndJK-5PkqSW3Vf493ZbSid8cVreNzKpJ_az_z0SndJtDsM7TeXw7dDV6CPG7OsQhYuHcvTJdzesGS7iIyAMDcoUScmJeDpXGmShCSCwuzT1I-kzgeqWM-BOOLItHGnifzT4mEJ72h7pSjsc8aDWIh2HAgoMzUpFXoDWlw_qpOyvOIQ9XmwTEr3W8UrMVSa21O2ctJeyqDIf-Prq_1_wBIhjFkYlxJXoN7qU7Op0LVD14MCK1eSle3h2PA"
+/// Halves that start with a zero byte, or with the top bit set or clear: where turning them into DER goes wrong.
+priv const ES256_TOKENS: [str; 4] = [
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjE1OSJ9.ABE1Vez5m0lCSm0Ud3eglsudpTpW0jZfgTtSD2PhoflK-2ylcUV6MojxGLTTRRIiFdBxZp1qEBq6rEBWykBq2w"
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6Ijc2NSJ9.kJPs0iTLeAAyDTUyJ6wTcbFSpvP6_mRZhSXWU41PDTkAZ8WvwwRUhoDX2J1Aeod5ptAC0LRn4klyVj44BT_v3w"
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjEwIn0._F0-aZLAcmDTpbIVMcJTie0QU-gkD9LKNZoLanAoIVnEiPmyZkbIsop9ABVLqRfXFpzE0LQrCsEL2AtekIkbzA"
+    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjAifQ.cMgi8jQ43bDEBMd_x55WHoZ5T-xDRW6bc3SDX-1T97d4CjBLjLAjG50EpTotDB1LtPqLYpWTlnhikIHRzqBerQ"
+]
+/// Rightly signed by the ES256 key, but says it's RS256.
+priv const MISLABELLED_TOKEN: str = "eyJhbGciOiJSUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyJ9.4R0z2gd4zEOYKuYie08DikrZS92NZ8eeetj55FTK984SFkz6bMRpvvNY4trDqQLFMibcV9P8bVQF3S9DZBWvfA"
+
+priv fn read_with(keys: str, token: str) -> std.Result<Claims, jwt.Error> needs { crypto.Crypto } fails { BadHome, BadKeys } {
+    let home = Home.at("https://api.example.com", "https://login.example.com/")?
+    try claims_in(token, home, Keys.parse(keys)?, 1_800_000_000)
+}
+
+test "RS256 and ES256 tokens from a real signer are read" {
+    provide { Unaudited } {
+        assert read_with(SERVICE_KEYS, RS256_TOKEN)? is .Ok(who) && who.subject == "7" && who.scopes == ["staff"]
+        for token in ES256_TOKENS { assert read_with(SERVICE_KEYS, token)? is .Ok(_) }
+    }
+}
+
+test "RS256 and ES256 signatures belong to one text and one key" {
+    provide { Unaudited } {
+        let rsa = std.text.split(RS256_TOKEN, ".")
+        let (first, second) = (std.text.split(ES256_TOKENS[0], "."), std.text.split(ES256_TOKENS[1], "."))
+        assert read_with(SERVICE_KEYS, "${rsa[0]}.${first[1]}.${rsa[2]}")? is .Err(.InvalidSignature)
+        assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${second[2]}")? is .Err(.InvalidSignature)
+        // Each other's signature, under each other's name.
+        assert read_with(SERVICE_KEYS, "${rsa[0]}.${rsa[1]}.${first[2]}")? is .Err(.InvalidSignature)
+        assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${rsa[2]}")? is .Err(.InvalidSignature)
+        assert read_with(SERVICE_KEYS, MISLABELLED_TOKEN)? is .Err(.InvalidSignature)
+        // Nothing but zeros, which has fooled other checkers.
+        let zeros = ""
+        std.enc.push_base64(mut zeros, [0u8; 64], 64, .UrlNoPad)
+        assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${zeros}")? is .Err(.InvalidSignature)
+    }
+}
+
+test "a key for something else isn't used" {
+    provide { Unaudited } {
+        for other in ["\"use\":\"enc\"", "\"alg\":\"PS256\"", "\"alg\":\"RS512\""] {
+            assert read_with(SERVICE_KEYS.replace("\"kid\":\"rsa\"", "\"kid\":\"rsa\",${other}"), RS256_TOKEN)? is .Err(_)
+        }
+        assert read_with(SERVICE_KEYS.replace("\"kid\":\"rsa\"", "\"kid\":\"rsa\",\"use\":\"sig\",\"alg\":\"RS256\""), RS256_TOKEN)? is .Ok(_)
+    }
+}
+
+// When nobody can tell
+
+/// Says this whenever it's asked about ES256.
+priv layer Fails(why: crypto.Error): crypto.Crypto needs { crypto.Crypto } {
+    fn p256_verify(public_xy: [u8; 64], message: [u8], signature: [u8; 64]) -> bool fails { crypto.Error } { fail why }
+    ..
+}
+priv fn why_it_is_down(token: str) -> Option<str> needs { crypto.Crypto } fails { BadHome, BadKeys } {
+    let home = Home.at("https://api.example.com", "https://login.example.com/")?
+    match try claims_if_good(token, home, Keys.parse(SERVICE_KEYS)?, 1_800_000_000) { .Ok(_) => .None, .Err(SignInDown { why }) => .Some(why) }
+}
+
+test "a good token isn't called bad because we can't check it" {
+    // Blood's own, without ours on top of it, only knows EdDSA.
+    provide { crypto.Unaudited } {
+        for token in [RS256_TOKEN, ES256_TOKENS[0]] {
+            assert read_with(SERVICE_KEYS, token)? is .Err(.Crypto(.Unsupported))
+            assert (why_it_is_down(token)? ?? "").contains("doesn't know this kind of signature")
+        }
+    }
+    provide { Unaudited, Fails(.Backend) } {
+        assert read_with(SERVICE_KEYS, ES256_TOKENS[0])? is .Err(.Crypto(.Backend)) && why_it_is_down(ES256_TOKENS[0])? is .Some(_)
+        // The other kinds still work, and whatever isn't a token is still the caller's fault.
+        assert why_it_is_down(RS256_TOKEN)? is .None && why_it_is_down("nonsense")? is .None
+    }
+    // Nobody can have signed with a key that can't exist. So that isn't our fault.
+    provide { Unaudited, Fails(.InvalidKey) } { assert read_with(SERVICE_KEYS, ES256_TOKENS[0])? is .Err(.InvalidSignature) && why_it_is_down(ES256_TOKENS[0])? is .None }
+}
+
+test "it keeps the promises that crypto.Crypto makes" {
+    let (none, far) = ([0u8; 64], [255u8; 64])
+    let modulus: [u8; 256] = [255; 256]
+    provide { Unaudited } {
+        // Everything else is Blood's own.
+        assert crypto.hmac.sha256("key", "text")? == std.crypto.hmac_sha256("key", "text")
+        assert (try crypto.Crypto.p256_verify(none, "text", none)) is .Err(.InvalidKey) && (try crypto.Crypto.p256_verify(far, "text", none)) is .Err(.InvalidKey)
+        assert (try crypto.Crypto.rsa_verify(modulus[0..255], [1, 0, 1], .Pkcs1v15, .Sha256, "text", modulus)) is .Err(.InvalidKey)
+        assert (try crypto.Crypto.rsa_verify(modulus, [1, 0, 1], .Pss, .Sha256, "text", modulus)) is .Err(.Unsupported)
+        assert (try crypto.Crypto.rsa_verify(modulus, [1, 0, 1], .Pkcs1v15, .Sha512, "text", modulus)) is .Err(.Unsupported)
+        // A signature of the wrong length is only a wrong signature.
+        assert !crypto.Crypto.rsa_verify(modulus, [1, 0, 1], .Pkcs1v15, .Sha256, "text", [1, 2])?
+        // A number is the same with zeros in front of it.
+        let after = std.text.split(SERVICE_KEYS, "\"n\":\"")
+        let (n, token) = (std.text.split(after[1], "\""), std.text.split(RS256_TOKEN, "."))
+        let (longer, signature): (Vec<u8>, Vec<u8>) = ([0], std.enc.base64_decode_vec(token[2], .UrlNoPad)?)
+        for b in std.enc.base64_decode_vec(n[0], .UrlNoPad)? { longer.push(b) }
+        assert crypto.Crypto.rsa_verify(longer, [0, 1, 0, 1], .Pkcs1v15, .Sha256, "${token[0]}.${token[1]}", signature)?
+    }
+}

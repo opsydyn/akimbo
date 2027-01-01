@@ -37,6 +37,7 @@ If a new type fits no term, that's a design question before it's a naming one.
 | Home | Where an API lives, and which sign-in service makes tokens for it | `Home` `BadHome` |
 | Keys | The public keys a sign-in service signs with | `Keys` `BadKeys` `NoKeys` `CantFetch` |
 | Keyring | A service's keys over time: which to use now, and when to ask for newer ones | `Ring` `Keyring` |
+| Cryptography | What says whether a signature is right, and keeps a connection private. An app names the one it trusts | `Unaudited` |
 | Recording | The answers a workflow got from its capabilities, kept so it can be rerun without them | `Recording` `NotARecording` `Recordable` `Tape` `Taping` `Shelf` `Folder` `Playback` `Player` `Mask` |
 | Failure | An expected way a workflow can go wrong, in the domain's own words | `Failure` `Problems` `Cases` `Never` |
 | Problem | What a caller is told about a failure: its kind, a title, and fields safe to share | `Problem` `Kind` `Title` `ProblemType` `KnownProblem` `Explained` `Told` |

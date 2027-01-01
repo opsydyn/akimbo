@@ -10,13 +10,13 @@ pub shareable service Keyring {
 }
 
 /// Accepts tokens signed by the home's sign-in service, with whatever keys it has at the time. `akimbo.serve` keeps them fresh for one server, and `akimbo.with_fresh_keys` for one with workers or several.
-pub layer SignedBy(home: Home): SignIn, Keyring needs { std.sys.Clock } {
+pub layer SignedBy(home: Home): SignIn, Keyring needs { std.sys.Clock, crypto.Crypto } {
     let ring: std.sync.Shared<std.sync.Mutex<Ring>> = std.sync.Shared.new_mutex(Ring.empty())
     fn claims(token: Token) -> Option<Claims> fails { SignInDown } {
         let now = seconds()
         let found: std.Result<Keys, NoKeys> = ring.with_mutex { mut r => try r.keys_for(token.lent(), now) }
         match move found {
-            .Ok(keys) => match try claims_in(token.lent(), home, keys, now) { .Ok(claims) => .Some(claims), .Err(_) => .None }
+            .Ok(keys) => claims_if_good(token.lent(), home, keys, now)?
             .Err(.NeverAsked) => fail SignInDown { why: "nobody has asked ${home.issuer()} for its keys. Serve with akimbo.serve, or inside akimbo.with_fresh_keys" }
             .Err(.NotYet) => fail SignInDown { why: "we have no keys from ${home.issuer()} yet" }
             .Err(.TooOld) => fail SignInDown { why: "${home.issuer()} hasn't confirmed its keys for a day" }

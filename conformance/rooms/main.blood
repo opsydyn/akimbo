@@ -572,14 +572,14 @@ fn aloud(why: str) -> akimbo.DoorsClosed needs { std.sys.Stdio } {
 /// With `ROOMS_KEYS` it takes signed tokens from a sign-in service, for `conformance/mcp/sign_in.mjs`. With `ROOMS_FOLLOWS` it fetches that service's keys itself.
 pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys, akimbo.DoorsClosed, http.WorkerLimitExceeded } {
     // How an app follows a real service, as the README has it. This one only says who is asking.
-    provide { tls.Unaudited, http.Client.Host } {
+    provide { akimbo.Unaudited, tls.Unaudited, http.Client.Host } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) && issuer.starts_with("https://") {
             let home = akimbo.Home.at("http://127.0.0.1:8096", issuer)?
             provide { whoami.Mirror, akimbo.SignedBy(home), akimbo.Guarded(whoami.API) } { return akimbo.serve(8096)? }
         }
     }
     // The service in `conformance/mcp/keys.mjs` runs on this machine without https. `http.Client.Host` won't call one like that.
-    provide { std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Disabled, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
+    provide { akimbo.Unaudited, std.sys.Host, std.tasks.PoolTasks, http.DnsLookup, tls.Disabled, http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }) } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) {
             let home = akimbo.Home.at("http://127.0.0.1:8096", issuer)?
             provide { akimbo.SignedBy(home) } {
@@ -594,7 +594,7 @@ pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo
             }
         }
     }
-    provide { std.sys.Host } {
+    provide { akimbo.Unaudited, std.sys.Host } {
         if std.sys.Env.var("ROOMS_KEYS") is .Some(keys) {
             let home = akimbo.Home.at("http://127.0.0.1:8096", std.sys.Env.var("ROOMS_ISSUER") ?? "")?
             provide { Rooms, akimbo.Jwt(home, akimbo.Keys.parse(keys)?), akimbo.Guarded(API), std.tasks.PoolTasks } { return akimbo.serve_with_workers(8096, 4)? }

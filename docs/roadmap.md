@@ -32,6 +32,7 @@ Working in the prototype:
 - Workers, so an operation that waits holds nobody else up. They share one storage, proven with a race and `kill -9`
 - Several servers on one port, for an app with more quick requests than one core can take
 - Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed, once for however many workers or servers
+- Cryptography that the app chooses, for tokens and for TLS: Blood's own, or AWS-LC
 - Tests without a server: probe an operation as anyone, or replay a recorded call with the people taken out
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
@@ -45,15 +46,14 @@ Known gaps:
 
 - If JSON has another name for a field, with `@std.Json(rename: ...)`, an app's own check still points at the name in Blood.
 - The only real sign-in service whose tokens we've checked is GitHub's, for CI runs. We haven't tried one where people sign in.
-- The cryptography underneath hasn't been audited.
+- Nobody has audited Akimbo, or what it rests on in Blood: the HTTP server, the reading of tokens, and the layer around AWS-LC.
 
 `handoff.md` lists what has never been tried.
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 1 January 2027. What came first before that is built: everything from workers to the guide for newcomers, and the move to Blood v0.0.30.
+Nobody has started on any of these. The order comes from a review of this page on 1 January 2027. What came first before that is built: everything from workers to the guide for newcomers, the move to Blood v0.0.30, and cryptography that an app can choose.
 
-- **Cryptography that an app can choose.** This is the biggest reason why Akimbo isn't fit for production. Blood says to use AWS-LC for real apps: that has been audited, though Blood's thin layer around it hasn't. `tls.awslc` can already take the place of `tls.Unaudited`, but we haven't tried it. For tokens, `crypto.Crypto` has had every kind of signature that we check since v0.0.29, so `Check.accepts` can ask it instead. Both run C code in the app's process, and need permission for that.
 - **What went wrong, in the app's own log.** Akimbo prints it to standard error. Through Blood's `std.Log` an app could choose where it goes, and search it.
 - **The range of a newtype in its schema.** Blood leaves a `where` out, but our own derive can see it. Then an agent knows that a percentage ends at 100 before it asks, and a number out of range is told together with everything else.
 - **Several servers on more than two cores, and on a Mac.** Since workers, only an app with more quick requests than one core can take needs several. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
@@ -81,6 +81,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] A ready-made `SignIn` for JWTs signed with RS256, ES256 or EdDSA (prototype: `akimbo.Jwt`)
 - [x] Fetch the service's keys, and fetch them again when they change, without anyone waiting (prototype: `akimbo.SignedBy` and `akimbo.serve`)
 - [x] A token from a real sign-in service, checked in CI: GitHub's (`conformance/real_token.py`)
+- [x] Cryptography that the app chooses, AWS-LC or Blood's own, for tokens and for TLS (prototype: `akimbo.Unaudited`)
 - [x] `insufficient_scope`, so an agent learns which scopes to ask for next, proven with the official MCP client (prototype: `Caller.scopes`)
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
 - [x] CORS, including preflight for QUERY, proven in a real browser (prototype: `API.open_to(sites)`)

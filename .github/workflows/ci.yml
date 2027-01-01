@@ -28,3 +28,6 @@ jobs:
       - run: ./setup --without-npm
       - run: PATH="$HOME/.blood/bin:$PATH" blood build rooms.main -o build/rooms
       - run: python3 conformance/real_token.py build/rooms
+      # The same with AWS-LC, which then also fetches GitHub's keys.
+      - run: PATH="$HOME/.blood/bin:$PATH" python3 conformance/another_project.py --awslc
+      - run: python3 conformance/real_token.py build/another_project/awslc/rooms

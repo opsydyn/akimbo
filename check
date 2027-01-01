@@ -114,7 +114,7 @@ python3 conformance/small/send.py > build/small.txt
 same conformance/small/expected.txt build/small.txt
 stop
 
-step "The same app in a project of its own, as the README has it"
+step "In projects of their own, as the README has it: the same app, and one with AWS-LC"
 python3 conformance/another_project.py $UPDATE
 serve build/another_project/store/store
 # It's called something else there, but something just as long.
@@ -144,8 +144,8 @@ DOCS=scalar serve build/rooms
 (cd conformance/browser && node scalar.mjs)
 stop
 
-step "Signing in, by the official MCP client"
-(cd conformance/mcp && node sign_in.mjs)
+step "Signing in, by the official MCP client, with Blood's own cryptography and with AWS-LC"
+for rooms in build/rooms build/another_project/awslc/rooms; do (cd conformance/mcp && node sign_in.mjs "../../$rooms"); done
 
 step "Sign-in keys that change, from a service that hangs (about 45 s)"
 (cd conformance/mcp && node keys.mjs)

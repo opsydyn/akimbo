@@ -4,7 +4,7 @@
 
 An HTTP framework for [Blood](https://github.com/anomalyco/blood). Describe an operation once and it serves people over HTTP and agents over MCP, with typed errors and generated TypeScript clients.
 
-**A prototype. Not for production:** the cryptography underneath hasn't been audited, and anything may still change.
+**A prototype. Not for production:** nobody has audited it or the Blood underneath, and anything may still change.
 
 **New here?** [The guide](docs/guide.md) builds your first API with you: a video store that rents out old horror films.
 
@@ -87,7 +87,7 @@ curl http://127.0.0.1:8096/accounts/1
 - **For a newer one,** change the tag, and `toolchain` to the Blood it's for. Run the first two commands for that Blood, and then `blood pkg update`.
 - **Blood asks you what each package may touch.** Nearly all of this is what its own `http` needs. Akimbo adds `.Stdio`, to say that a port is taken, for example.
 - **Each release is for one version of Blood,** because Blood changes quickly. `toolchain` says which. A newer Blood refuses to work on an app for an older one, unless the terminal has that `export`. So give it to every new terminal.
-- **If you list `tls` yourself,** as an app with a sign-in service does, leave out the last grant. Blood wants to hear it only once.
+- **If you list `tls` yourself,** as an app with `tls.Unaudited` does, leave out the last grant. Blood wants to hear it only once.
 - **In a workspace,** `toolchain` and `grants` go into `workspace.blood`.
 
 ## Ids and other values of their own kind
@@ -109,7 +109,9 @@ Say it in the union, and the workflow gets a checked `Customer`:
 enum Route { FindOrder(FindOrder), CancelOrder(akimbo.By<Customer, CancelOrder>) }
 ```
 
-If a kind of caller needs scopes, it says which:
+An operation without `By` is open to everyone. [The guide](docs/guide.md#5-members-only) shows every step, up to a workflow that gets its caller.
+
+Each kind of caller says how to make one from what a good token says. If it needs scopes, it says which:
 
 ```rust
 impl akimbo.Caller for Staff {
@@ -120,18 +122,57 @@ impl akimbo.Caller for Staff {
 
 Akimbo checks them, and tells a caller whose token lacks one which to ask for. Agents that support this go back for it by themselves.
 
-With a sign-in service that signs its tokens, that's all but this:
+Does a sign-in service give your callers tokens of three parts, with a dot between each? Then it signs them, and this is what changes in `main`:
 
 ```rust
+// Where callers reach you, and the service as its tokens name it. Only an address on this machine may do without https.
 let home = akimbo.Home.at("https://api.example.com", "https://login.example.com")?
-provide { tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
+provide { akimbo.Unaudited, tls.Unaudited, http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
 ```
 
-You choose the TLS, because Blood has no default. Its own is `tls.Unaudited`. That reads the system's certificates, so list `tls` in your `package.blood` with `caps: [.Fs]`, instead of the grant for it. `tls.awslc` could take its place, on Linux, macOS and Windows. We haven't tried that.
+`Guarded` takes the place of `Server`, and `serve` that of `serve_alone`. The first two names are the cryptography your app trusts. That's [for you to choose](#choose-your-cryptography), with a line or two in `package.blood`.
 
-`akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. Agents find out by themselves where to sign in. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`. The cryptography underneath hasn't been audited, so don't rely on it for anything that matters yet.
+`akimbo.serve` fetches the service's keys in the background and notices when they change, so no caller waits for it. People's programs send their token as `Authorization: Bearer ...`, and agents find out by themselves where to get one. If you already have the keys, use `akimbo.Jwt(home, keys)` and `akimbo.serve_alone`. For anything else, such as sessions or keys you hand out, write a `SignIn` of your own: see `examples/orders`.
 
 A CI run can sign in too, with no secret to keep. GitHub signs a token for any job with `id-token: write`, so let your API follow `https://token.actions.githubusercontent.com`. Our own CI tests that. **Any repository on GitHub can get a token for your address.** So let `from_claims` compare `claims.subject` with [how GitHub writes yours](https://docs.github.com/en/actions/reference/security/oidc), such as `repo:you@1/yours@2:`, up to and including that last colon. These tokens carry no scopes.
+
+### Choose your cryptography
+
+A sign-in service signs each token, and publishes the keys to check it with. So an app that trusts one needs cryptography twice: to check the tokens, and to fetch those keys over TLS. Neither has a default, so you always see what you trust. Leave one out, and Blood won't build your app. With `akimbo.Jwt` you have the keys already, and need only the first.
+
+| What for | Written in Blood | AWS-LC, in C |
+|---|---|---|
+| Checking tokens | `akimbo.Unaudited` | `crypto.awslc.Sys, crypto.awslc.Live` |
+| Fetching the keys | `tls.Unaudited` | `tls.awslc.Sys, tls.awslc.Live` |
+
+**This is new on `main`.** Our last release, 0.1.2, always checks tokens with Blood's own. There you only choose the TLS, and leave out the names for checking tokens.
+
+**Blood's own is for trying things out.** It refuses a forged token too, but nobody independent has looked for mistakes in it. In your `package.blood`, add this to the `deps`, take out the last grant, and run `blood pkg lock`:
+
+```rust
+Dep { name: "tls", source: .Blood, caps: [.Fs] }
+```
+
+**[AWS-LC](https://github.com/aws/aws-lc) is what Blood recommends for real apps.** AWS maintains it for itself and its customers, tests every change, and has proved parts of it right. Add this to the `deps`, and run `blood pkg lock`. Nothing else in there changes, also if you come from Blood's own:
+
+```rust
+Dep { name: "crypto.awslc", source: .Blood, caps: [.Random], allow_ffi: true }
+Dep { name: "tls.awslc", source: .Blood, caps: [.Fs, .Random], allow_ffi: true }
+```
+
+In `main`, its four names take the place of the other two:
+
+```rust
+provide { crypto.awslc.Sys, crypto.awslc.Live, tls.awslc.Sys, tls.awslc.Live, http.Client.Host, ..., akimbo.SignedBy(home), akimbo.Guarded(API) } { akimbo.serve(8096)? }
+```
+
+- **Akimbo still isn't fit for production with it.** Nobody has audited Blood's layer around AWS-LC, Blood's HTTP server, or us.
+- **`allow_ffi` lets C code run in your app,** and Blood can't hold that back.
+- **The first build fetches the library,** about 2.6 MB. The makers of Blood built it from AWS's source, and Blood compares it with the hash in its own package. It's for Linux with glibc 2.35 or newer, macOS 14.4 or newer, and Windows. We haven't tried Windows.
+- **A fix to AWS-LC takes a newer Blood, and an Akimbo for that Blood.** Each Blood names one version of it.
+- **Your app gets about 1.6 MB bigger,** and stays about as fast: see `docs/performance.md`.
+
+**Neither encrypts your own API.** Akimbo answers plain HTTP, and a token is a secret. So let something in front of it do HTTPS.
 
 ## When a request is wrong
 
@@ -313,7 +354,7 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. With `A
 
 ## Work on Akimbo
 
-This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit. Both find the right Blood by themselves.
+This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit, and fetches AWS-LC the first time. Both find the right Blood by themselves.
 
 ## Look around
 

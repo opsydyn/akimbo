@@ -4,7 +4,7 @@ What each version of Akimbo brings, newest first. Each is made for one version o
 
 ## 0.1.2, for Blood 0.0.30
 
-This closes two holes that 0.1.0 and 0.1.1 have. If you have an app on one of them, please move it. You may have to change a few lines, but your callers won't notice.
+This closes two holes that 0.1.0 and 0.1.1 have. If you have an app on one of them, please move it. You may have to change a few lines. Your callers won't notice, unless one of your commands was served by GET.
 
 **It's still a prototype. Not for production:** please read "What to know first" before you build on it.
 
@@ -28,7 +28,7 @@ To try it, follow [the guide](https://github.com/opsydyn/akimbo/blob/v0.1.2/docs
    ```
 
 3. Turn every `Map` in what callers send into a `std.BTreeMap`. Its JSON is the same. In answers, a `Map` can stay.
-4. If you said by hand what an operation does, take that line out. An operation that changes something derives `akimbo.Command`, and any other `akimbo.Query`.
+4. If you said by hand what an operation does, take that line out. One that changes something derives `akimbo.Command`, and then needs `post`, `put`, `patch` or `delete`. Any other derives `akimbo.Query`, for `get` or `query`.
 
 On a Mac with an Apple chip, `clang --version` now has to say 17 or more. On Linux with an Arm processor it's 18. Blood's notes for [0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) and [0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) say what else has changed.
 

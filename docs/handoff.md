@@ -11,8 +11,7 @@ Read `CLAUDE.md` first for the rules, then `monorepo-plan.md` for the design and
   - `newest-blood` tries `main` with it. If that's red, the release breaks something here, and `main` itself is fine.
   - `newcomer` follows the README's steps and the guide, with our last release. If that's red, nobody new gets in.
 - Everything on the roadmap marked "prototype" works and is tested. Nothing is fit for production.
-- `v0.1.1` is the latest release, for Blood 0.0.28. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
-- `main` is ahead of it, and for Blood 0.0.30. See "For the next release" below.
+- `v0.1.2` is the latest release, for Blood 0.0.30. `CHANGELOG.md` says what's in it, and "A release" in `monorepo-plan.md` how to make the next. `conformance/promises/` holds what the example apps promised their callers in it.
 
 ## Who has what
 
@@ -24,13 +23,7 @@ Add a row when you start, and take it out when it's done. More than one of us pu
 
 ## For the next release
 
-What has changed since v0.1.1 for somebody who has an app:
-
-- **Two holes are closed, and v0.1.1 has both.** A few hand-written lines could make a command pass for a query, so that browsers and agents took it for harmless. And whoever sent a map with enough bad names held up the whole server.
-- **A name that's there twice, 100,000 times over,** got an answer six times as long as the request. Now that one stops growing too, like every other list of mistakes.
-- **So some apps won't build until they change a line.** In what callers send, a `Map` or `std.OrderedMap` has to become a `std.BTreeMap`. Its JSON is the same, so callers notice nothing. Somebody who wrote `impl akimbo.ChangesNothing for` or `impl akimbo.Purposeful for` by hand uses `akimbo.Query` or `akimbo.Command` instead.
-- **Blood 0.0.30 asks for a newer Clang on two kinds of computer:** Apple's Clang 17 on a Mac, and Clang 18 on Linux with an Arm processor. On other Linux machines, 16 still does. The README and the guide say what 0.0.28 needs, so change them along with the version.
-- **Since Blood 0.0.29, a pair has JSON.** We refuse one, so an app that tries gets a `PartsWithoutNames` from `akimbo.mistakes`.
+Nothing yet. What changes for somebody who has an app goes here first, and into `CHANGELOG.md` with the release.
 
 ## Try it by hand
 

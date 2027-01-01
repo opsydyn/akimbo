@@ -2,6 +2,46 @@
 
 What each version of Akimbo brings, newest first. Each is made for one version of Blood, which still changes quickly. Before 1.0, a new version may change anything, and this page says what.
 
+## 0.1.2, for Blood 0.0.30
+
+This closes two holes that 0.1.0 and 0.1.1 have. If you have an app on one of them, please move it. You may have to change a few lines. Your callers won't notice, unless one of your commands was served by GET.
+
+**It's still a prototype. Not for production:** please read "What to know first" before you build on it.
+
+To try it, follow [the guide](https://github.com/opsydyn/akimbo/blob/v0.1.2/docs/guide.md).
+
+### What was wrong
+
+- **One request could hold up the whole server,** if an operation takes a `Map` from callers. Somebody can pick names for it that all land in one place. With 100,000 of them, less than 1 MB, everybody else waited for 1.4 seconds. Now the build stops at such a `Map` and names the field. With a `std.BTreeMap`, the same request takes 9 ms.
+- **A command could pass for a query,** if an app says so by hand with `impl akimbo.ChangesNothing for` or `impl akimbo.Purposeful for`. Browsers then send it whenever they like, and agents may run it without asking anybody. Now only `akimbo.Query` and `akimbo.Command` can say what an operation does.
+- **A name that's in a request again and again got a huge answer,** about six times as long as the request. Now it stops growing, like every other list of mistakes.
+
+### How to move your app
+
+1. In `package.blood`, change Akimbo's tag to `v0.1.2` and `toolchain` to `0.0.30`.
+2. Get that Blood, have your terminal use it, and fetch the new Akimbo:
+
+   ```sh
+   blood toolchain install 0.0.30
+   export BLOOD_TOOLCHAIN=0.0.30
+   blood pkg update
+   ```
+
+3. Turn every `Map` in what callers send into a `std.BTreeMap`. Its JSON is the same. In answers, a `Map` can stay.
+4. If you said by hand what an operation does, take that line out. One that changes something derives `akimbo.Command`, and then needs `post`, `put`, `patch` or `delete`. Any other derives `akimbo.Query`, for `get` or `query`.
+
+On a Mac with an Apple chip, `clang --version` now has to say 17 or more. On Linux with an Arm processor it's 18. Blood's notes for [0.0.29](https://github.com/anomalyco/blood/releases/tag/v0.0.29) and [0.0.30](https://github.com/anomalyco/blood/releases/tag/v0.0.30) say what else has changed.
+
+### What's new
+
+- **The steps work whichever Blood you have.** Since 0.0.29, Blood refuses an app for an older one, so whoever had just installed it couldn't follow the steps of 0.1.1. Now they say which Blood to fetch and use.
+- **The guide shows the Effect client:** how to print it, and which errors its type still holds.
+- **Every part of an answer has a name.** Blood can now write a pair as JSON, but nothing in it says what each part is. So Akimbo refuses one. Make it a struct.
+
+### What to know first
+
+**Nobody has audited the cryptography, and one bug in an operation can stop the whole server.** [What 0.1.0 said about both, and the rest of its list](https://github.com/opsydyn/akimbo/blob/v0.1.2/CHANGELOG.md#010-for-blood-0027), still holds. Only one of those things has been tried since: a token from a real sign-in service. It's the one GitHub signs for CI runs.
+
 ## 0.1.1, for Blood 0.0.28
 
 A guide for newcomers, a better page at `/docs`, and a newer Blood. Nothing else in the framework has changed, so your callers won't notice.

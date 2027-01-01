@@ -37,18 +37,18 @@ If you want, your API also gets a page where people can read it and try it, over
 
 [The guide](docs/guide.md) takes you there step by step, and explains what you write. This is the short way, with an app that's already finished.
 
-You need [Blood](https://github.com/anomalyco/blood#get-started) and what it asks for: the Xcode Command Line Tools on a Mac, or Clang 16 or newer on Linux. This release of Akimbo is for Blood 0.0.28, so fetch that one, even if yours is newer, and have your terminal use it:
+You need [Blood](https://github.com/anomalyco/blood#get-started), and Clang, which it builds with. On a Mac, that comes with the Xcode Command Line Tools, and `clang --version` should say 17 or more. On Linux, you need 16 or newer, or 18 with an Arm processor. This release of Akimbo is for Blood 0.0.30, so fetch that one, even if yours is newer, and have your terminal use it:
 
 ```sh
-blood toolchain install 0.0.28
-export BLOOD_TOOLCHAIN=0.0.28
+blood toolchain install 0.0.30
+export BLOOD_TOOLCHAIN=0.0.30
 ```
 
 Begin with our smallest app, under a name of your own:
 
 ```sh
 blood new store && cd store
-curl -fsSL https://raw.githubusercontent.com/opsydyn/akimbo/v0.1.1/examples/small/main.blood | sed 's/small/store/' > main.blood
+curl -fsSL https://raw.githubusercontent.com/opsydyn/akimbo/v0.1.2/examples/small/main.blood | sed 's/small/store/' > main.blood
 ```
 
 Make this your `package.blood`:
@@ -57,9 +57,9 @@ Make this your `package.blood`:
 Package {
     name: "store"
     entry: "store.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     deps: [
-        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", tag: "v0.1.1", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", tag: "v0.1.2", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
     grants: [
@@ -83,7 +83,7 @@ It says nothing, and waits for callers. Ask it from another terminal:
 curl http://127.0.0.1:8096/accounts/1
 ```
 
-- **You get a release, not the newest commit.** [CHANGELOG.md](CHANGELOG.md) says what's in it, and what to know first. The rest of this page is about `main`, which may be ahead: [the release has a page of its own](https://github.com/opsydyn/akimbo/blob/v0.1.1/README.md).
+- **You get a release, not the newest commit.** [CHANGELOG.md](CHANGELOG.md) says what's in it, and what to know first. The rest of this page is about `main`, which may be ahead: [the release has a page of its own](https://github.com/opsydyn/akimbo/blob/v0.1.2/README.md).
 - **For a newer one,** change the tag, and `toolchain` to the Blood it's for. Run the first two commands for that Blood, and then `blood pkg update`.
 - **Blood asks you what each package may touch.** Nearly all of this is what its own `http` needs. Akimbo adds `.Stdio`, to say that a port is taken, for example.
 - **Each release is for one version of Blood,** because Blood changes quickly. `toolchain` says which. A newer Blood refuses to work on an app for an older one, unless the terminal has that `export`. So give it to every new terminal.

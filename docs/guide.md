@@ -6,17 +6,17 @@ A guide for newcomers. In eight short steps you open a small video store that re
 
 You don't need to know Blood. If you've read some Rust or TypeScript, most of it will look familiar, and the rest is explained on the way.
 
-**What you need:** [Blood](https://github.com/anomalyco/blood#get-started), and what it asks for. That's the Xcode Command Line Tools on a Mac, or Clang 16 or newer on Linux. Step 7 also uses [Node](https://nodejs.org) 22.18 or newer.
+**What you need:** [Blood](https://github.com/anomalyco/blood#get-started), and Clang, which it builds with. On a Mac, that comes with the Xcode Command Line Tools, and `clang --version` should say 17 or more. On Linux, you need 16 or newer, or 18 with an Arm processor. Step 7 also uses [Node](https://nodejs.org) 22.18 or newer.
 
 Akimbo is a prototype, so don't put anything real in your store yet.
 
 ## Before you open
 
-This release of Akimbo is for Blood 0.0.28. Fetch that one, even if yours is newer, and have your terminal use it:
+This release of Akimbo is for Blood 0.0.30. Fetch that one, even if yours is newer, and have your terminal use it:
 
 ```sh
-blood toolchain install 0.0.28
-export BLOOD_TOOLCHAIN=0.0.28
+blood toolchain install 0.0.30
+export BLOOD_TOOLCHAIN=0.0.30
 ```
 
 Let it make you a small program to start from:
@@ -33,9 +33,9 @@ Make this your `package.blood`:
 Package {
     name: "store"
     entry: "store.main"
-    toolchain: "0.0.28"
+    toolchain: "0.0.30"
     deps: [
-        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", tag: "v0.1.1", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
+        Dep { name: "akimbo", source: .Git { url: "https://github.com/opsydyn/akimbo.git", tag: "v0.1.2", path: "packages/akimbo" }, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler, .Stdio] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]
     grants: [

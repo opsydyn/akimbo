@@ -127,7 +127,10 @@ for heading, its in (("Start an app of your own", its_blood), ("Try the examples
     lines = f"blood toolchain install {its}\nexport BLOOD_TOOLCHAIN={its}\n"
     if lines not in part(heading): sys.exit(f"In the README, \"{heading}\" should have people use Blood {its}:\n{lines}")
 
-HERE.mkdir(parents=True, exist_ok=True)
+# One Blood can't open what another one built, and only says that it's corrupt. So a new version starts from nothing.
+built_with, blood_now = HERE / "blood", its_blood if "--published" in sys.argv else our_blood
+if not built_with.exists() or built_with.read_text() != blood_now: shutil.rmtree(HERE, ignore_errors=True)
+HERE.mkdir(parents=True, exist_ok=True); built_with.write_text(blood_now)
 if "--published" in sys.argv: as_somebody_who_starts_today(); sys.exit(print("Another project, with our release: ok"))
 manifest = manifest.replace(address, publish(tag)).replace(f'toolchain: "{its_blood}"', f'toolchain: "{our_blood}"')
 store = as_the_readme_says(manifest, app, change)

@@ -2,8 +2,8 @@
 namespace accounts
 
 layer NothingWorks: domain.LoadAccount, domain.SignUp {
-    fn by_id(id: domain.AccountId) -> Option<domain.Account> fails { domain.NotLoaded } { fail domain.NotLoaded {} }
-    fn register(form: domain.Registration) -> domain.AccountRegistered fails { domain.NotRegistered } { fail domain.NotRegistered.NotSaved }
+    fn by_id(id: domain.AccountId) -> Option<domain.Account> fails { domain.NotLoaded } { fail domain.NotLoaded { why: "the disk is gone" } }
+    fn register(form: domain.Registration) -> domain.AccountRegistered fails { domain.NotRegistered } { fail domain.NotRegistered.NotSaved { why: "the disk is full" } }
 }
 
 priv fn logged() -> Vec<std.log.OwnedField> needs { std.sim.Log } { std.sim.Log.events()[0].fields.clone() }
@@ -12,8 +12,8 @@ test "an account that couldn't be saved is a plain 500" {
     provide { std.Log.Sim, std.sys.Stdio.Null, NothingWorks, Accounts, akimbo.Server(API) } {
         let r = http.call(.Post, "/accounts", "Content-Type: application/json\r\n", "{\"name\":\"Bob\",\"email\":\"bob@x.io\"}")
         let told = std.text.from_utf8_lossy(r.body.as_bytes())
-        assert r.status == 500 && !told.contains("saved") && !told.contains("broken")
-        assert logged() == [std.log.OwnedField.str("operation", "register_account"), std.log.OwnedField.str("why", "the account could not be saved")]
+        assert r.status == 500 && !told.contains("saved") && !told.contains("disk")
+        assert logged() == [std.log.OwnedField.str("operation", "register_account"), std.log.OwnedField.str("why", "the account could not be saved: the disk is full")]
     }
 }
 
@@ -21,7 +21,7 @@ test "an account that couldn't be looked up is a plain 500, not a 404" {
     provide { std.Log.Sim, std.sys.Stdio.Null, NothingWorks, Accounts, akimbo.Server(API) } {
         let r = http.call(.Get, "/accounts/1", "", "")
         let told = std.text.from_utf8_lossy(r.body.as_bytes())
-        assert r.status == 500 && !told.contains("looked") && !told.contains("broken")
-        assert logged() == [std.log.OwnedField.str("operation", "find_account"), std.log.OwnedField.str("why", "the account could not be looked up")]
+        assert r.status == 500 && !told.contains("looked") && !told.contains("disk")
+        assert logged() == [std.log.OwnedField.str("operation", "find_account"), std.log.OwnedField.str("why", "the account could not be looked up: the disk is gone")]
     }
 }

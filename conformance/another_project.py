@@ -115,7 +115,9 @@ def with_awslc(akimbo):
     (awslc / "workspace.blood").write_text(re.sub(r"members: \[.*?\]", 'members: ["conformance/rooms"]', WORKSPACE))
     allowed = only("the lines that allow AWS-LC", r'```rust\n((?:Dep \{ name: "\w+\.awslc"[^\n]*\n)+)```', README)
     allowed += only("the line that allows Blood's log", r'```rust\n(Dep \{ name: "log"[^\n]*\n)```', README)
-    its_log = only("what an app with a log provides", r"\n    provide \{ (log\.\w+\(.*?\)), \.\.\.,", README)
+    with_log = only("what an app with a log provides", r"\n( +provide \{ std\.sys\.Host, log\.[^\n]*\n)", README)
+    its_log = re.search(r"log\.\w+\(.*?\), ", with_log)[0]
+    if with_log.replace(its_log, "") not in (ROOT / "examples/small/main.blood").read_text(): sys.exit(f"Without its log, this should be what examples/small provides:\n{with_log}")
     shown = only("what an app provides with Blood's own cryptography", r"\n(provide \{ akimbo\.Unaudited[^\n]*)\n", README)
     manifest, main = rooms / "package.blood", rooms / "main.blood"
     if only("the line for Blood's own TLS", r'```rust\n(Dep \{ name: "tls"[^\n]*)\n```', README) not in manifest.read_text(): sys.exit("The README and conformance/rooms list `tls` differently.")
@@ -128,7 +130,7 @@ def with_awslc(akimbo):
     if f"\n{shown}\n" not in README: sys.exit(f"The README should also show the app with AWS-LC:\n{shown}")
     signs_in = "provide { std.sys.Host, Rooms, Badges,"
     if app.count(signs_in) != 1: sys.exit(f"conformance/rooms should have `{signs_in}` once, for the README's log to go in.")
-    main.write_text(app.replace(signs_in, f"provide {{ std.sys.Host, {its_log}, Rooms, Badges,"))
+    main.write_text(app.replace(signs_in, f"provide {{ std.sys.Host, {its_log}Rooms, Badges,"))
     return awslc
 
 

@@ -10,7 +10,7 @@ priv fn sign_up(name: str, email: str) -> Option<u64> needs { accounts.domain.Si
 priv fn is_there(id: u64) -> bool needs { accounts.domain.LoadAccount } { (try accounts.domain.LoadAccount.by_id(accounts.domain.AccountId { number: id })) is .Ok(.Some(_)) }
 
 test "accounts survive a restart" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/data")?
         provide { LogFile(FILE) } {
             assert sign_up("Ada", "ada@x.io") == .Some(1)
@@ -41,7 +41,7 @@ test "an unfinished last line is dropped, and a damaged one stops the start" {
 }
 
 test "saving works again after an unfinished line" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/data")?
         // The start never reached the disk but the end did, so what's left would look like a damaged line.
         let unfinished = "\0\0\0\0${"n".repeat(200)}\n"
@@ -61,7 +61,7 @@ priv layer FullDisk: std.sys.Fs needs { std.sys.Fs } {
 }
 
 test "a full disk leaves the file whole" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/data")?
         std.sys.Fs.write(FILE, ADA.clone().into_bytes().into_vec())?
         provide { FullDisk } {
@@ -89,7 +89,7 @@ priv layer DeadDisk: std.sys.Fs needs { std.sys.Fs } {
 }
 
 test "when even the undo fails, nothing more is saved until a restart" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/data")?
         std.sys.Fs.write(FILE, ADA.clone().into_bytes().into_vec())?
         provide { DeadDisk } {
@@ -126,7 +126,7 @@ priv layer Watched: std.sys.Fs needs { std.sys.Fs, Unsynced } {
 }
 
 test "an undo reaches the disk, or a power cut could bring the account back" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs } {
         std.sys.Fs.make_dir_all("/data")?
         provide { Note, Watched } {
             provide { LogFile(FILE) } {
@@ -138,7 +138,7 @@ test "an undo reaches the disk, or a power cut could bring the account back" {
 }
 
 /// Signs up two people, and remembers how many were told it worked.
-priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Stdio } {
+priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Fs } {
     let told: std.sync.Atomic<u64> = std.sync.Atomic.new<u64>(0)
 
     fn setup() fails { std.sys.IoError } {
@@ -162,7 +162,7 @@ priv layer SignUps: std.sim.CutSweepTarget needs { std.sys.Fs, std.sys.Stdio } {
 }
 
 test "nobody is told they have an account that a power cut can take away" {
-    let sweep = provide { std.sim.SimDisk, std.sys.SimFs, std.sys.Stdio.Null, SignUps } { std.sim.sim_fs_cut_sweep()? }
+    let sweep = provide { std.sim.SimDisk, std.sys.SimFs, SignUps } { std.sim.sim_fs_cut_sweep()? }
     assert sweep.baseline() && sweep.passed()
     assert sweep.edges() >= 4
 }

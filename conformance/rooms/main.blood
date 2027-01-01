@@ -97,14 +97,14 @@ fn details(q: DescribeRoom) -> Details {
 fn all_rooms() -> Vec<str> { ["blue", "red"] }
 fn search(q: SearchBookings) -> Vec<BookingId> { match q { .ByRoom { .. } => [BookingId { raw: 1 }], .ByPerson { .. } => [BookingId { raw: 2 }, BookingId { raw: 3 }] } }
 
-/// Every answer repeats what it was given, so a test can see what arrived.
+/// Every answer repeats what it was given, so a test can see what arrived. Only the cellar can't be closed, and that's nobody's fault but ours.
 fn run(route: Route) -> akimbo.Reply {
     match route {
         .MoveBooking(c) => akimbo.answer(c, .Ok(Booking { id: c.id, slot: c.slot.clone() }))
         .CancelBooking(c) => akimbo.answer(c, if c.id.raw == 404 { .Err(BookingFailed.NoSuchBooking { id: c.id }) } else { .Ok(Cancelled { id: c.id, reason: c.reason.clone() }) })
         .FindRoom(q) => akimbo.answer(q, .Ok(Found { room: q.room.clone(), people: q.people, tall: q.tall }))
         .ListRooms(q) => akimbo.always(q, all_rooms())
-        .CloseRoom(c) => akimbo.always(c, Closed { room: c.asks.room.clone(), by: c.who.name.clone(), why: c.asks.why.clone() })
+        .CloseRoom(c) => if c.asks.room == "cellar" { akimbo.Reply.broken("the door is stuck") } else { akimbo.always(c, Closed { room: c.asks.room.clone(), by: c.who.name.clone(), why: c.asks.why.clone() }) }
         .SuggestRoom(q) => akimbo.always(q, Found { room: "blue", people: q.people, tall: 2.0 })
         .DescribeRoom(q) => akimbo.always(q, details(q))
         .SearchBookings(q) => akimbo.always(q, search(q))

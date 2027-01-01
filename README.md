@@ -145,7 +145,7 @@ A sign-in service signs each token, and publishes the keys to check it with. So 
 | Checking tokens | `akimbo.Unaudited` | `crypto.awslc.Sys, crypto.awslc.Live` |
 | Fetching the keys | `tls.Unaudited` | `tls.awslc.Sys, tls.awslc.Live` |
 
-**This is new on `main`.** Our last release, 0.1.2, always checks tokens with Blood's own. There you only choose the TLS, and leave out the names for checking tokens.
+**This is new on `main`,** and comes with our next release. The last one, 0.1.2, always checks tokens with Blood's own. There you only choose the TLS, and leave out the names for checking tokens.
 
 **Blood's own is for trying things out.** It refuses a forged token too, but nobody independent has looked for mistakes in it. In your `package.blood`, add this to the `deps`, take out the last grant, and run `blood pkg lock`:
 
@@ -189,37 +189,46 @@ What only your domain can judge, such as whether something is an email address, 
 
 ## When something breaks
 
-Some things are no caller's fault, such as a full disk. Answer with `akimbo.Reply.broken(why)`, and all they hear is "Internal Server Error". You hear why, on standard error:
+Some things are no caller's fault, such as a full disk. Answer with `akimbo.Reply.broken(why)`, as `examples/accounts/app/main.blood` does, and all they hear is "Internal Server Error". You hear why, on standard error:
 
 ```text
-akimbo: close_room is broken: the badge reader is on fire
+akimbo: register_account is broken: the account could not be saved: No space left on device
 ```
 
-To keep it, or to search it, give your app a log. Blood has several. Add this to the `deps` in your `package.blood`, and run `blood pkg lock`:
+To search that, or to send it somewhere else, give your app a log.
+
+**This is new on `main`,** and comes with our next release. The last one, 0.1.2, prints everything, whatever `main` says.
+
+Blood has several logs. Add this to the `deps` in your `package.blood`, and run `blood pkg lock`:
 
 ```rust
 Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
 ```
 
-Then `main` provides one, like everything else. This one writes a line of JSON for each thing it hears:
+Then `main` provides one, like everything else. This one writes a line of JSON for each thing it hears, also on standard error:
 
 ```rust
-pub fn main() needs { std.Log } fails { ... } {
-    provide { log.Stderr(log.Stderr.Config { format: .Json }), ..., akimbo.Server(API) } { akimbo.serve_alone(8096)? }
+pub fn main() needs { std.Log } fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, log.Stderr(log.Stderr.Config { format: .Json }), InMemory, OneEmail, Accounts, akimbo.Server(API) } {
+        akimbo.serve_alone(8096)?
+    }
 }
 ```
 
+There, the line above looks like this:
+
 ```json
-{"ts":"2027-01-01T12:00:00Z","level":"error","kind":"event","target":"akimbo.http","msg":"close_room is broken","fields":{"operation":"close_room","why":"the badge reader is on fire"}}
+{"ts":"2027-01-01T12:00:00Z","level":"error","kind":"event","target":"akimbo.http","msg":"register_account is broken","fields":{"operation":"register_account","why":"the account could not be saved: No space left on device"}}
 ```
 
-- **`target` says where it came up:** `akimbo.http` for people, `akimbo.mcp` for agents, and `akimbo.keys` for the keys of a sign-in service. If those can't be fetched, that's a warning, because the ones you have stay good for a day. Everything else is an error.
-- **Any `std.Log` will do.** Blood also has `log.File` for a file, and `otel.http` for sending it to a service: see `blood guide telemetry`. We've only tried `log.Stderr`.
-- **Every `main` says `needs { std.Log }`,** with a log or without. If there's none, or yours doesn't take errors, Akimbo prints them instead. So nothing gets lost.
+- **`target` says where it came up:** `akimbo.http` for people, `akimbo.mcp` for agents, `akimbo.keys` for the keys of a sign-in service, and `akimbo.recordings` for a recording that wasn't kept.
+- **An error needs you now, and a warning can wait.** If the keys can't be fetched, for instance, the ones you have stay good for a day. It's only an error when you have none.
+- **`needs { std.Log }` stays in every `main`,** with a log or without. Blood's logs can be stacked, and this is the bottom one, which keeps nothing. If it's the only one, or yours doesn't take errors, Akimbo prints what broke instead.
+- **Provide your log beside `akimbo.Server(API)`, as here, or around it.** Akimbo never hears of one that's further in.
+- **Any `std.Log` will do,** though we've only tried this one. `blood guide telemetry` has others, for a file or a service. Keep this one beside them. On a full disk a file gets nothing, and Akimbo can't tell.
+- **A log runs while the caller waits.** So a slow one slows your app down, and one that crashes stops the server.
 - **We never add who asked, or what they sent.** The reason is the one you gave, so leave that out of it too.
-- **Why a server can't start is always printed.** Your app gets that as a failure too, so it can log it.
-
-**This is new on `main`.** Our last release, 0.1.2, always prints, and its `main` needs no log.
+- **If the server can't start, that's still printed,** in plain words and not as JSON. Your app gets it as a failure too. With [several servers](#more-quick-requests-than-one-core-can-take) you print it yourself.
 
 ## Operations that wait
 
@@ -253,7 +262,7 @@ provide { InMemory, OneEmail, std.tasks.PoolTasks } {
     akimbo.serve_together(8096, 4, |door| serve(door))?
 }
 
-fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { LoadAccount, CheckEmail, ... } {
+fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { LoadAccount, CheckEmail, std.Log, ... } {
     provide { Accounts, akimbo.Server(API) } { door.serve() }
 }
 ```
@@ -398,7 +407,7 @@ This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the t
 - `examples/store`: the video store that [the guide](docs/guide.md) builds
 - `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
-- `docs/handoff.md`: where things stand, what to try by hand, and what nobody has tried yet
+- `docs/handoff.md`: where things stand, what the next release changes for your app, what to try by hand, and what nobody has tried yet
 - `CHANGELOG.md`: what each version brings
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
 

@@ -6,7 +6,7 @@ enum Route { FindAccount(FindAccount), RegisterAccount(RegisterAccount) }
 
 fn find_account(q: FindAccount) -> akimbo.Reply needs { domain.LoadAccount } {
     let account = domain.find(domain.AccountId { number: q.id.number }) catch {
-        domain.NotLoaded {} => return akimbo.Reply.broken("the account could not be looked up")
+        domain.NotLoaded { why } => return akimbo.Reply.broken("the account could not be looked up: ${why}")
         bad => return akimbo.answer(q, .Err(find_problem(bad)))
     }
     akimbo.answer(q, .Ok(view(account)))
@@ -19,7 +19,7 @@ fn run(route: Route) -> akimbo.Reply needs { domain.LoadAccount, domain.SignUp }
         .RegisterAccount(c) => match try domain.SignUp.register(registration(c)?) {
             .Ok(event) => akimbo.answer(c, .Ok(registered(event)))
             .Err(.Refused(bad)) => akimbo.answer(c, .Err(register_problem(bad)))
-            .Err(.NotSaved) => akimbo.Reply.broken("the account could not be saved")
+            .Err(.NotSaved { why }) => akimbo.Reply.broken("the account could not be saved: ${why}")
         }
     }
 }

@@ -135,7 +135,7 @@ You get that on a single line. It's a whole API already, so what did you just wr
 - **`Route` names every operation, and `Store` answers them,** with a line for each.
 - **`API` is the table:** what can be asked, and where. The first list is for people over HTTP. The second is for agents, and still empty.
 - **`main` provides what the program needs,** and opens the store.
-- **`needs { std.Log }` is where a log would go.** Without one, this terminal tells you why if something breaks on your side.
+- **`needs { std.Log }` is for a log.** Leave it in. From our next release on, you can give your app one. Until then, this terminal tells you why if something breaks on your side.
 
 You've also seen `fails` and `?`. They're about what can go wrong, and that's step 2.
 

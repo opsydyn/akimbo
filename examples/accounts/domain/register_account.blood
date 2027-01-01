@@ -29,8 +29,8 @@ pub fn register(so_far: SoFar, form: Registration) -> AccountRegistered fails { 
 
 /// Decides and saves as one step, so nobody can slip in between.
 pub shareable service SignUp { fn register(form: Registration) -> AccountRegistered fails { NotRegistered } }
-/// Refused by the rules, or not saved. The reason for the second goes to our own log, never to a caller.
-pub enum NotRegistered { Refused(RegisterFailed), NotSaved }
+/// Refused by the rules, or not saved. Why it wasn't saved goes to our own log, never to a caller.
+pub enum NotRegistered { Refused(RegisterFailed), NotSaved { why: str } }
 
 test "a used email is refused, and a new one gets the next id" {
     let everyone = Accounts.none()

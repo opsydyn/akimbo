@@ -186,7 +186,7 @@ test "too many short names to hide, so nothing is kept" {
 }
 
 test "a folder gets one file for each story" {
-    provide { std.sys.MemFs, std.sys.Stdio.Null } {
+    provide { std.sys.MemFs, std.Log.Null, std.sys.Stdio.Null } {
         provide { OneNote, akimbo.Folder("/kept/here") } { provide { Recorded } {
             for tag in ["none", "none", "nobody"] { let _ = akimbo.probe(Like { by: Owner { id: 1843 }, tag: tag.clone() }, akimbo.signed_in("Ada", ["notes"])) }
         } }
@@ -196,5 +196,21 @@ test "a folder gets one file for each story" {
             assert each.name.starts_with("like-") && each.name.ends_with(".json")
             assert akimbo.Recording.read(std.sys.Fs.read_text("/kept/here/${each.name}")?)?.operation == "like"
         }
+    }
+}
+
+test "a recording that can't be saved is a warning in the app's log, with the reason" {
+    provide { std.Log.Sim, std.sys.MemFs, std.sys.Stdio.Capture } {
+        // A file where the folder should go.
+        std.sys.Fs.write("/kept", "".into_bytes().into_vec())?
+        provide { OneNote, akimbo.Folder("/kept/here") } { provide { Recorded } {
+            assert akimbo.probe(Like { by: Owner { id: 1843 }, tag: "none" }, akimbo.signed_in("Ada", ["notes"])) is .Failed(_)
+            akimbo.Shelf.lost("like")
+        } }
+        let log = std.sim.Log.records()
+        assert log.len() == 2 && !log.any({ each => !(each.level is .Warn) || each.target != "akimbo.recordings" || each.fields[0] != std.log.OwnedField.str("operation", "like") })
+        assert log[0].msg == "couldn't save a recording" && log[0].fields[1] == std.log.OwnedField.str("why", "/kept: File exists")
+        assert log[1].msg == "didn't record a call to like"
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }

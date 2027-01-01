@@ -4,7 +4,7 @@ Package {
     deps: [
         Dep { name: "accounts.domain" }
         Dep { name: "accounts.database", caps: [.Clock, .Fs, .Random, .Stdio] }
-        Dep { name: "accounts.storage", caps: [.Fs, .Stdio] }
+        Dep { name: "accounts.storage", caps: [.Fs] }
         Dep { name: "akimbo", caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
         Dep { name: "http", source: .Blood, caps: [.Clock, .Fs, .Net, .Process, .Random, .Scheduler] }
     ]

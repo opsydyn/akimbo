@@ -96,7 +96,7 @@ try {
 
   // What we say about it is one line each, whatever the service sent, and never a token.
   assert.ok(said.includes("couldn't refresh the sign-in keys"))
-  for (const line of said.trim().split("\n")) assert.match(line, /^akimbo: (couldn't refresh the sign-in keys: .+|close_room is broken: we have no keys from \S+ yet)$/)
+  for (const line of said.trim().split("\n")) assert.match(line, /^akimbo: (couldn't refresh the sign-in keys: .+|couldn't tell who's asking: we have no keys from \S+ yet)$/)
   assert.ok(!said.includes(first) && !said.includes(second))
 
   // If the port is taken, that's all we say. The question we were asking is cut short, which is no fault of the service.

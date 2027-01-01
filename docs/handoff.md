@@ -26,7 +26,9 @@ Add a row when you start, and take it out when it's done. More than one of us pu
 What changes for somebody who has an app goes here first, and into `CHANGELOG.md` with the release.
 
 - **An app with `akimbo.SignedBy` or `akimbo.Jwt` names its cryptography.** To keep what it has, add `akimbo.Unaudited` to what `main` provides. Or choose AWS-LC: see "Choose your cryptography" in the README. Until then Blood says that the layer "needs `crypto.Crypto`, which nothing provides here". A test that calls `akimbo.claims_in` needs the same. Callers won't notice. Then the README can stop saying that this is new on `main`.
-- **Every `main` says `needs { std.Log }`,** as in `pub fn main() needs { std.Log } fails { ... }`. So does a function of your own that serves a `Door`. A test that provides `akimbo.Server` or `akimbo.Guarded` also provides `std.Log.Null`. Until then Blood says that the layer "needs `std.Log`, which nothing provides here". Whoever reads what's printed will see that each line starts with `akimbo: ` now. Callers won't notice. To keep what went wrong, see "When something breaks" in the README, which can then stop saying that this is new on `main`.
+- **Every `main` says `needs { std.Log }`,** as in `pub fn main() needs { std.Log } fails { ... }`. So does a function of your own that serves a `Door`. A test that provides `akimbo.Server` or `akimbo.Guarded` also provides `std.Log.Null`. Until then Blood says that the layer "needs `std.Log`, which nothing provides here". Whoever reads what's printed will see that each line starts with `akimbo: ` now. Callers won't notice. To keep what went wrong, see "When something breaks" in the README. That can then stop saying that this is new on `main`, and step 1 of the guide that it comes with the next release.
+- **If your app already has a log, what breaks goes there** from now on, and no longer to standard error.
+- **Only if you call them yourself:** `Described.complain` takes the place of `complaint`, `Described.explain` says why when it can't, a `Keyring` also says whether it `has_keys`, and `Folder` needs `std.Log`.
 
 ## Try it by hand
 

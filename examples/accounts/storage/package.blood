@@ -3,5 +3,5 @@ Package {
     src: "."
     // It can't see the wire, HTTP or Akimbo.
     deps: [Dep { name: "accounts.domain" }]
-    caps: [.Fs, .Stdio]
+    caps: [.Fs]
 }

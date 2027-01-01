@@ -1,15 +1,16 @@
 /// How an app comes by its sign-in service's keys, and keeps them fresh.
 namespace rooms
 
+priv const ONE_KEY: str = "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"one\",\"x\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\"}]}"
+
 test "we look for a service's settings wherever an agent would" {
     let host = "https://login.example.com"
-    let keys = "{\"keys\":[{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"kid\":\"one\",\"x\":\"iojj3XQJ8ZX9UtstPLpdcspnCb8dlBIb83SIAbQPb1w\"}]}"
     for path in ["", "/", "/staff/eu"] {
         let issuer = "${host}${path}"
         for place in mcp.oauth.auth_server_metadata_urls(issuer)? {
             provide { http.Client.Stub(.empty()) } {
                 http.ClientStubCtrl.on_get(place.replace(host, ""), 200, "{\"issuer\":\"${issuer}\",\"jwks_uri\":\"${host}/keys\"}")
-                http.ClientStubCtrl.on_get("/keys", 200, keys)
+                http.ClientStubCtrl.on_get("/keys", 200, ONE_KEY)
                 assert (try akimbo.fetch_keys(issuer)).is_ok()
             }
         }
@@ -23,6 +24,7 @@ priv layer Counts: akimbo.Keyring, Looks {
     fn is_due(now: i64) -> bool { count.with_mutex { mut n => n = n + 1 }; false }
     fn got(keys: akimbo.Keys, now: i64) {}
     fn missed(now: i64) {}
+    fn has_keys(now: i64) -> bool { true }
     fn issuer() -> str { "" }
     fn looks() -> u64 { count.with_mutex { mut n => n } }
 }
@@ -51,15 +53,40 @@ priv layer Wants(service: str): akimbo.Keyring, Looks {
     fn is_due(now: i64) -> bool { true }
     fn got(keys: akimbo.Keys, now: i64) {}
     fn missed(now: i64) { count.with_mutex { mut n => n = n + 1 } }
+    fn has_keys(now: i64) -> bool { false }
     fn issuer() -> str { service.clone() }
     fn looks() -> u64 { count.with_mutex { mut n => n } }
 }
-test "the app's log hears which service won't give us its keys" {
-    provide { std.Log.Sim, std.sys.Stdio.Capture, std.sys.Clock.Fixed, http.Client.Stub(.empty()), Wants("https://login.example.com") } {
-        http.ClientStubCtrl.on_get("/.well-known/openid-configuration", 503, "")
-        akimbo.freshen()
-        assert heard() == ["akimbo.keys warn couldn't refresh the sign-in keys issuer=[https://login.example.com] why=[CantFetch.Answered { url: https://login.example.com/.well-known/openid-configuration, status: 503 }]"]
-        assert std.sys.Stdio.Capture.stderr_text()? == ""
+test "the app's log hears which service won't give us its keys, and how bad that is" {
+    let (home, keys) = (akimbo.Home.at("https://rooms.example.com", "https://login.example.com")?, akimbo.Keys.parse(ONE_KEY)?)
+    // It's midnight, 1970. Keys from an hour ago still let people in. None at all don't, and nor do keys from two days ago.
+    let cases: Vec<(Option<i64>, str)> = [(.None, "error"), (.Some(-3600), "warn"), (.Some(-2 * 24 * 3600), "error")]
+    for (got_at, level) in cases {
+        provide { std.Log.Sim, std.sys.Stdio.Capture, std.sys.Clock.Fixed, akimbo.Unaudited, http.Client.Stub(.empty()), akimbo.SignedBy(home) } {
+            if got_at is .Some(at) { akimbo.Keyring.got(keys, at) }
+            http.ClientStubCtrl.on_get("/.well-known/openid-configuration", 503, "")
+            akimbo.freshen()
+            assert heard() == ["akimbo.keys ${level} couldn't refresh the sign-in keys issuer=[https://login.example.com] why=[CantFetch.Answered { url: https://login.example.com/.well-known/openid-configuration, status: 503 }]"]
+            assert std.sys.Stdio.Capture.stderr_text()? == ""
+        }
+    }
+}
+
+/// The status for somebody who shows a token.
+priv fn let_in() -> u16 needs { http.App } { http.call(.Post, "/rooms/blue/close", "Authorization: Bearer x\r\n${JSON}", "{\"why\":\"a leak\"}").status }
+test "when there's no key to check a token with, the app's log says why" {
+    let (home, keys) = (akimbo.Home.at("https://rooms.example.com", "https://login.example.com")?, akimbo.Keys.parse(ONE_KEY)?)
+    provide { std.Log.Sim, std.sys.Stdio.Null, std.sys.Clock.Fixed, akimbo.Unaudited, akimbo.SignedBy(home), Rooms, akimbo.Guarded(API) } {
+        assert let_in() == 500
+        akimbo.Keyring.missed(0)
+        assert let_in() == 500
+        akimbo.Keyring.got(keys, -2i64 * 24 * 3600)
+        assert let_in() == 500
+        // With a key that works, a token that's no good is the caller's own mistake.
+        akimbo.Keyring.got(keys, 0)
+        assert let_in() == 401
+        let why = ["nobody has asked https://login.example.com for its keys. Serve with akimbo.serve, or inside akimbo.with_fresh_keys", "we have no keys from https://login.example.com yet", "https://login.example.com hasn't confirmed its keys for a day"]
+        assert heard() == why.map({ each => "akimbo.http error couldn't tell who's asking operation=[close_room] why=[${each}]" })
     }
 }
 

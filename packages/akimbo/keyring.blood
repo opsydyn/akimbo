@@ -6,6 +6,8 @@ pub shareable service Keyring {
     fn is_due(now: i64) -> bool
     fn got(keys: Keys, now: i64)
     fn missed(now: i64)
+    /// Whether the ones we have may still be used.
+    fn has_keys(now: i64) -> bool
     fn issuer() -> str
 }
 
@@ -26,6 +28,7 @@ pub layer SignedBy(home: Home): SignIn, Keyring needs { std.sys.Clock, crypto.Cr
     fn is_due(now: i64) -> bool { ring.with_mutex { mut r => r.is_due(now) } }
     fn got(keys: Keys, now: i64) { ring.with_mutex { mut r => r = std.mem.replace(mut r, Ring.empty()).got(keys.clone(), now) } }
     fn missed(now: i64) { ring.with_mutex { mut r => r = std.mem.replace(mut r, Ring.empty()).missed(now) } }
+    fn has_keys(now: i64) -> bool { ring.with_mutex { mut r => (try r.now(now)).is_ok() } }
     fn issuer() -> str { home.issuer().to_owned() }
 }
 priv fn seconds() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / 1_000_000_000i64 }
@@ -97,8 +100,9 @@ pub fn freshen() needs { Keyring, http.Client, std.Log, std.sys.Clock, std.sys.S
         .Err(why) => {
             // Told to stop, for instance because the port is taken. That's not the service's fault.
             if std.tasks.scope_cancelled() { return }
-            // A warning, because the keys we have stay good for a day.
-            x_tell("akimbo.keys", .Warn, "couldn't refresh the sign-in keys", "${why}", [.Str("issuer", Keyring.issuer())])
+            // The keys we have stay good for a day. Without them, nobody can sign in.
+            let level: std.log.Level = if Keyring.has_keys(seconds()) { .Warn } else { .Error }
+            x_tell("akimbo.keys", level, "couldn't refresh the sign-in keys", "${why}", [.Str("issuer", Keyring.issuer())])
         }
     }
 }

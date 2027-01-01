@@ -97,7 +97,7 @@ priv struct Stopped { response: http.Response }
 priv fn admitted(op: Described, req: http.Request, id: [u8]) -> Asker needs { SignIn, std.Log, std.sys.Stdio } fails { Stopped } {
     if op.access is .Anyone { return .Silent }
     if single_header(req, "Authorization") is .Twice { fail Stopped { response: rpc_error(400, id, jsonrpc.RpcError.invalid_request_msg(SAY_WHO_ONCE.clone())).with_header("WWW-Authenticate", SAID_TWICE) } }
-    let asker = op.asker(req.bearer()) catch { SignInDown { why } => { op.complain(AGENTS, why); fail Stopped { response: our_fault(id) } } }
+    let asker = op.asker(req.bearer()) catch { SignInDown { why } => { op.complain_of_sign_in(AGENTS, why); fail Stopped { response: our_fault(id) } } }
     if op.turns_away(asker) is .Some(why) {
         let (status, says): (u16, str) = if why is .NotAllowed { (403, NOT_ALLOWED) } else { (401, NOT_SIGNED_IN) }
         fail Stopped { response: rpc_error(status, id, jsonrpc.RpcError.new(-32000, says)).with_header("WWW-Authenticate", op.challenge(asker, SignIn.home(), "/mcp")) }
@@ -119,8 +119,8 @@ priv fn run_tool(op: Described, move asker: Asker, name: str, arguments: [u8]) -
         .Ok(json) => return .Ok(json)
         .Failed(json) => match op.explain(json) {
             // The same problem HTTP sends, without a status: agents have no use for one.
-            .Some(problem) => return .Err(problem.closed())
-            .None => "nothing says what this failure means: ${json}"
+            .Ok(problem) => return .Err(problem.closed())
+            .Err(why) => why
         }
         .Broken { why } => why
     }
@@ -205,12 +205,11 @@ priv fn say_hello(mut session: mcp.Session, version: str) {
 
 /// The message was sound, so whatever is still wrong with it goes in an ordinary answer. Only a method we don't have is a 404.
 /// Not for an older client, though: it would think that its session was over.
-priv fn status_of(answer: [u8], era: mcp.Version.Era) -> u16 {
-    match era {
-        .Modern => if (try jsonrpc.parse_response_view(answer)) is .Ok(said) && said.is_error && said.error_code == jsonrpc.ERR_METHOD_NOT_FOUND { 404 } else { 200 }
-        .Handshake => 200
-    }
+priv fn status_of(code: i32, era: mcp.Version.Era) -> u16 {
+    match era { .Modern => if code == jsonrpc.ERR_METHOD_NOT_FOUND { 404 } else { 200 }, .Handshake => 200 }
 }
+/// The code of an error, or 0 if this isn't one.
+priv fn error_code(answer: [u8]) -> i32 { match try jsonrpc.parse_response_view(answer) { .Ok(said) if said.is_error => said.error_code, .Ok(_) | .Err(_) => 0 } }
 
 /// Everything that isn't a plain call: listing, discovery, older clients and mistakes.
 priv fn session_response(contract: Contract, req: http.Request) -> http.Response needs { Api, SignIn, std.Log, std.sys.Stdio } {
@@ -252,7 +251,10 @@ priv fn session_response(contract: Contract, req: http.Request) -> http.Response
         }
         for frame in session.take_outbound() {
             let answer = frame.bytes.view_of()
-            return rpc_response(status_of(answer, era), std.text.from_utf8_lossy(answer))
+            let code = error_code(answer)
+            // It would tell the agent what went wrong in there, and nobody would tell us.
+            if code == jsonrpc.ERR_INTERNAL_ERROR { return no_answer(id, "Blood's `mcp` couldn't write the answer down") }
+            return rpc_response(status_of(code, era), std.text.from_utf8_lossy(answer))
         }
         no_answer(id, "Blood's `mcp` gave no answer")
     } catch { mcp.Error { message, .. } => no_answer(id, message) }

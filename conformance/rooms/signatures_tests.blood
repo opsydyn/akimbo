@@ -10,7 +10,7 @@ priv fn blames_us(path: str, head: str, body: str) -> bool needs { http.App, std
     let answer = http.call(.Post, path, head, body)
     let log = std.sys.Stdio.Capture.stderr_text()?
     answer.status == 500 && !std.text.from_utf8_lossy(answer.body.as_bytes()).contains("signature")
-        && log.contains("close_room is broken: ") && log.contains("akimbo.Unaudited") && !log.contains(std.text.split(SIGNED, ".")[2])
+        && log.starts_with("akimbo: couldn't tell who's asking: ") && log.contains("akimbo.Unaudited") && !log.contains(std.text.split(SIGNED, ".")[2])
 }
 
 test "a signature we can't check is our own fault, and our log says what to do" {

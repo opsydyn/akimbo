@@ -105,7 +105,7 @@ priv fn let_go(move held: Held) {
     let _ = std.sync.Mutex.into_inner(move known)
 }
 
-pub layer LogFile(path: str): accounts.domain.LoadAccount, accounts.domain.SignUp needs { std.sys.Fs, std.sys.Stdio } fails { CantOpen } {
+pub layer LogFile(path: str): accounts.domain.LoadAccount, accounts.domain.SignUp needs { std.sys.Fs } fails { CantOpen } {
     let fd: std.os.Fd = open_file(path)?
     defer std.sys.Fs.close_quiet(move fd)
     let held: Held = start(path, fd)?
@@ -118,18 +118,14 @@ pub layer LogFile(path: str): accounts.domain.LoadAccount, accounts.domain.SignU
     }
 }
 
-priv fn decide_and_save(fd: std.os.Fd, mut log: Log, known: std.sync.Mutex<accounts.domain.Accounts>, form: accounts.domain.Registration) -> accounts.domain.AccountRegistered needs { std.sys.Fs, std.sys.Stdio } fails { accounts.domain.NotRegistered } {
+priv fn decide_and_save(fd: std.os.Fd, mut log: Log, known: std.sync.Mutex<accounts.domain.Accounts>, form: accounts.domain.Registration) -> accounts.domain.AccountRegistered needs { std.sys.Fs } fails { accounts.domain.NotRegistered } {
     let decided: std.Result<accounts.domain.AccountRegistered, accounts.domain.RegisterFailed> = known.with { mut all => try accounts.domain.register(all.so_far(form.email), form) }
     let event = match decided { .Ok(event) => event, .Err(bad) => fail accounts.domain.NotRegistered.Refused(bad) }
-    if !log.sound {
-        std.sys.Stdio.eprintln("accounts: not saving until a restart")
-        fail accounts.domain.NotRegistered.NotSaved
-    }
+    if !log.sound { fail accounts.domain.NotRegistered.NotSaved { why: "an earlier save failed half way, so nothing is saved until a restart" } }
     let line = written(event)
     append(fd, log.end, line) catch { bad => {
-        std.sys.Stdio.eprintln("accounts: could not save: $bad")
         log.sound = undo(fd, log.end)
-        fail accounts.domain.NotRegistered.NotSaved
+        fail accounts.domain.NotRegistered.NotSaved { why: "$bad" }
     } }
     log.end += line.len()
     let _ = known.with { mut all => all.add(event.account()) }

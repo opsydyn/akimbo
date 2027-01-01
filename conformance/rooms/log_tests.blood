@@ -3,6 +3,11 @@ namespace rooms
 
 /// Takes every call, and can't do a thing with it.
 priv layer OnFire: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("the wall is on fire") } }
+/// Answers the way a worker does, on this thread.
+priv layer ByWorkers: http.App needs { http.App, akimbo.Worker } {
+    fn handle(mut req: http.Request) -> http.Response { akimbo.Worker.answer(req) }
+    ..
+}
 
 /// What's in the log, one line for each: who says it, how bad it is, what, and what to search by.
 priv fn heard() -> Vec<str> needs { std.sim.Log } {
@@ -12,29 +17,70 @@ priv fn heard() -> Vec<str> needs { std.sim.Log } {
         line
     })
 }
+/// Everything that reaches a caller, besides the status.
+priv fn in_full(answer: http.Response) -> str { "${answer.headers}${std.text.from_utf8_lossy(answer.body.as_bytes())}" }
+/// Anything in `_meta` sends an agent's call down the longer path.
+priv const BOTH_PATHS: [str; 2] = ["", ",\"x.io/other\":1"]
 
 test "what goes wrong is in the app's own log, and nowhere else" {
     let give = "{\"room\":\"blue\",\"why\":\"a leak\"}"
     // "unlucky" is a token that nobody can check.
-    for (token, why) in [("staff", "the wall is on fire"), ("unlucky", "the badge reader is on fire")] {
-        let (quick_head, quick) = tool_request(token, "close_room", give, "")
-        // Anything in `_meta` sends the call down the longer path.
-        let (long_head, long) = tool_request(token, "close_room", give, ",\"x.io/other\":1")
+    for (token, what, why) in [("staff", "close_room is broken", "the wall is on fire"), ("unlucky", "couldn't tell who's asking", "the badge reader is on fire")] {
+        let (quick_head, quick) = tool_request(token, "close_room", give, BOTH_PATHS[0])
+        let (long_head, long) = tool_request(token, "close_room", give, BOTH_PATHS[1])
         for (from, path, head, body) in [("akimbo.http", "/rooms/blue/close", "Authorization: Bearer ${token}\r\n${JSON}", "{\"why\":\"a leak\"}"), ("akimbo.mcp", "/mcp", quick_head, quick), ("akimbo.mcp", "/mcp", long_head, long)] {
             provide { std.Log.Sim, std.sys.Stdio.Capture, OnFire, Badges, akimbo.Guarded(API) } {
                 let answer = http.call(.Post, path, head, body)
-                assert heard() == ["${from} error close_room is broken operation=[close_room] why=[${why}]"]
-                assert answer.status is 500 | 200 && !std.text.from_utf8_lossy(answer.body.as_bytes()).contains("fire")
+                assert heard() == ["${from} error ${what} operation=[close_room] why=[${why}]"]
+                assert in_full(answer).contains("Internal Server Error") && !in_full(answer).contains("fire")
+                // For an agent, a tool that broke is an ordinary answer that says so.
+                let a_tool_broke = from == "akimbo.mcp" && token == "staff"
+                assert answer.status == (if a_tool_broke { 200 } else { 500 }) && in_full(answer).contains("\"isError\":true") == a_tool_broke
                 assert std.sys.Stdio.Capture.stderr_text()? == ""
             }
         }
     }
 }
 
+test "what breaks in a worker is in the log too, whoever may ask" {
+    let wants = ["akimbo.http error list_rooms is broken operation=[list_rooms] why=[the wall is on fire]"]
+    provide { std.Log.Sim, std.sys.Stdio.Null, OnFire, akimbo.Server(API) } { assert http.call(.Get, "/rooms", "", "").status == 500 && heard() == wants }
+    provide { std.Log.Sim, std.sys.Stdio.Null, OnFire, akimbo.Server(API), ByWorkers } { assert http.call(.Get, "/rooms", "", "").status == 500 && heard() == wants }
+    provide { std.Log.Sim, std.sys.Stdio.Null, OnFire, Badges, akimbo.Guarded(API), ByWorkers } { assert http.call(.Get, "/rooms", "", "").status == 500 && heard() == wants }
+}
+
+/// Answers with what another operation may fail with. Nothing in the types stops an app from that.
+priv layer MixedUp: akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.answer(CancelBooking { id: BookingId { raw: 1843 }, reason: .None }, .Err(BookingFailed.NoSuchBooking { id: BookingId { raw: 1843 } })) }
+}
+test "the log never holds what a caller sent, only the name of a failure" {
+    let wants = "error list_rooms is broken operation=[list_rooms] why=[it answered with NoSuchBooking, which isn't one of its own failures]"
+    provide { std.Log.Sim, std.sys.Stdio.Null, MixedUp, akimbo.Server(API) } {
+        assert !in_full(http.call(.Get, "/rooms", "", "")).contains("Booking")
+        for more in BOTH_PATHS {
+            let (head, body) = tool_request("", "list_rooms", "{}", more)
+            assert !in_full(http.call(.Post, "/mcp", head, body)).contains("Booking")
+        }
+        assert heard() == ["akimbo.http ${wants}", "akimbo.mcp ${wants}", "akimbo.mcp ${wants}"]
+    }
+}
+
+/// Can read every call, and likes none of them.
+priv layer Picky: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Invalid } { fail akimbo.Invalid { errors: [akimbo.InvalidField { at: .None, detail: "not today" }] } } }
+
 test "a caller's own mistake isn't in the log" {
     provide { std.Log.Sim, std.sys.Stdio.Capture } {
-        assert close("Bearer staff", JSON, "{\"why\":3}").starts_with("400 ") && close("", JSON, "{\"why\":3}").starts_with("401 ") && ask(.Delete, "/bookings/404", "").starts_with("404 ")
-        assert call_tool("close_room", "{\"room\":\"blue\"}", "").starts_with("401 ") && call_tool("no_such_tool", "{}", "").starts_with("200 ")
+        assert close("Bearer staff", JSON, "{\"why\":3}").starts_with("400 ") && close("Bearer guest", JSON, "{\"why\":\"a leak\"}").starts_with("403 ") && close("", JSON, "{\"why\":3}").starts_with("401 ")
+        assert ask(.Delete, "/bookings/404", "").starts_with("404 ")
+        provide { Picky, akimbo.Server(API) } { assert http.call(.Get, "/rooms", "", "").status == 400 }
+        for more in BOTH_PATHS {
+            for (token, arguments, status) in [("staff", "{\"room\":\"blue\",\"why\":3}", "200 "), ("staff", "{\"room\":\"blue\"}", "200 "), ("guest", "{\"room\":\"blue\",\"why\":\"a leak\"}", "403 "), ("", "{\"room\":\"blue\"}", "401 ")] {
+                assert call_tool_as(token, "close_room", arguments, more).starts_with(status)
+            }
+            assert call_tool("no_such_tool", "{}", more).starts_with("200 ")
+            let (head, body) = tool_request("", "list_rooms", "{}", more)
+            provide { Picky, akimbo.Server(API) } { assert in_full(http.call(.Post, "/mcp", head, body)).contains("not today") }
+        }
         assert std.sim.Log.len() == 0 && std.sys.Stdio.Capture.stderr_text()? == ""
     }
 }
@@ -54,11 +100,37 @@ layer Unchecked: http.App needs { akimbo.Api, std.Log, std.sys.Stdio } {
     }
 }
 
+/// All that an agent hears, when it's no tool that broke.
+priv const OUR_FAULT: str = "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"},\"id\":1}"
+
 test "when the agents' own side breaks, the log says where and why, and the agent isn't told" {
     let (head, body) = tool_request("", "list_rooms", "{}", ",\"x.io/other\":1")
     provide { std.Log.Sim, std.sys.Stdio.Capture, Rooms, Unchecked } {
         let r = http.call(.Post, "/mcp", head, body)
-        assert r.status == 500 && std.text.from_utf8_lossy(r.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"},\"id\":1}"
+        assert r.status == 500 && in_full(r) == OUR_FAULT
         assert heard() == ["akimbo.mcp error couldn't answer an agent why=[how_busy is broken: schema must declare top-level \"type\": \"object\"]"] && std.sys.Stdio.Capture.stderr_text()? == ""
     }
+}
+
+/// Answers with lists inside lists, this many.
+priv layer Deep(levels: u64): akimbo.Api {
+    fn call(call: akimbo.Call) -> akimbo.Reply {
+        let all = std.json.Value.Null
+        for _ in 0..levels { let inner = std.mem.replace(mut all, .Null); all = std.json.Value.List { items: std.buf.one(move inner) } }
+        akimbo.always(Echo { it: .Null }, move all)
+    }
+}
+test "an answer that's nested too deep to write down is our fault, and never a secret from us" {
+    let (head, body) = tool_request("", "echo", "{\"it\":1}", BOTH_PATHS[1])
+    let broke: u64 = 0
+    // Blood's JSON stops at 128. The answer has more around it, so some fit by themselves and not in there.
+    for levels in 120..135 {
+        provide { std.Log.Sim, std.sys.Stdio.Null, Deep(levels), akimbo.Server(ECHO) } {
+            let answer = http.call(.Post, "/mcp", head, body)
+            if answer.status == 200 { assert in_full(answer).contains("\"result\":") && heard().is_empty(); continue }
+            assert answer.status == 500 && in_full(answer) == OUR_FAULT && heard().len() == 1 && heard()[0].starts_with("akimbo.mcp error couldn't answer an agent why=[")
+            broke += 1
+        }
+    }
+    assert broke > 0 && broke < 15
 }

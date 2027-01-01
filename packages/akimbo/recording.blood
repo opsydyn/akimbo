@@ -96,7 +96,7 @@ pub fn recorded(c: Contract, call: Call, move reply: Reply) -> Reply needs { Tap
 
 /// Saves each recording as a file, named after the operation, how it ended and what's in it. So the same story is saved once.
 /// It stops after a hundred files, because a busy server could fill a disk.
-pub layer Folder(path: str): Shelf needs { std.sys.Fs, std.sys.Stdio } {
+pub layer Folder(path: str): Shelf needs { std.Log, std.sys.Fs, std.sys.Stdio } {
     let names: std.sync.Shared<std.sync.Mutex<Vec<str>>> = no_names()
     fn put(recording: Recording) {
         let text = recording.text()
@@ -106,11 +106,13 @@ pub layer Folder(path: str): Shelf needs { std.sys.Fs, std.sys.Stdio } {
         let at = "${path}/${name}"
         match try save(path, at, text) {
             .Ok(_) => std.sys.Stdio.eprintln("akimbo: recorded ${at}. Left as they were: ${if recording.kept.is_empty() { "nothing" } else { std.text.join(recording.kept, ", ") }}")
-            .Err(_) => std.sys.Stdio.eprintln("akimbo: couldn't write ${at}")
+            .Err(bad) => x_tell(RECORDINGS, .Warn, "couldn't save a recording", "${bad}", [.Str("operation", recording.operation)])
         }
     }
-    fn lost(operation: str) { std.sys.Stdio.eprintln("akimbo: didn't record ${operation}, because it holds too many short values to hide them all") }
+    fn lost(operation: str) { x_tell(RECORDINGS, .Warn, "didn't record a call to ${operation}", "it holds too many short values to hide them all", [.Str("operation", operation)]) }
 }
+/// Which part of us speaks, in the app's own log. Whatever it says is a warning, because the caller got their answer.
+priv const RECORDINGS: str = "akimbo.recordings"
 priv const MOST: u64 = 100
 priv fn no_names() -> std.sync.Shared<std.sync.Mutex<Vec<str>>> { std.sync.Shared.new_mutex([]) }
 priv fn save(folder: str, at: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {

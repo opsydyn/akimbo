@@ -2,14 +2,14 @@
 namespace akimbo
 
 /// For an app where anyone may ask for anything. An operation that wants to know who's asking is shut to everyone here.
-pub layer Server(table: Table): http.App, Worker needs { Api, std.sys.Stdio } {
+pub layer Server(table: Table): http.App, Worker needs { Api, std.Log, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { lay_out(table, mut b)? }
     fn handle(mut req: http.Request) -> http.Response { provide { Nobody } { respond_to(table, req) } }
     fn answer(req: http.Request) -> http.Response { provide { Nobody } { respond_to(table, req) } }
     fn decline(req: http.Request) -> http.Response { no_room(table, req) }
 }
 /// For an app that needs to know who's asking.
-pub layer Guarded(table: Table): http.App, Worker needs { Api, SignIn, std.sys.Stdio } {
+pub layer Guarded(table: Table): http.App, Worker needs { Api, SignIn, std.Log, std.sys.Stdio } {
     fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } {
         lay_out(table, mut b)?
         if SignIn.home() is .Some(_) { add_pages(mut b)? }
@@ -29,7 +29,7 @@ priv fn lay_out(table: Table, mut b: http.RouterBuilder) fails { http.RouteConfl
     b.add_with_plan(.Post, MCP_PATH, MCP_ID, .Worker {})?
     for i in 0..table.pages().len() { b.add(.Get, table.pages()[i].path, FIRST_PAGE_ID + i.to_u32())? }
 }
-priv fn respond_to(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+priv fn respond_to(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.Log, std.sys.Stdio } {
     // Most calls come from no page at all, and then there's nothing to add.
     if req.header("origin") is .None && table.sites().is_empty() { return hand_over(table, req) }
     let visitor = whose_page(table, req)
@@ -87,7 +87,7 @@ priv fn permission(req: http.Request) -> http.Response {
     if req.header("access-control-request-headers") is .Some(asked) { yes.with_header("Access-Control-Allow-Headers", asked) } else { yes }
 }
 
-priv fn hand_over(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+priv fn hand_over(table: Table, req: http.Request) -> http.Response needs { Api, SignIn, std.Log, std.sys.Stdio } {
     if http.unmatched_response(req) is .Some(_) { return unmatched(req) }
     let id = req.route_id()
     if id == MCP_ID { return mcp_response(table.contract(), req) }

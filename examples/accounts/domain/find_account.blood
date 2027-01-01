@@ -4,9 +4,9 @@ namespace accounts.domain
 pub enum FindFailed { NoSuchAccount { id: AccountId } }
 
 pub shareable service LoadAccount { fn by_id(id: AccountId) -> Option<Account> fails { NotLoaded } }
-/// We couldn't look, so we can't say whether there is such an account. The reason goes to our own log, never to a caller.
+/// We couldn't look, so we can't say whether there is such an account. Why goes to our own log, never to a caller.
 @derive(Eq, Show)
-pub struct NotLoaded {}
+pub struct NotLoaded { pub why: str }
 
 pub fn find(id: AccountId) -> Account needs { LoadAccount } fails { FindFailed, NotLoaded } {
     match LoadAccount.by_id(id)? {

@@ -24,7 +24,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 
 | Layer | Files | May use | Blood packages |
 |---|---|---|---|
-| Contract | `schema.blood` `problem.blood` `operation.blood` `access.blood` `derive.blood` `unreadable.blood` `probe.blood` | nothing | none |
+| Contract | `schema.blood` `problem.blood` `operation.blood` `access.blood` `derive.blood` `unreadable.blood` `probe.blood` `log.blood` | nothing | none |
 | Recording | `mask.blood` `recording.blood` | Contract | none |
 | Bindings | `table.blood` | Contract | `http` |
 | Tokens | `jwt.blood` `ring.blood` | Contract | `jwt` `crypto` `tls` |
@@ -47,5 +47,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 **Access has no layer of its own yet.** The union names who may ask, so its words are part of the contract. HTTP and Agent each turn a refusal into their own answer.
 
 **Tokens never learns which cryptography an app trusts.** It asks Blood's `crypto.Crypto`, and the app says who answers. Cryptography holds the answer written in Blood, `akimbo.Unaudited`. It uses Tokens and `jwt` only in its tests, and no other layer uses it. Tokens uses `tls` for one thing only: to leave out an ES256 key that can't exist when it arrives, before it takes the place of a good one.
+
+**What goes wrong on our side is told in Contract,** because every layer may have something to tell. `log.blood` knows nothing of HTTP or MCP, or which log an app has: only Blood's `std.Log`, and standard error.
 
 **Bindings is a layer, not a context.** It's the part of HTTP that Publishing needs to write a client.

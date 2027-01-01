@@ -11,7 +11,7 @@ pub fn Token.lent(t: Token) -> view str from { t } { t.raw }
 @derive(Eq, Show)
 pub struct Claims { pub subject: str, pub scopes: Vec<str> }
 
-/// We couldn't find out. `why` goes to our own log, and the caller hears that it's our fault, not theirs.
+/// We couldn't find out. `why` goes to the app's own log, and the caller hears that it's our fault, not theirs.
 pub struct SignInDown { pub why: str }
 
 /// The app's way of checking a token. `None` means it's no good: made up, expired, or meant for someone else.
@@ -81,6 +81,10 @@ pub fn Described.asker(op: Described, shown: Option<str>) -> Asker needs { SignI
     if op.access is .Anyone { return .Silent }
     let .Some(raw) = shown else { return .Silent }
     match SignIn.claims(Token { raw: raw.clone() })? { .Some(claims) => .Known(claims), .None => .BadToken }
+}
+/// Tells the app's own log that we couldn't find out who's asking. The sign-in is to blame for that, and not the operation, so this doesn't say that it's broken.
+pub fn Described.complain_of_sign_in(op: Described, from: str, why: str) needs { std.Log, std.sys.Stdio } {
+    x_tell(from, .Error, "couldn't tell who's asking", why, [.Str("operation", op.name.lent())])
 }
 /// Whether to stop here, and why. Asked first, so a stranger learns nothing about the rest of the request.
 /// Only for what another token would solve. Someone with the right scopes can still be refused later, by `from_claims`.

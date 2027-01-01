@@ -33,6 +33,7 @@ Working in the prototype:
 - Several servers on one port, for an app with more quick requests than one core can take
 - Access for people and agents, with sign-in by JWT, scopes, and keys that are fetched and refreshed, once for however many workers or servers
 - Cryptography that the app chooses, for tokens and for TLS: Blood's own, or AWS-LC
+- What went wrong on our side, in the app's own log, or printed if it has none
 - Tests without a server: probe an operation as anyone, or replay a recorded call with the people taken out
 - Our own page to read and try an API at `/docs`, with Scalar as the alternative
 - A check that tells which changes break callers of the last release
@@ -52,9 +53,8 @@ Known gaps:
 
 ## Next
 
-Nobody has started on any of these. The order comes from a review of this page on 1 January 2027. What came first before that is built: everything from workers to the guide for newcomers, the move to Blood v0.0.30, and cryptography that an app can choose.
+Nobody has started on any of these. The order comes from a review of this page on 1 January 2027. What came first before that is built: everything from workers to the guide for newcomers, the move to Blood v0.0.30, cryptography that an app can choose, and what went wrong in the app's own log.
 
-- **What went wrong, in the app's own log.** Akimbo prints it to standard error. Through Blood's `std.Log` an app could choose where it goes, and search it.
 - **The range of a newtype in its schema.** Blood leaves a `where` out, but our own derive can see it. Then an agent knows that a percentage ends at 100 before it asks, and a number out of range is told together with everything else.
 - **Several servers on more than two cores, and on a Mac.** Since workers, only an app with more quick requests than one core can take needs several. On a Mac one of them gets every caller, and `handoff.md` has a fix that worked in a scratch copy.
 - **Safari itself, and a screen reader,** for the explorer.
@@ -84,6 +84,7 @@ Dropped on 30 December 2026: saving several events at once. Only the `accounts` 
 - [x] Cryptography that the app chooses, AWS-LC or Blood's own, for tokens and for TLS (prototype: `akimbo.Unaudited`)
 - [x] `insufficient_scope`, so an agent learns which scopes to ask for next, proven with the official MCP client (prototype: `Caller.scopes`)
 - [x] Error domains: storage errors never reach a caller (prototype: `Reply.broken`)
+- [x] The reason goes to the app's own log instead (prototype: Blood's `std.Log`)
 - [x] CORS, including preflight for QUERY, proven in a real browser (prototype: `API.open_to(sites)`)
 - [x] `Content-Type` checks on every body, for people and agents (prototype)
 

@@ -127,6 +127,9 @@ python3 conformance/guide.py $UPDATE
 step "A taken port, and every app says so"
 python3 conformance/taken.py build/small build/orders build/store build/rooms
 
+step "What breaks on our side: printed, or in the app's own log"
+python3 conformance/went_wrong.py "$APP" build/rooms build/another_project/awslc/rooms
+
 step "Awkward types, read by both clients"
 serve build/rooms
 for client in effect fetch; do (cd "clients/$client" && node rooms.ts); done

@@ -142,15 +142,15 @@ pub layer Sqlite(path: str, workers: u64): accounts.domain.LoadAccount, accounts
     defer Pool.close(move reading)
 
     fn by_id(id: accounts.domain.AccountId) -> Option<accounts.domain.Account> fails { accounts.domain.NotLoaded } {
-        reading.ask(|mut db: bsqlite.Database| look_up(mut db, id)?) catch { bad => { complain("could not look up", bad); fail accounts.domain.NotLoaded {} } }
+        reading.ask(|mut db: bsqlite.Database| look_up(mut db, id)?) catch { bad => fail accounts.domain.NotLoaded { why: bsqlite.error_text(bad) } }
     }
     fn register(form: accounts.domain.Registration) -> accounts.domain.AccountRegistered fails { accounts.domain.NotRegistered } {
         let event = saving.ask(|mut db: bsqlite.Database| decide_and_save(mut db, form)?) catch {
             accounts.domain.RegisterFailed.EmailTaken { email } => fail accounts.domain.NotRegistered.Refused(.EmailTaken { email })
-            bad => { complain("could not save", bad); fail accounts.domain.NotRegistered.NotSaved }
+            bad => fail accounts.domain.NotRegistered.NotSaved { why: bsqlite.error_text(bad) }
         }
-        // It's saved, whatever happens now.
-        if event.account().id.number % TIDY_EVERY == 0 { saving.ask(|mut db: bsqlite.Database| tidy(mut db)?) catch { bad => complain("could not tidy the log", bad) } }
+        // It's saved, whatever happens now. So nobody asked for this, and no answer can say that it failed.
+        if event.account().id.number % TIDY_EVERY == 0 { saving.ask(|mut db: bsqlite.Database| tidy(mut db)?) catch { bad => std.sys.Stdio.eprintln("accounts: could not tidy the log: ${bsqlite.error_text(bad)}") } }
         event
     }
 }
@@ -160,4 +160,3 @@ priv fn opened(path: str, wanted: Use, count: u64, places: u64) -> Pool needs { 
         bad => fail CantOpen.Unusable { why: bsqlite.error_text(bad) }
     }
 }
-priv fn complain(what: str, bad: bsqlite.Error) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("accounts: ${what}: ${bsqlite.error_text(bad)}") }

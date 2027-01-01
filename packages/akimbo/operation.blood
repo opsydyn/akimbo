@@ -186,18 +186,21 @@ pub fn Reply.ending(r: Reply) -> str {
     match r.outcome {
         .Ok(_) => "Answered"
         .Broken { .. } => "Broken"
-        // Blood writes a case as "Case" or {"Case":{..}}.
-        .Failed(json) => {
-            let v = std.json.Value.parse(json) ?? .Null
-            let names = keys(v)
-            if names.is_empty() { v.as_str() ?? "" } else { names[0].clone() }
-        }
+        .Failed(json) => which_failure(json)
     }
 }
-/// For what nobody promised, such as a full disk. `why` goes to our own log. The caller learns only that it's our fault.
+/// The name of a failure, without what's in it. Blood writes a case as "Case" or {"Case":{..}}.
+priv fn which_failure(failed: str) -> str {
+    let v = std.json.Value.parse(failed) ?? .Null
+    let names = keys(v)
+    if names.is_empty() { v.as_str() ?? "" } else { names[0].clone() }
+}
+/// For what nobody promised, such as a full disk. `why` goes to the app's own log, so leave out what a caller sent. They learn only that it's our fault.
 pub fn Reply.broken(why: str) -> Reply { Reply { outcome: .Broken { why: why.clone() } } }
-/// The line for our own log.
-pub fn Described.complaint(op: Described, why: str) -> str { "${op.name.raw} is broken: ${why}" }
+/// Tells the app's own log. `from` is which part of us was asked for it.
+pub fn Described.complain(op: Described, from: str, why: str) needs { std.Log, std.sys.Stdio } {
+    x_tell(from, .Error, "${op.name.raw} is broken", why, [.Str("operation", op.name.raw)])
+}
 
 /// The only thing an app implements.
 pub shareable service Api {

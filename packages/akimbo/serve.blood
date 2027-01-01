@@ -2,7 +2,7 @@
 namespace akimbo
 
 /// `joined` is the body, if its fields stand behind the path's in `args`.
-priv fn respond(b: Binding, move asker: Asker, args: [u8], joined: [u8]) -> http.Response needs { Api, std.sys.Stdio } {
+priv fn respond(b: Binding, move asker: Asker, args: [u8], joined: [u8]) -> http.Response needs { Api, std.Log, std.sys.Stdio } {
     let op = b.op
     let reply = Api.call(Call { name: op.name.lent(), arguments: args, asker }) catch {
         Invalid { errors } => return problem_response(Invalid { errors }.explain())
@@ -14,17 +14,19 @@ priv fn respond(b: Binding, move asker: Asker, args: [u8], joined: [u8]) -> http
     match (move reply).outcome() {
         .Ok(json) => json_response(b.success.number(), move json)
         .Failed(json) => match op.explain(json) {
-            .Some(problem) => problem_response(move problem)
-            .None => broken(op, "nothing says what this failure means: ${json}")
+            .Ok(problem) => problem_response(move problem)
+            .Err(why) => broken(op, why)
         }
         .Broken { why } => broken(op, why)
     }
 }
 
-priv fn broken(op: Described, why: str) -> http.Response needs { std.sys.Stdio } {
-    std.sys.Stdio.eprintln(op.complaint(why))
+priv fn broken(op: Described, why: str) -> http.Response needs { std.Log, std.sys.Stdio } {
+    op.complain(PEOPLE, why)
     http.Response.status_problem(500)
 }
+/// Which part of us speaks, in the app's own log.
+priv const PEOPLE: str = "akimbo.http"
 
 /// The status in the body and on the response come from the same value.
 priv fn problem_response(move problem: Explained) -> http.Response {
@@ -42,16 +44,16 @@ priv fn json_response(status: u16, move json: str) -> http.Response {
 }
 
 /// Runs what the binding is for, with each field taken from the one place the binding says it lives.
-pub fn serve_binding(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+pub fn serve_binding(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.Log, std.sys.Stdio } {
     if b.takes_query() { return admit(b, req).with_header("Accept-Query", JSON) }
     admit(b, req)
 }
 
 /// First who's asking, and only then what they sent.
-priv fn admit(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.sys.Stdio } {
+priv fn admit(b: Binding, req: http.Request) -> http.Response needs { Api, SignIn, std.Log, std.sys.Stdio } {
     if b.op.access is .Anyone { return read(b, .Silent, req) }
     if comes_twice(req, "Authorization") { return problem_response(unreadable(SAY_WHO_ONCE).explain()).with_header("WWW-Authenticate", SAID_TWICE) }
-    let asker = b.op.asker(req.bearer()) catch { SignInDown { why } => return broken(b.op, why) }
+    let asker = b.op.asker(req.bearer()) catch { SignInDown { why } => { b.op.complain_of_sign_in(PEOPLE, why); return http.Response.status_problem(500) } }
     if b.op.turns_away(asker) is .Some(why) { return problem_response(why.explain()).with_header("WWW-Authenticate", b.op.challenge(asker, SignIn.home(), "")) }
     read(b, move asker, req)
 }
@@ -66,7 +68,7 @@ priv fn comes_twice(req: http.Request, name: str) -> bool {
 }
 
 /// Only JSON gets in, so a form or plain text from another site can't pass for a command.
-priv fn read(b: Binding, move asker: Asker, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
+priv fn read(b: Binding, move asker: Asker, req: http.Request) -> http.Response needs { Api, std.Log, std.sys.Stdio } {
     if !has_body(b.method) { return run(b, move asker, req) }
     match MediaType.of(req.header("content-type")) {
         .Json => run(b, move asker, req)
@@ -76,7 +78,7 @@ priv fn read(b: Binding, move asker: Asker, req: http.Request) -> http.Response 
     }
 }
 
-priv fn run(b: Binding, move asker: Asker, req: http.Request) -> http.Response needs { Api, std.sys.Stdio } {
+priv fn run(b: Binding, move asker: Asker, req: http.Request) -> http.Response needs { Api, std.Log, std.sys.Stdio } {
     let all_in_body = has_body(b.method) && !b.slots.any({ each => each.from() is .Path })
     if all_in_body && req.body_bytes().len() > 0 { return respond(b, move asker, req.body_bytes(), b"") }
     match try gathered(b, req) {

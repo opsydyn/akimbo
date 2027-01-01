@@ -28,7 +28,7 @@ test "anyone may look an order up" {
 
 // A probe leaves out the token, the address and the status, so one test goes the whole way
 
-priv fn cancel_as(token: str) -> str needs { std.sys.Stdio } {
+priv fn cancel_as(token: str) -> str needs { std.Log, std.sys.Stdio } {
     let head = if token == "" { "" } else { "Authorization: Bearer ${token}\r\n" }
     provide { TwoOrders, TwoSessions, Orders, akimbo.Guarded(API) } {
         let r = http.call(.Post, "/orders/1/cancel", head, "")
@@ -37,7 +37,7 @@ priv fn cancel_as(token: str) -> str needs { std.sys.Stdio } {
 }
 
 test "a token says who's asking" {
-    provide { std.sys.Stdio.Null } {
+    provide { std.Log.Null, std.sys.Stdio.Null } {
         assert cancel_as("ada").starts_with("200 ")
         assert cancel_as("bob").starts_with("403 ") && cancel_as("bob").contains("/problems/not-yours")
         assert cancel_as("").starts_with("401 ") && cancel_as("eve").starts_with("401 ")

@@ -182,7 +182,7 @@ What we use from it:
 - **`@sealed`,** for who is asking, what an operation does, and an account. See `monorepo-plan.md`.
 - **`audience: .RequireNonEmpty`,** which replaces `require_aud: true` for tokens and means the same.
 
-Looked at and left for later: `std.Log`, which is under "Next" in `roadmap.md`. RS256 and ES256 in `crypto.Crypto` came the same day, see "The price of choosing your cryptography".
+Looked at and left for later: `std.Log`, and RS256 and ES256 in `crypto.Crypto`. Both came the same day. See "When something breaks" in the README, and "The price of choosing your cryptography" here.
 
 ## The price of being right
 

@@ -97,14 +97,14 @@ fn details(q: DescribeRoom) -> Details {
 fn all_rooms() -> Vec<str> { ["blue", "red"] }
 fn search(q: SearchBookings) -> Vec<BookingId> { match q { .ByRoom { .. } => [BookingId { raw: 1 }], .ByPerson { .. } => [BookingId { raw: 2 }, BookingId { raw: 3 }] } }
 
-/// Every answer repeats what it was given, so a test can see what arrived.
+/// Every answer repeats what it was given, so a test can see what arrived. Only the cellar can't be closed, and that's nobody's fault but ours.
 fn run(route: Route) -> akimbo.Reply {
     match route {
         .MoveBooking(c) => akimbo.answer(c, .Ok(Booking { id: c.id, slot: c.slot.clone() }))
         .CancelBooking(c) => akimbo.answer(c, if c.id.raw == 404 { .Err(BookingFailed.NoSuchBooking { id: c.id }) } else { .Ok(Cancelled { id: c.id, reason: c.reason.clone() }) })
         .FindRoom(q) => akimbo.answer(q, .Ok(Found { room: q.room.clone(), people: q.people, tall: q.tall }))
         .ListRooms(q) => akimbo.always(q, all_rooms())
-        .CloseRoom(c) => akimbo.always(c, Closed { room: c.asks.room.clone(), by: c.who.name.clone(), why: c.asks.why.clone() })
+        .CloseRoom(c) => if c.asks.room == "cellar" { akimbo.Reply.broken("the door is stuck") } else { akimbo.always(c, Closed { room: c.asks.room.clone(), by: c.who.name.clone(), why: c.asks.why.clone() }) }
         .SuggestRoom(q) => akimbo.always(q, Found { room: "blue", people: q.people, tall: 2.0 })
         .DescribeRoom(q) => akimbo.always(q, details(q))
         .SearchBookings(q) => akimbo.always(q, search(q))
@@ -125,7 +125,10 @@ const API: akimbo.Table = akimbo.table<Route>(ME, [
 layer Rooms: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply fails { akimbo.Refused } { run(Route.parse(call)?) } }
 
 priv const JSON: str = "Content-Type: application/json\r\n"
-priv fn ask(method: http.Method, path: str, body: str) -> str needs { std.sys.Stdio } {
+/// Nobody hears what goes wrong here: most tests only look at what callers get.
+layer Hush = { std.Log.Null, std.sys.Stdio.Null }
+
+priv fn ask(method: http.Method, path: str, body: str) -> str needs { std.Log, std.sys.Stdio } {
     provide { Rooms, akimbo.Server(API) } {
         let r = http.call(method, path, JSON, body)
         "${r.status} ${std.text.from_utf8_lossy(r.body.as_bytes())}"
@@ -133,7 +136,7 @@ priv fn ask(method: http.Method, path: str, body: str) -> str needs { std.sys.St
 }
 
 test "the path says which one, on every method" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         assert ask(.Put, "/bookings/1/slot", "{\"slot\":{\"from\":9,\"to\":10}}").contains("\"id\":1,\"slot\":{\"from\":9,\"to\":10}")
         assert ask(.Delete, "/bookings/1", "").contains("\"id\":1")
         // A body can't redirect a DELETE to another booking.
@@ -145,7 +148,7 @@ test "the path says which one, on every method" {
 }
 
 test "the body can't contradict the path" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         for body in [
             "{\"id\":2,\"slot\":{\"from\":9,\"to\":10}}",
             "{\"slot\":{\"from\":9,\"to\":10},\"id\":1}",
@@ -159,7 +162,7 @@ test "the body can't contradict the path" {
 }
 
 test "text in a URL is decoded, and never quietly dropped" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         assert ask(.Get, "/rooms/ada%40x.io?people=3&tall=2.5", "").contains("\"room\":\"ada@x.io\",\"people\":3,\"tall\":2.5")
         assert ask(.Get, "/rooms/a%22b", "").contains("\"room\":\"a\\\"b\"")
         // Blood's router won't take a hidden slash, so it can't be mistaken for a deeper path.
@@ -182,11 +185,11 @@ test "the generated client puts each field in the same place" {
 }
 
 /// `more` goes into `_meta`. Anything there sends the call down the longer path.
-priv fn call_tool(name: str, arguments: str, more: str) -> str needs { std.sys.Stdio } {
+priv fn call_tool(name: str, arguments: str, more: str) -> str needs { std.Log, std.sys.Stdio } {
     let told = call_tool_as("", name, arguments, more)
     told.replace(" - ", " ")
 }
-priv fn call_tool_as(token: str, name: str, arguments: str, more: str) -> str needs { std.sys.Stdio } {
+priv fn call_tool_as(token: str, name: str, arguments: str, more: str) -> str needs { std.Log, std.sys.Stdio } {
     let (head, body) = tool_request(token, name, arguments, more)
     provide { Rooms, Badges, akimbo.Guarded(API) } {
         let r = http.call(.Post, "/mcp", head, body)
@@ -201,14 +204,14 @@ priv fn tool_request(token: str, name: str, arguments: str, more: str) -> (str, 
 }
 
 test "an operation can take nothing, never fail, and answer with a list" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         assert ask(.Get, "/rooms", "") == "200 [\"blue\",\"red\"]"
         assert ask(.Query, "/bookings/search", "{\"ByPerson\":{\"person\":\"Ada\"}}") == "200 [2,3]"
     }
 }
 
 test "agents get a list as text and as data" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         for more in ["", ",\"traceparent\":\"00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01\""] {
             let answer = call_tool("list_rooms", "{}", more)
             assert answer.starts_with("200 ") && answer.contains("[\\\"blue\\\",\\\"red\\\"]") && answer.contains("\"structuredContent\":[\"blue\",\"red\"]")
@@ -218,7 +221,7 @@ test "agents get a list as text and as data" {
 }
 
 test "an operation can be for agents alone" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         // Unknown metadata takes the longer path, and both must find it.
         for more in ["", ",\"x.io/other\":1"] { assert call_tool("suggest_room", "{\"people\":4}", more).contains("\"room\":\"blue\",\"people\":4") }
     }
@@ -226,13 +229,13 @@ test "an operation can be for agents alone" {
 }
 
 test "an operation for people alone is no tool" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         for more in ["", ",\"x.io/other\":1"] { assert !call_tool("cancel_booking", "{\"id\":7}", more).contains("\"id\":7") }
     }
 }
 
 /// The status, then the two headers that say what we read.
-priv fn told(method: http.Method, path: str, head: str, body: str) -> str needs { std.sys.Stdio } {
+priv fn told(method: http.Method, path: str, head: str, body: str) -> str needs { std.Log, std.sys.Stdio } {
     provide { Rooms, akimbo.Server(API) } {
         let r = http.call(method, path, head, body)
         "${r.status} accept=${r.header("accept") ?? "-"} query=${r.header("accept-query") ?? "-"}"
@@ -242,7 +245,7 @@ priv fn typed(media: str) -> str { "Content-Type: ${media}\r\n" }
 
 test "a body must say it's JSON" {
     let slot = "{\"slot\":{\"from\":9,\"to\":10}}"
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         assert told(.Put, "/bookings/1/slot", typed("application/json; charset=utf-8"), slot) == "200 accept=- query=-"
         assert told(.Put, "/bookings/1/slot", "", slot) == "400 accept=- query=-"
         for media in ["text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x"] {
@@ -254,7 +257,7 @@ test "a body must say it's JSON" {
 }
 
 test "a QUERY always says, and the address says it takes one" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         assert told(.Query, "/rooms/blue", typed("application/json"), "{}") == "200 accept=- query=application/json"
         assert told(.Query, "/rooms/blue", "", "{}") == "400 accept=- query=application/json"
         assert told(.Query, "/rooms/blue", "", "") == "400 accept=- query=application/json"
@@ -265,51 +268,14 @@ test "a QUERY always says, and the address says it takes one" {
 }
 
 test "agents must send JSON, and hear the app's own name" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         assert told(.Post, "/mcp", typed("text/plain"), "{}") == "415 accept=application/json query=-"
         assert told(.Post, "/mcp", "", "{}") == "400 accept=- query=-"
         for more in ["", ",\"x.io/other\":1"] { assert call_tool("list_rooms", "{}", more).contains("{\"name\":\"rooms\",\"version\":\"0.1.0\"}") }
     }
 }
 
-/// What was printed for whoever runs the server.
-shareable service Log { fn said() -> str }
-layer Listening: std.sys.Stdio, Log {
-    let lines: std.sync.Shared<std.sync.Mutex<str>> = nothing_said()
-    fn read_in(mut into: std.bytes.Bytes) -> u64 fails { std.sys.IoError } { 0 }
-    fn write_out(bytes: [u8]) fails { std.sys.IoError } {}
-    fn write_err_bytes(bytes: [u8]) fails { std.sys.IoError } {}
-    fn eprintln(s: str) { lines.with_mutex { mut all => all.push("${s}\n") } }
-    fn is_tty(fd: i32) -> bool { false }
-    fn said() -> str { lines.with_mutex { mut all => all.clone() } }
-}
-priv fn nothing_said() -> std.sync.Shared<std.sync.Mutex<str>> { std.sync.Shared.new_mutex("") }
-
-/// Say how busy the rooms were. It takes a single word, and MCP wants an object.
-@derive(Copy, akimbo.Query)
-enum HowBusy { Today, ThisWeek }
-impl akimbo.Answers<Vec<str>, akimbo.Never> for HowBusy {}
-@derive(akimbo.Routes)
-enum WithOneBad { ListRooms(ListRooms), HowBusy(HowBusy) }
-/// Answers agents from a contract that nobody checked. A table would refuse this one, but the next surprise may be one it can't see.
-layer Unchecked: http.App needs { akimbo.Api, std.sys.Stdio } {
-    fn routes(mut b: http.RouterBuilder) fails { http.RouteConflict } { b.add(.Post, akimbo.MCP_PATH, 0)? }
-    fn handle(mut req: http.Request) -> http.Response {
-        let contract = akimbo.Contract.of<WithOneBad>(ME, [ListRooms.operation().tool(), HowBusy.operation().tool()])
-        provide { akimbo.Nobody } { akimbo.mcp_response(contract, req) }
-    }
-}
-
-test "when the agents' side breaks, our log says where and why, and the agent isn't told" {
-    let (head, body) = tool_request("", "list_rooms", "{}", ",\"x.io/other\":1")
-    provide { Listening } {
-        let r = provide { Rooms, Unchecked } { http.call(.Post, "/mcp", head, body) }
-        assert r.status == 500 && std.text.from_utf8_lossy(r.body.as_bytes()) == "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32603,\"message\":\"Internal Server Error\"},\"id\":1}"
-        assert Log.said() == "akimbo: couldn't answer an agent: how_busy is broken: schema must declare top-level \"type\": \"object\"\n"
-    }
-}
-
-priv fn close(token: str, head: str, body: str) -> str needs { std.sys.Stdio } {
+priv fn close(token: str, head: str, body: str) -> str needs { std.Log, std.sys.Stdio } {
     let shown = if token == "" { "" } else { "Authorization: ${token}\r\n" }
     provide { Rooms, Badges, akimbo.Guarded(API) } {
         let r = http.call(.Post, "/rooms/blue/close", "${shown}${head}", body)
@@ -319,7 +285,7 @@ priv fn close(token: str, head: str, body: str) -> str needs { std.sys.Stdio } {
 
 test "only staff can close a room" {
     let why = "{\"why\":\"a leak\"}"
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         assert close("Bearer staff", JSON, why).contains("\"by\":\"Ada\"")
         assert close("Bearer guest", JSON, why).starts_with("403 Bearer error=\"insufficient_scope\", scope=\"staff\" {") && close("Bearer guest", JSON, why).contains("/problems/not-allowed")
         // Another token wouldn't help this one, so we don't send them for it.
@@ -333,7 +299,7 @@ test "only staff can close a room" {
 test "a request says once who's asking" {
     let why = "{\"why\":\"a leak\"}"
     let told = "400 Bearer error=\"invalid_request\" {\"type\":\"/problems/invalid\",\"title\":\"Invalid request\",\"errors\":[{\"detail\":\"send one Authorization header\"}],\"status\":400}"
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         // We'd go by the first, and a gateway perhaps by the last. Nobody looks a token up: "unlucky" would be a 500.
         for first in ["Bearer staff", "Bearer guest", "Bearer unlucky", "Basic eDp5", " "] {
             for again in ["Authorization: Bearer staff", "authorization: Bearer guest", "X-Note: x\r\nAUTHORIZATION: Basic eDp5", "Authorization:"] {
@@ -352,7 +318,7 @@ test "going round the door doesn't help" {
 }
 
 test "a stranger learns nothing else about the request" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         for body in ["", "{", "{\"why\":3}"] {
             assert close("", "", body).starts_with("401 ") && close("", "Content-Type: text/plain\r\n", body).starts_with("401 ")
         }
@@ -362,14 +328,14 @@ test "a stranger learns nothing else about the request" {
 }
 
 test "when sign-in is down, it's our fault and stays our secret" {
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         let told = close("Bearer unlucky", JSON, "{\"why\":\"a leak\"}")
         assert told.starts_with("500 - ") && !told.contains("fire")
     }
 }
 
 test "an app that knows nobody lets nobody in" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         assert http.call(.Post, "/rooms/blue/close", "Authorization: Bearer staff\r\n${JSON}", "{\"why\":\"a leak\"}").status == 401
         assert http.call(.Get, "/rooms", "", "").status == 200
     }
@@ -377,7 +343,7 @@ test "an app that knows nobody lets nobody in" {
 
 test "agents are asked who they are too" {
     let give = "{\"room\":\"blue\",\"why\":\"a leak\"}"
-    provide { std.sys.Stdio.Null } {
+    provide { Hush } {
         for more in ["", ",\"x.io/other\":1"] {
             assert call_tool_as("staff", "close_room", give, more).contains("\\\"by\\\":\\\"Ada\\\"")
             assert call_tool_as("guest", "close_room", give, more).starts_with("403 Bearer error=\"insufficient_scope\", scope=\"staff\" {")
@@ -399,7 +365,7 @@ test "agents are asked who they are too" {
 }
 
 test "a token is only looked up when someone has to be known" {
-    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API) } {
+    provide { Hush, Rooms, Badges, akimbo.Guarded(API) } {
         for again in ["", "Authorization: Bearer staff\r\n"] { assert http.call(.Get, "/rooms", "Authorization: Bearer unlucky\r\n${again}", "").status == 200 }
     }
 }
@@ -416,7 +382,7 @@ priv fn agent_call(more: str) -> str needs { http.App } {
 
 test "a stranger is told where to sign in, at the door they came to" {
     let home = akimbo.Home.at("https://rooms.example.com", "https://login.example.com")?
-    provide { std.sys.Stdio.Null, Rooms, SignedIn(home), akimbo.Guarded(API) } {
+    provide { Hush, Rooms, SignedIn(home), akimbo.Guarded(API) } {
         let people = http.call(.Post, "/rooms/blue/close", "", "")
         assert (people.header("www-authenticate") ?? "") == "Bearer scope=\"staff\", resource_metadata=\"https://rooms.example.com/.well-known/oauth-protected-resource\""
         let page = http.call(.Get, "/.well-known/oauth-protected-resource", "", "")
@@ -429,7 +395,7 @@ test "a stranger is told where to sign in, at the door they came to" {
         assert (bad.header("www-authenticate") ?? "").starts_with("Bearer error=\"invalid_token\", scope=\"staff\", resource_metadata=\"")
     }
     // With nowhere to send them, there's no page.
-    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API) } { assert http.call(.Get, "/.well-known/oauth-protected-resource", "", "").status == 404 }
+    provide { Hush, Rooms, Badges, akimbo.Guarded(API) } { assert http.call(.Get, "/.well-known/oauth-protected-resource", "", "").status == 404 }
 }
 
 test "who can ask for what is written down" {
@@ -449,7 +415,7 @@ priv const ASKS_FIRST: str = "Access-Control-Request-Method: PUT\r\nAccess-Contr
 
 test "a page from a site we know may use everything, and its browser is told so" {
     let sites = akimbo.Sites.of([OURS])?
-    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
+    provide { Hush, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
         assert visit(OURS, .Options, "/bookings/1/slot", ASKS_FIRST) == "204 ${OURS} PUT authorization, content-type, traceparent Origin"
         assert visit(OURS, .Options, "/mcp", "Access-Control-Request-Method: POST\r\n") == "204 ${OURS} POST - Origin"
         assert visit(OURS, .Get, "/rooms", "") == "200 ${OURS} - - Origin"
@@ -463,7 +429,7 @@ test "a page from a site we know may use everything, and its browser is told so"
 
 test "a page from anywhere else can't make us do anything" {
     let sites = akimbo.Sites.of([OURS])?
-    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
+    provide { Hush, Rooms, Badges, akimbo.Guarded(API.open_to(sites)) } {
         for origin in ["https://evil.com", "null", "https://rooms.example.com.evil.com"] {
             assert visit(origin, .Delete, "/bookings/1", "") == "403 - - - Origin"
             assert visit(origin, .Post, "/rooms/blue/close", "Authorization: Bearer staff\r\n") == "403 - - - Origin"
@@ -477,17 +443,17 @@ test "a page from anywhere else can't make us do anything" {
 }
 
 test "without open_to, no page may use the API" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         assert visit(OURS, .Delete, "/bookings/1", "") == "403 - - - -" && visit(OURS, .Options, "/bookings/1/slot", ASKS_FIRST) == "405 - - - -"
         assert visit("", .Delete, "/bookings/1", "") == "200 - - - -" && visit(OURS, .Get, "/rooms", "") == "200 - - - -"
     }
 }
 
 test "an API is only documented if its app says so" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         assert http.call(.Get, "/docs", "", "").status == 404 && http.call(.Get, "/docs.js", "", "").status == 404 && http.call(.Get, "/openapi.json", "", "").status == 404
     }
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API.documented()) } {
+    provide { Hush, Rooms, akimbo.Server(API.documented()) } {
         let document = http.call(.Get, "/openapi.json", "", "")
         assert document.status == 200 && (document.header("content-type") ?? "") == "application/json"
         assert std.text.from_utf8_lossy(document.body.as_bytes()) == akimbo.openapi(API)
@@ -502,7 +468,7 @@ test "an API is only documented if its app says so" {
 test "documenting and opening up go together, in either order" {
     let sites = akimbo.Sites.of([OURS])?
     for table in [API.open_to(sites).documented(), API.documented().open_to(sites)] {
-        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } {
+        provide { Hush, Rooms, akimbo.Server(table) } {
             assert visit(OURS, .Delete, "/bookings/1", "") == "200 ${OURS} - - Origin" && visit(OURS, .Get, "/docs", "").starts_with("200 ")
         }
     }
@@ -515,7 +481,7 @@ priv layer Full: http.App needs { http.App, akimbo.Worker } {
 }
 test "when there's no room, people, agents and pages each hear it in a way they understand" {
     let sites = akimbo.Sites.of([OURS])?
-    provide { std.sys.Stdio.Null, Rooms, Badges, akimbo.Guarded(API.open_to(sites)), Full } {
+    provide { Hush, Rooms, Badges, akimbo.Guarded(API.open_to(sites)), Full } {
         let person = http.call(.Get, "/rooms", "", "")
         assert person.status == 503 && person.header("retry-after") == .Some("1") && person.header("content-type") == .Some(http.PROBLEM_MEDIA_TYPE)
         assert std.text.from_utf8_lossy(person.body.as_bytes()) == "{\"title\":\"Service Unavailable\",\"status\":503,\"detail\":\"too many requests are waiting, so try again in a moment\"}"
@@ -535,19 +501,19 @@ priv fn own_page(path: str) -> akimbo.Page { akimbo.Page { path: path.clone(), m
 
 test "an app's own pages stay beside the docs, in any order" {
     for table in [API.showing([own_page("/privacy"), own_page("/terms")]).documented(), API.documented().showing([own_page("/privacy"), own_page("/terms")]), API.showing([own_page("/terms")]).documented().showing([own_page("/privacy")])] {
-        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } {
+        provide { Hush, Rooms, akimbo.Server(table) } {
             for path in ["/privacy", "/terms"] { assert std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) == "This is ${path}" }
             for path in ["/docs", "/docs.js", "/docs.css", "/openapi.json"] { assert http.call(.Get, path, "", "").status == 200 }
         }
     }
     // Two can't share an address, and neither quietly takes the other's place.
     for table in [API.documented().showing([own_page("/docs")]), API.showing([own_page("/docs")]).documented(), API.documented().documented(.Scalar)] {
-        provide { std.sys.Stdio.Null, Rooms, akimbo.Server(table) } { assert (try http.compile_app()).is_err() }
+        provide { Hush, Rooms, akimbo.Server(table) } { assert (try http.compile_app()).is_err() }
     }
 }
 
 test "our own page may try things out, but only on this machine" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API.documented()) } {
+    provide { Hush, Rooms, akimbo.Server(API.documented()) } {
         assert visit("http://localhost:8096", .Delete, "/bookings/1", "Host: localhost:8096\r\n").starts_with("200 ")
         assert visit("http://127.0.0.1:8096", .Delete, "/bookings/1", "Host: 127.0.0.1:8096\r\n").starts_with("200 ")
         // Another program on this machine, a name someone pointed at us, and names that only look right.
@@ -556,10 +522,10 @@ test "our own page may try things out, but only on this machine" {
         }
     }
     // With no page of our own, there's nobody to let in.
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } { assert visit("http://localhost:8096", .Delete, "/bookings/1", "Host: localhost:8096\r\n").starts_with("403 ") }
+    provide { Hush, Rooms, akimbo.Server(API) } { assert visit("http://localhost:8096", .Delete, "/bookings/1", "Host: localhost:8096\r\n").starts_with("403 ") }
 }
 
-fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { akimbo.SignIn, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
+fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { akimbo.SignIn, std.Log, std.sys.Net, std.sys.Poll, std.sys.Clock, std.sys.Stdio } {
     provide { Rooms, akimbo.Guarded(API) } { door.serve() }
 }
 /// Blood only names a failure that leaves `main`, so first we say why.
@@ -570,7 +536,7 @@ fn aloud(why: str) -> akimbo.DoorsClosed needs { std.sys.Stdio } {
 
 /// For `clients/effect/rooms.ts`, which reads all of this with a real client.
 /// With `ROOMS_KEYS` it takes signed tokens from a sign-in service, for `conformance/mcp/sign_in.mjs`. With `ROOMS_FOLLOWS` it fetches that service's keys itself.
-pub fn main() fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys, akimbo.DoorsClosed, http.WorkerLimitExceeded } {
+pub fn main() needs { std.Log } fails { std.sys.IoError, std.Malformed, akimbo.NotPromises, akimbo.BreaksCallers, http.RouteConflict, akimbo.BadHome, akimbo.BadKeys, akimbo.DoorsClosed, http.WorkerLimitExceeded } {
     // How an app follows a real service, as the README has it. This one only says who is asking.
     provide { akimbo.Unaudited, tls.Unaudited, http.Client.Host } {
         if std.sys.Env.var("ROOMS_FOLLOWS") is .Some(issuer) && issuer.starts_with("https://") {

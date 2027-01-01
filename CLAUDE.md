@@ -29,6 +29,7 @@ blood lint
 - **Every HTTP error we send is an RFC 9457 problem.** Never put internals in one.
 - **Say who may ask.** `By<Customer, CancelOrder>` in the union, and a `Customer` in the workflow's signature. An operation without `By` is open to everyone.
 - **Never print or log a token.** To see why one is refused, call `akimbo.claims_in` in a test.
+- **What goes wrong on our side goes through `x_tell`.** `std.Log` alone may lose it, because Blood's default log keeps nothing. Printed, no app could search it. Say what failed, never what a caller sent.
 - **Never guess what a body is.** Read it only when `MediaType.of` says JSON.
 - **What callers fill is a `std.BTreeMap` or a `std.BTreeSet`.** Somebody can pick names that a hash map chokes on, and then the whole server waits.
 - **Every part has a name.** A pair becomes a struct before it's sent, answered or recorded.
@@ -39,7 +40,7 @@ blood lint
 
 - **A new public type in the framework:** give it a term in `docs/language.md`. If none fits, ask before inventing one.
 - **The explorer's look or code:** edit `explorer/`, never `explorer_files.blood`. `./check --update` packs it. If the page looks different, take the guide's pictures anew: `python3 conformance/guide.py --pictures`.
-- **The guide for newcomers:** `./check` follows `docs/guide.md` to the letter, and `examples/store` is what it leads to. Never edit that example: change the guide, then run `./check --update`. What people paste has no comment behind it, because a Mac's Terminal passes that on to the command.
+- **The guide for newcomers:** `./check` follows `docs/guide.md` to the letter, and `examples/store` is what it leads to. Never edit that example: change the guide, then run `./check --update`. If every app has to change and the example no longer compiles, `./check` stops before it gets there. Then mend the example in a scratch copy, run `./check --update` there, and copy back what it wrote. What people paste has no comment behind it, because a Mac's Terminal passes that on to the command.
 - **A new file:** put it in a layer in `docs/context-map.md`.
 - **"Uses something it may not, or a name another package keeps private":** move the code to the layer it belongs to. Widening what a layer may use is a design change: ask first.
 - **A line in `conformance/access/`:** it changes who can ask for what. Never accept it without asking first.
@@ -68,6 +69,6 @@ blood lint
 - Blood won't build a package with a symbolic link in its folder, however deep, unless the link or a folder above it is hidden. Never put a `node_modules` in one: pnpm's is full of links.
 - Only the `main` a package names as its entry may touch the host. A new app needs a package of its own.
 - A `priv` function called with a dot can only be used in its own file.
-- The framework's `x_` helpers are `priv`, so apps can't call them, but a derive can. If the helper is in another file, name it in `uses:` without `akimbo.`. Four are public because another layer calls them, `x_describe`, `x_place`, `x_pointer` and `x_try`: apps must not use those.
+- The framework's `x_` helpers are `priv`, so apps can't call them, but a derive can. If the helper is in another file, name it in `uses:` without `akimbo.`. Five are public because another layer calls them, `x_describe`, `x_place`, `x_pointer`, `x_tell` and `x_try`: apps must not use those.
 - Two apps in one package can share a failure name only if `impl akimbo.Failure for` spells it out in full.
 - `plain_call.blood` only handles the common MCP call. When unsure it must return `.None`, so Blood's `mcp` answers.

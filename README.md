@@ -145,7 +145,7 @@ A sign-in service signs each token, and publishes the keys to check it with. So 
 | Checking tokens | `akimbo.Unaudited` | `crypto.awslc.Sys, crypto.awslc.Live` |
 | Fetching the keys | `tls.Unaudited` | `tls.awslc.Sys, tls.awslc.Live` |
 
-**This is new on `main`.** Our last release, 0.1.2, always checks tokens with Blood's own. There you only choose the TLS, and leave out the names for checking tokens.
+**This is new on `main`,** and comes with our next release. The last one, 0.1.2, always checks tokens with Blood's own. There you only choose the TLS, and leave out the names for checking tokens.
 
 **Blood's own is for trying things out.** It refuses a forged token too, but nobody independent has looked for mistakes in it. In your `package.blood`, add this to the `deps`, take out the last grant, and run `blood pkg lock`:
 
@@ -187,6 +187,49 @@ Whoever sent it hears what's wrong in plain words, with a pointer to each place,
 
 What only your domain can judge, such as whether something is an email address, you say yourself: see `registration` in `examples/accounts/app/wire.blood`.
 
+## When something breaks
+
+Some things are no caller's fault, such as a full disk. Answer with `akimbo.Reply.broken(why)`, as `examples/accounts/app/main.blood` does, and all they hear is "Internal Server Error". You hear why, on standard error:
+
+```text
+akimbo: register_account is broken: the account could not be saved: No space left on device
+```
+
+To search that, or to send it somewhere else, give your app a log.
+
+**This is new on `main`,** and comes with our next release. The last one, 0.1.2, prints everything, whatever `main` says.
+
+Blood has several logs. Add this to the `deps` in your `package.blood`, and run `blood pkg lock`:
+
+```rust
+Dep { name: "log", source: .Blood, caps: [.Clock, .Env, .Fs, .Stdio] }
+```
+
+Then `main` provides one, like everything else. This one writes a line of JSON for each thing it hears, also on standard error:
+
+```rust
+pub fn main() needs { std.Log } fails { std.sys.IoError, http.RouteConflict } {
+    provide { std.sys.Host, log.Stderr(log.Stderr.Config { format: .Json }), InMemory, OneEmail, Accounts, akimbo.Server(API) } {
+        akimbo.serve_alone(8096)?
+    }
+}
+```
+
+There, the line above looks like this:
+
+```json
+{"ts":"2027-01-01T12:00:00Z","level":"error","kind":"event","target":"akimbo.http","msg":"register_account is broken","fields":{"operation":"register_account","why":"the account could not be saved: No space left on device"}}
+```
+
+- **`target` says where it came up:** `akimbo.http` for people, `akimbo.mcp` for agents, `akimbo.keys` for the keys of a sign-in service, and `akimbo.recordings` for a recording that wasn't kept.
+- **An error needs you now, and a warning can wait.** If the keys can't be fetched, for instance, the ones you have stay good for a day. It's only an error when you have none.
+- **`needs { std.Log }` stays in every `main`,** with a log or without. Blood's logs can be stacked, and this is the bottom one, which keeps nothing. If it's the only one, or yours doesn't take errors, Akimbo prints what broke instead.
+- **Provide your log beside `akimbo.Server(API)`, as here, or around it.** Akimbo never hears of one that's further in.
+- **Any `std.Log` will do,** though we've only tried this one. `blood guide telemetry` has others, for a file or a service. Keep this one beside them. On a full disk a file gets nothing, and Akimbo can't tell.
+- **A log runs while the caller waits.** So a slow one slows your app down, and one that crashes stops the server.
+- **We never add who asked, or what they sent.** The reason is the one you gave, so leave that out of it too.
+- **If the server can't start, that's still printed,** in plain words and not as JSON. Your app gets it as a failure too. With [several servers](#more-quick-requests-than-one-core-can-take) you print it yourself.
+
 ## Operations that wait
 
 While an operation waits for a database or a disk, `akimbo.serve_alone` answers nobody else. So give the server workers, which are threads that run your operations:
@@ -219,7 +262,7 @@ provide { InMemory, OneEmail, std.tasks.PoolTasks } {
     akimbo.serve_together(8096, 4, |door| serve(door))?
 }
 
-fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { LoadAccount, CheckEmail, ... } {
+fn serve(door: akimbo.Door) -> akimbo.DoorsClosed needs { LoadAccount, CheckEmail, std.Log, ... } {
     provide { Accounts, akimbo.Server(API) } { door.serve() }
 }
 ```
@@ -354,7 +397,7 @@ Accounts are kept in `accounts.jsonl`, or wherever `ACCOUNTS_FILE` says. With `A
 
 ## Work on Akimbo
 
-This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit, and fetches AWS-LC the first time. Both find the right Blood by themselves.
+This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the tests need, a browser included. `./check` runs everything that has to pass before a commit, and fetches AWS-LC and Blood's `log` the first time. Both find the right Blood by themselves.
 
 ## Look around
 
@@ -364,7 +407,7 @@ This also takes Node 22.18 or newer, and Python 3. `./setup` installs what the t
 - `examples/store`: the video store that [the guide](docs/guide.md) builds
 - `packages/akimbo`: the framework
 - `docs/language.md` and `docs/context-map.md`: the words we use, and what may depend on what
-- `docs/handoff.md`: where things stand, what to try by hand, and what nobody has tried yet
+- `docs/handoff.md`: where things stand, what the next release changes for your app, what to try by hand, and what nobody has tried yet
 - `CHANGELOG.md`: what each version brings
 - `docs/monorepo-plan.md`, `docs/roadmap.md`, `docs/performance.md`
 

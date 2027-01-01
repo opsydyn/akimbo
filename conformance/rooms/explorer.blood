@@ -40,7 +40,7 @@ enum Alone { Odd(Odd) }
 const ALONE: akimbo.Table = akimbo.table<Alone>(akimbo.App { name: "alone", version: "1" }, [Odd.operation().get("/odd/{id}")], [])
 
 layer Quiet: akimbo.Api { fn call(call: akimbo.Call) -> akimbo.Reply { akimbo.Reply.broken("nothing here") } }
-priv fn shown(table: akimbo.Table, path: str) -> str needs { std.sys.Stdio } {
+priv fn shown(table: akimbo.Table, path: str) -> str needs { std.Log, std.sys.Stdio } {
     provide { NoOne, Quiet, akimbo.Guarded(table) } { std.text.from_utf8_lossy(http.call(.Get, path, "", "").body.as_bytes()) }
 }
 layer NoOne: akimbo.SignIn {
@@ -49,7 +49,7 @@ layer NoOne: akimbo.SignIn {
 }
 
 test "our page says everything the table knows, safely" {
-    provide { std.sys.Stdio.Null } {
+    provide { rooms.Hush } {
         let page = shown(API.documented(), "/docs")
         for line in [
             "<h1>a&lt;b</h1>"
@@ -89,7 +89,7 @@ test "our page says everything the table knows, safely" {
 }
 
 test "an app picks its page, and each brings only what it needs" {
-    provide { std.sys.Stdio.Null } {
+    provide { rooms.Hush } {
         assert shown(API.documented(), "/docs") == shown(API.documented(.Akimbo), "/docs")
         assert !shown(API.documented(), "/docs").contains("cdn.") && shown(API.documented(), "/docs.css").contains("--blood")
         let scalar = shown(API.documented(.Scalar), "/docs")

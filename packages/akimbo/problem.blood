@@ -147,8 +147,8 @@ priv fn ours(case: str, title: str, kind: Kind) -> Explained {
     Explained { kind, open: "{\"type\":${std.json.encode(type_.text())},\"title\":${std.json.encode(title)}" }
 }
 
-/// Puts the failure's own fields after the part written at compile time. `None` is a bug, not a failure.
-pub fn Described.explain(op: Described, failed: str) -> Option<Explained> {
+/// Puts the failure's own fields after the part written at compile time. A failure that isn't this operation's own is a bug in the app, and then there's a reason for its log instead. That only names it, because what's in it may be what a caller sent.
+pub fn Described.explain(op: Described, failed: str) -> std.Result<Explained, str> {
     for each in op.known {
         let bare = failed.len() == each.type_.case.len() + 2 && failed[1..failed.len() - 1] == each.type_.case
         if !bare && !failed.starts_with(each.case_opening) { continue }
@@ -160,9 +160,9 @@ pub fn Described.explain(op: Described, failed: str) -> Option<Explained> {
             out.push(",")
             out.push(failed[from + 1..failed.len() - 2])
         }
-        return .Some(Explained { kind: each.kind, open: out })
+        return .Ok(Explained { kind: each.kind, open: out })
     }
-    .None
+    .Err("it answered with ${which_failure(failed)}, which isn't one of its own failures")
 }
 
 /// The schema of a problem's own fields.

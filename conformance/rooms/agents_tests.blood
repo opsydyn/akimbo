@@ -58,13 +58,13 @@ priv fn tool_says(mut client: mcp.client.Client, tool: str, arguments: str, more
 priv const EITHER_PATH: [Option<str>; 2] = [.None, .Some("{\"x.io/other\":1}")]
 
 test "a new client gets every answer as data, whatever its shape" {
-    provide { std.sys.Stdio.Null, Echoes, akimbo.Server(ECHO) } {
+    provide { Hush, Echoes, akimbo.Server(ECHO) } {
         let client = meet(.Auto, .Modern)?
         for json in ["null", "true", "7", "2.5", "\"blue\"", "[]", "[\"blue\",[1]]", "{\"a\":null}"] {
             for more in EITHER_PATH { assert tool_says(mut client, "echo", "{\"it\":${json}}", more)? == (json.clone(), .Some(json.clone())) }
         }
     }
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         let client = meet(.Auto, .Modern)?
         for tool in offered(mut client)? { assert tool.output_schema is .Some(_) }
         for more in EITHER_PATH { assert tool_says(mut client, "list_rooms", "{}", more)? == ("[\"blue\",\"red\"]", .Some("[\"blue\",\"red\"]")) }
@@ -72,7 +72,7 @@ test "a new client gets every answer as data, whatever its shape" {
 }
 
 test "an older client gets an object as data, and anything else as text" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         let client = meet(.Legacy, .Handshake)?
         let with_shape: Vec<str> = Vec.new()
         for tool in offered(mut client)? { if tool.output_schema is .Some(_) { with_shape.push(tool.name.clone()) } }
@@ -85,7 +85,7 @@ test "an older client gets an object as data, and anything else as text" {
 
 test "Blood's own OAuth client finds its way from our refusal to the sign-in service" {
     let home = akimbo.Home.at("https://rooms.example.com", "https://login.example.com")?
-    provide { std.sys.Stdio.Null, Rooms, SignedIn(home), akimbo.Guarded(API) } {
+    provide { Hush, Rooms, SignedIn(home), akimbo.Guarded(API) } {
         let (head, body) = tool_request("", "close_room", "{}", "")
         let refusal = http.call(.Post, "/mcp", head, body)
         let place = mcp.oauth.protected_resource_metadata_urls("https://rooms.example.com/mcp")?[0].clone()
@@ -122,7 +122,7 @@ priv fn written(v: std.json.Value, key: str) -> str { match v.get_view(key) { .S
 
 test "whatever isn't one request or notification gets a 400, in every version" {
     let fine = request("7", "tools/list", "{\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}}}")
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         for version in EVERY_VERSION {
             let head = headers(version, "tools/list", "")
             for body in ["", "{", "${fine} ${fine}", fine.replace("2026", "\\ud800")] { assert verdict(head, body) == "400 -32700 -" }
@@ -138,7 +138,7 @@ test "whatever isn't one request or notification gets a 400, in every version" {
 }
 
 test "since 2026-07-28 a request says which version it follows and what its client can do" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         let head = headers("2026-07-28", "tools/list", "")
         for params in [
             "{}", "[]", "{\"_meta\":null}", "{\"_meta\":{}}", "{\"_meta\":{${SAYS_VERSION}}}", "{\"_meta\":{${SAYS_ABILITIES}}}",
@@ -155,7 +155,7 @@ test "since 2026-07-28 a request says which version it follows and what its clie
 
 test "the headers must say what the body says" {
     let call = request("7", "tools/call", "{\"name\":\"list_rooms\",\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}}}")
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         // A name that a header can't carry comes in Base64.
         for name in ["list_rooms", "=?base64?bGlzdF9yb29tcw==?="] { assert verdict(headers("2026-07-28", "tools/call", name), call) == "200 - 7" }
         for (version, method, name) in [
@@ -168,7 +168,7 @@ test "the headers must say what the body says" {
 
 test "each of MCP's headers may come once, even if both say the same" {
     let fine = headers("2026-07-28", "tools/call", "list_rooms")
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         for more in ["", ",\"x.io/other\":1"] {
             let call = request("7", "tools/call", "{\"name\":\"list_rooms\",\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}${more}}}")
             for other in ["", "Mcp-Names: x\r\n", "X-Mcp-Name: x\r\n", "X-Note: Mcp-Name: x\r\n"] { assert verdict("${other}${fine}${other}", call) == "200 - 7" }
@@ -190,7 +190,7 @@ test "each of MCP's headers may come once, even if both say the same" {
 }
 
 test "an answer names its request, whatever its id" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         for id in ["0", "-5", "9223372036854775807", "\"\"", "\"a\\\"b\"", "\"é\"", "\"${"a".repeat(5000)}\""] {
             for more in ["", ",\"x.io/other\":1"] {
                 let call = request(id, "tools/call", "{\"name\":\"list_rooms\",\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}${more}}}")
@@ -203,7 +203,7 @@ test "an answer names its request, whatever its id" {
 
 test "a version we don't know is answered with the ones we do" {
     let later = request("7", "tools/list", "{\"_meta\":{${SAYS_VERSION.replace("2026-07-28", "2031-01-01")},${SAYS_ABILITIES}}}")
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         // Its headers may follow other rules by then, so we don't ask after them.
         for method in ["tools/list", "", "tools/list\r\nMcp-Method: tools/list"] { assert verdict(headers("2031-01-01", method, ""), later) == "400 -32022 7" }
         let answer = http.call(.Post, "/mcp", headers("2031-01-01", "tools/list", ""), later)
@@ -213,7 +213,7 @@ test "a version we don't know is answered with the ones we do" {
 
 test "a request we can read, for something we don't have, is no broken message" {
     let meta = "\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES}}"
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         assert verdict(headers("2026-07-28", "tools/call", "nope"), request("7", "tools/call", "{\"name\":\"nope\",${meta}}")) == "200 -32602 7"
         assert verdict(headers("2026-07-28", "tools/call", "list_rooms"), request("7", "tools/call", "{\"name\":\"list_rooms\",\"arguments\":[],${meta}}")) == "200 -32602 7"
         assert verdict(headers("2026-07-28", "ping", ""), request("7", "ping", "{${meta}}")) == "404 -32601 7"
@@ -224,7 +224,7 @@ test "a request we can read, for something we don't have, is no broken message" 
 
 test "only the error's own code sets the status, whatever else the answer says" {
     let meta = "\"_meta\":{${SAYS_VERSION},${SAYS_ABILITIES},\"x.io/other\":1}"
-    provide { std.sys.Stdio.Null, Echoes, akimbo.Server(ECHO) } {
+    provide { Hush, Echoes, akimbo.Server(ECHO) } {
         // We don't have this tool, and say so by name.
         assert verdict(headers("2026-07-28", "tools/call", "-32601"), request("7", "tools/call", "{\"name\":\"-32601\",${meta}}")) == "200 -32602 7"
         assert verdict(headers("2026-07-28", "tools/call", "echo"), request("7", "tools/call", "{\"name\":\"echo\",\"arguments\":{\"it\":{\"error\":{\"code\":-32601}}},${meta}}")) == "200 - 7"
@@ -232,7 +232,7 @@ test "only the error's own code sets the status, whatever else the answer says" 
 }
 
 test "a notification is taken without a word" {
-    provide { std.sys.Stdio.Null, Rooms, akimbo.Server(API) } {
+    provide { Hush, Rooms, akimbo.Server(API) } {
         for version in EVERY_VERSION {
             for params in ["", ",\"params\":{\"requestId\":7}", ",\"params\":{\"_meta\":{${SAYS_VERSION}}}"] {
                 let answer = http.call(.Post, "/mcp", headers(version, "", ""), "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\"${params}}")

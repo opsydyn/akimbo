@@ -1,0 +1,58 @@
+/// What went wrong on our side. No caller hears why, so whoever runs the app has to.
+namespace akimbo
+
+/// Tells whoever runs the app what no caller may hear: in the app's own log, or on standard error if it has none. Blood's default log keeps nothing, so without that second way it would be lost.
+/// `from` is which part of us speaks, such as `akimbo.mcp`, and `about` is what to search by. Never put a token in any of it, or anything else that a caller sent.
+/// Public only because every layer may have something to tell. An app uses `std.Log` itself.
+pub fn x_tell(from: str, level: std.log.Level, what: str, why: str, about: [std.log.Field] = []) needs { std.Log, std.sys.Stdio } {
+    // A log that takes our errors is one. Whether it keeps anything less than that is up to the app.
+    // Part of a reason may come from outside. Printed, it can't pretend to be a line of its own, or colour the terminal.
+    if !std.Log.enabled(.Error, from) { return std.sys.Stdio.eprintln("akimbo: ${what}: ${std.text.escape_term_hazards(why)}") }
+    let fields: Vec<std.log.Field> = about.to_vec()
+    fields.push(.Str("why", why))
+    std.Log.log(level, from, what, fields)
+}
+
+/// Tells a log that takes `least` and worse about one thing. Gives what the log has, and what was printed.
+priv fn told(least: Option<std.log.Level>, why: str) -> (Vec<std.log.Record>, str) fails { std.Malformed } {
+    provide { std.Log.Sim, std.sys.Stdio.Capture } {
+        std.sim.Log.set_min_level(least)
+        x_tell("akimbo.keys", .Warn, "couldn't refresh the keys", why, [.Str("issuer", "https://login.example.com")])
+        (std.sim.Log.records(), std.sys.Stdio.Capture.stderr_text()?)
+    }
+}
+
+test "an app's own log gets it, with what to search by, and nothing is printed" {
+    let (log, printed) = told(.Some(.Trace), "no route")?
+    assert printed == "" && log.len() == 1
+    assert log[0].kind is .Event && log[0].level is .Warn && log[0].target == "akimbo.keys" && log[0].msg == "couldn't refresh the keys"
+    assert log[0].fields == [std.log.OwnedField.str("issuer", "https://login.example.com"), std.log.OwnedField.str("why", "no route")]
+}
+
+test "a log that only wants errors gets no warnings, and we don't print them instead" {
+    let (log, printed) = told(.Some(.Error), "no route")?
+    assert log.is_empty() && printed == ""
+}
+
+/// Takes what one part of us says, and nothing from the others.
+priv layer Only(from: str): std.Log needs { std.Log } {
+    fn enabled(level: std.log.Level, target: str) -> bool { target == from && std.Log.enabled(level, target) }
+    ..
+}
+test "a log that only takes some of us gets that, and the rest is printed" {
+    provide { std.Log.Sim, Only("akimbo.mcp"), std.sys.Stdio.Capture } {
+        for from in ["akimbo.http", "akimbo.mcp"] { x_tell(from, .Error, "it broke", "no route") }
+        assert std.sim.Log.len() == 1 && std.sim.Log.records()[0].target == "akimbo.mcp"
+        assert std.sys.Stdio.Capture.stderr_text()? == "akimbo: it broke: no route\n"
+    }
+}
+
+test "without a log it's printed, and a reason can't pretend to be a line of its own" {
+    assert told(.None, "no route")?.1 == "akimbo: couldn't refresh the keys: no route\n"
+    assert told(.None, "no \"route\"")?.1 == "akimbo: couldn't refresh the keys: no \"route\"\n"
+    // The end of a line in every way a terminal knows, and then what colours it.
+    for (hidden, seen) in [("\n", "\\n"), ("\r", "\\r"), ("\u{85}", "\\u{0085}"), ("\u{2028}", "\\u{2028}"), ("\u{1b}[2J", "\\x1b[2J"), ("\u{9b}2J", "\\u{009b}2J")] {
+        assert told(.None, "no${hidden}akimbo: all is well")?.1 == "akimbo: couldn't refresh the keys: no${seen}akimbo: all is well\n"
+    }
+    assert told(.None, "no route")?.0.is_empty()
+}

@@ -27,8 +27,9 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 | Contract | `schema.blood` `problem.blood` `operation.blood` `access.blood` `derive.blood` `unreadable.blood` `probe.blood` | nothing | none |
 | Recording | `mask.blood` `recording.blood` | Contract | none |
 | Bindings | `table.blood` | Contract | `http` |
-| Tokens | `jwt.blood` `ring.blood` | Contract | `jwt` `tls` |
-| Keyring | `keyring.blood` | Tokens | `http` |
+| Tokens | `jwt.blood` `ring.blood` | Contract | `jwt` `crypto` `tls` |
+| Cryptography | `unaudited.blood` | Tokens | `jwt` `crypto` `tls` |
+| Keyring | `keyring.blood` | Tokens | `http` `crypto` |
 | HTTP | `serve.blood` `together.blood` `together_tests.blood` `workers.blood` `workers_tests.blood` | Bindings | `http` |
 | Agent | `agent.blood` `plain_call.blood` | Contract | `http` `mcp` `jsonrpc` |
 | Publishing | `effect.blood` `fetch.blood` `openapi.blood` `change.blood` | HTTP | `http` |
@@ -44,5 +45,7 @@ Until the contexts are packages of their own, files stand in for them. Paths are
 **Between packages, Blood checks `deps` itself** since v0.0.26. The framework's layers are files in one package, so they still need `./check`.
 
 **Access has no layer of its own yet.** The union names who may ask, so its words are part of the contract. HTTP and Agent each turn a refusal into their own answer.
+
+**Tokens never learns which cryptography an app trusts.** It asks Blood's `crypto.Crypto`, and the app says who answers. Cryptography holds the answer written in Blood, `akimbo.Unaudited`. It uses Tokens and `jwt` only in its tests, and no other layer uses it. Tokens uses `tls` for one thing only: to leave out an ES256 key that can't exist when it arrives, before it takes the place of a good one.
 
 **Bindings is a layer, not a context.** It's the part of HTTP that Publishing needs to write a client.

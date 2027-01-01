@@ -53,8 +53,9 @@ pub fn Ring.keys_for(mut r: Ring, token: str, now: i64) -> Keys fails { NoKeys }
 
 // `two_keys`, `made` and the rest are the maker's side, in jwt.blood
 
-priv fn Ring.claims(mut r: Ring, token: str, home: Home, now: i64) -> Option<Claims> fails { NoKeys } {
-    match try claims_in(token, home, r.keys_for(token, now)?, now) { .Ok(claims) => .Some(claims), .Err(_) => .None }
+priv fn Ring.claims(mut r: Ring, token: str, home: Home, now: i64) -> Option<Claims> fails { NoKeys, SignInDown } {
+    let keys = r.keys_for(token, now)?
+    provide { crypto.Unaudited } { claims_if_good(token, home, keys, now)? }
 }
 priv fn ring_of(keys: Keys, at: i64) -> Ring { Ring.empty().got(keys.clone(), at) }
 

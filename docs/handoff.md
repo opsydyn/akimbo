@@ -23,7 +23,9 @@ Add a row when you start, and take it out when it's done. More than one of us pu
 
 ## For the next release
 
-Nothing yet. What changes for somebody who has an app goes here first, and into `CHANGELOG.md` with the release.
+What changes for somebody who has an app goes here first, and into `CHANGELOG.md` with the release.
+
+- **An app with `akimbo.SignedBy` or `akimbo.Jwt` names its cryptography.** To keep what it has, add `akimbo.Unaudited` to what `main` provides. Or choose AWS-LC: see "Choose your cryptography" in the README. Until then Blood says that the layer "needs `crypto.Crypto`, which nothing provides here". A test that calls `akimbo.claims_in` needs the same. Callers won't notice. Then the README can stop saying that this is new on `main`.
 
 ## Try it by hand
 
@@ -92,6 +94,7 @@ These are gaps in what we know, not known faults:
 - **The explorer's own sounds.** We measured how loud they are. Nobody has listened to them.
 - **A sign-in service where people sign in.** The only real one whose tokens we've checked is GitHub's, which vouches for CI runs: `conformance/real_token.py`, since 31 December 2026. Its tokens are signed with RS256 and carry no scopes. So nobody has tried a real token with a scope, or one signed with ES256 or EdDSA.
 - **Claude calling a tool, or signing in.** Claude Code 2.1.329 connects to `rooms` and lists its tools, tried on 30 December 2026. The rest is only tested with the official TypeScript client.
+- **AWS-LC on Windows,** or on Linux with an Arm processor. We've tried it on a Mac with Apple's chip, and CI tries it on Linux with an Intel or AMD one.
 - **QUERY through a proxy,** or on Azure Functions.
 
 ## On a Mac
@@ -108,7 +111,7 @@ Where a mistake would hurt most, and what already guards it:
 
 | Where | Why it matters | Guard |
 |---|---|---|
-| `access.blood`, `jwt.blood`, `ring.blood`, `keyring.blood` | Lets the wrong person in | Unit tests, the official MCP client, a real token in CI, `conformance/access/` |
+| `access.blood`, `jwt.blood`, `ring.blood`, `keyring.blood`, `unaudited.blood` | Lets the wrong person in | Unit tests, the official MCP client and a real token in CI with both kinds of cryptography, `conformance/access/` |
 | `server.blood`: `turned_away`, `is_our_own_page` | Lets a strange web page act for you | Unit tests and a real browser |
 | `derive.blood`, `operation.blood` | Says whether an operation changes anything. Browsers and agents go by it | `conformance/lies/`, and the table |
 | `plain_call.blood` | A second reading of MCP, which must never accept more than Blood's | Falls back to Blood's `mcp` when unsure |

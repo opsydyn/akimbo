@@ -33,6 +33,10 @@ fn unasked(c: CancelOrder) -> Order needs { LoadOrder } fails { CancelOrderFaile
 @derive(akimbo.Routes)
 enum Strangers { CancelOrder(akimbo.By<Order, CancelOrder>) }
 
+// An app says which cryptography it trusts. There's no default that somebody might not notice.
+// Refused: missing_provider: layer `akimbo.SignedBy` needs `crypto.Crypto`
+fn unsaid(home: akimbo.Home) -> bool needs { std.sys.Clock } { provide { akimbo.SignedBy(home.clone()) } { akimbo.SignIn.home() is .Some(_) } }
+
 // An operation keeps its name and its promises.
 // Refused: privacy_violation: priv struct
 fn renamed() -> akimbo.OperationName { akimbo.OperationName { raw: "find_order", type_: "orders.FindOrder" } }

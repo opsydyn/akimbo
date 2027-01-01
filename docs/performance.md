@@ -158,7 +158,7 @@ No code changes, and nothing got slower or faster. Old and new in turns on 31 De
 
 Looked at and left out:
 
-- **AWS-LC.** `tls.awslc` replaces `tls.openssl`. An app can choose it on Linux, macOS and Windows, with nothing to install first. It runs C code in the app's process and needs permission for that. Not tried.
+- **AWS-LC.** `tls.awslc` replaces `tls.openssl`. An app can choose it on Linux, macOS and Windows, with nothing to install first. It runs C code in the app's process and needs permission for that. Tried since, see "The price of choosing your cryptography".
 - **`crypto.Crypto` for checking tokens.** It can now run on AWS-LC, but still has no RS256 or ES256.
 
 ## Checked: Blood v0.0.30
@@ -182,7 +182,7 @@ What we use from it:
 - **`@sealed`,** for who is asking, what an operation does, and an account. See `monorepo-plan.md`.
 - **`audience: .RequireNonEmpty`,** which replaces `require_aud: true` for tokens and means the same.
 
-Looked at and left for later: RS256 and ES256 in `crypto.Crypto`, and `std.Log`. Both are under "Next" in `roadmap.md`.
+Looked at and left for later: `std.Log`, which is under "Next" in `roadmap.md`. RS256 and ES256 in `crypto.Crypto` came the same day, see "The price of choosing your cryptography".
 
 ## The price of being right
 
@@ -207,6 +207,32 @@ On 28 December 2026, bodies had to say they are JSON, and plain MCP calls began 
 ## The price of knowing who may ask
 
 On 28 December 2026, every call began to carry who asked for it. For operations open to anyone, in memory, old and new in turns, four rounds on a noisy machine, fastest times: `GET` 341 to 348 ns, not found 363 to 368 ns, MCP call 1,037 to 1,092 ns. Allocations didn't change. A token is only looked up when an operation needs a known caller, and that costs whatever the app's `SignIn` costs.
+
+## The price of choosing your cryptography
+
+Since 1 January 2027, tokens are checked by the cryptography that the app provides. Blood's own costs what it did before. AWS-LC is a little faster with RS256 and ES256, which most services sign with, and slower with EdDSA.
+
+One good token, in turns on a Mac with Apple's chip, the fastest of 60 rounds:
+
+| Signed with | Before | `akimbo.Unaudited` | AWS-LC |
+|---|---|---|---|
+| RS256 | 11.0 µs | 11.3 µs | 9.8 µs |
+| RS256, a key of 4096 bits | 41.1 µs | 41.9 µs | 32.3 µs |
+| ES256 | 32.7 µs | 32.5 µs | 27.1 µs |
+| EdDSA | 17.4 µs | 17.4 µs | 24.9 µs |
+
+A whole request over a real connection, our CPU time, the lowest of 3. One server without workers, whose only operation says who is asking:
+
+| | Before | `akimbo.Unaudited` | AWS-LC |
+|---|---|---|---|
+| No token | 5.8 µs | 5.8 µs | 5.8 µs |
+| RS256 | 16.7 µs | 15.8 µs | 15.8 µs |
+| ES256 | 37.5 µs | 38.3 µs | 32.5 µs |
+| EdDSA | 23.3 µs | 23.3 µs | 30.0 µs |
+| Most memory used by the server | 3.2 MB | 3.3 MB | 4.0 MB |
+| Size of the app | 2.8 MB | 2.8 MB | 4.4 MB |
+
+Less than 1 µs between two of them is noise. With 4 workers the differences are the same.
 
 ## The price of minding web pages
 

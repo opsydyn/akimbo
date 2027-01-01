@@ -7,7 +7,8 @@ Package {
         Dep { name: "mcp", source: .Blood }
         Dep { name: "jsonrpc", source: .Blood }
         Dep { name: "jwt", source: .Blood }
-        // For checking RS256 and ES256 signatures. It asks for files to find the system's certificates. We never look for those: only the TLS an app chooses does, when it fetches the keys.
+        Dep { name: "crypto", source: .Blood }
+        // `akimbo.Unaudited` checks RS256 and ES256 signatures with it, and it knows which keys can't exist. It asks for files to find the system's certificates. We never look for those: only Blood's HTTP client does, when it fetches the keys.
         Dep { name: "tls", source: .Blood, caps: [.Fs] }
     ]
 }

@@ -1,5 +1,5 @@
 // The official MCP client meets a closed tool, finds the sign-in service by itself, signs in and comes back. If its token lacks a scope, it goes back for that.
-// The service is a small stand-in, but its tokens are real: signed here by Node, and checked by Blood.
+// The service is a small stand-in, but its tokens are real: signed here by Node, and checked by the cryptography of whichever `rooms` it's given.
 import assert from "node:assert/strict"
 import { spawn } from "node:child_process"
 import { createHash, generateKeyPairSync, sign } from "node:crypto"
@@ -58,7 +58,7 @@ const issuer = `http://127.0.0.1:${service.address().port}`
 const claims = (more = {}) => ({ iss: issuer, aud: API, exp: Math.floor(Date.now() / 1000) + 300, sub: "Ada", scope: "staff", ...more })
 
 const keys = JSON.stringify({ keys: Object.entries(pairs).map(([alg, { publicKey }]) => ({ ...publicKey.export({ format: "jwk" }), kid: alg, use: "sig", alg })) })
-const rooms = spawn("../../build/rooms", { env: { ...process.env, ROOMS_KEYS: keys, ROOMS_ISSUER: issuer }, stdio: "inherit" })
+const rooms = spawn(process.argv[2] ?? "../../build/rooms", { env: { ...process.env, ROOMS_KEYS: keys, ROOMS_ISSUER: issuer }, stdio: "inherit" })
 
 try {
   for (let tries = 0; ; tries++) {
@@ -124,13 +124,19 @@ try {
     assert.equal(await close(token(claims({ scope: "" }))), 403)
     assert.equal(await close(token(claims({ scope: "staffing" }))), 403)
     const past = Math.floor(Date.now() / 1000) - 600
+    const [head, said, signature] = good.split("."), bytes = Buffer.from(signature, "base64url")
     for (const [why, bad] of Object.entries({
       "another API's": token(claims({ aud: "https://other.example.com" })),
       "another service's": token(claims({ iss: "https://login.example.com" })),
       "too old": token(claims({ exp: past })),
       "never ending": token(claims({ exp: undefined })),
       "signed by a stranger": token(claims(), kinds[alg]().privateKey),
-      "changed on the way": good.replace(/\.[^.]+\./, `.${b64(JSON.stringify(claims({ sub: "Eve" })))}.`)
+      "changed on the way": good.replace(/\.[^.]+\./, `.${b64(JSON.stringify(claims({ sub: "Eve" })))}.`),
+      // Nobody needs a key to send these. So they have to be the caller's fault too, and not a 500.
+      "not signed": `${head}.${said}.`,
+      "signed with a byte too few": `${head}.${said}.${b64(bytes.subarray(1))}`,
+      "signed with a byte too many": `${head}.${said}.${b64(Buffer.concat([bytes, bytes.subarray(0, 1)]))}`,
+      "signed with nothing but zeros": `${head}.${said}.${b64(Buffer.alloc(bytes.length))}`
     })) assert.equal(await close(bad), 401, `${alg}, ${why}`)
   }
 

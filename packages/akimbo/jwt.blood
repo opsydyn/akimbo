@@ -1,11 +1,11 @@
 /// A ready-made `SignIn` for signed tokens (JWTs) from a sign-in service.
-/// The checking is done by Blood's `jwt`, `tls` and `std.crypto`, which nobody has audited yet.
+/// Blood's `jwt` reads them. Whether a signature is right is for the cryptography that the app provides to say.
 namespace akimbo
 
 /// The public keys a sign-in service signs with. Only kinds where the maker alone can sign: with a shared secret, whoever can check a token can forge one.
 pub struct Keys { priv all: Vec<SigningKey> }
 priv struct SigningKey { id: Option<str>, check: Check }
-priv enum Check { Ed25519([u8; 32]), P256(Vec<u8>), Rsa { n: Vec<u8>, e: Vec<u8> } }
+priv enum Check { Ed25519(crypto.ed25519.PublicKey), P256(crypto.p256.PublicKey), Rsa(crypto.rsa.PublicKey) }
 
 @derive(Eq, Show)
 pub enum BadKeys { NotKeys, NoneWeCanUse }
@@ -37,23 +37,20 @@ priv fn Jwk.material(k: Jwk) -> Option<Check> {
     match k.kty {
         "RSA" => {
             let (n, e) = (decoded(k.n)?, decoded(k.e)?)
-            if n.len() <= LONGEST_SIGNATURE && tls.rsa_key_ok(n, e) { .Some(.Rsa { n, e }) } else { .None }
+            let key = (try crypto.rsa.PublicKey.from_components(n, e)).ok()?
+            if key.modulus().len() <= LONGEST_SIGNATURE { .Some(.Rsa(key)) } else { .None }
         }
         "EC" => {
             let (x, y) = (decoded(k.x)?, decoded(k.y)?)
-            if (k.crv ?? "") != "P-256" || x.len() != 32 || y.len() != 32 { return .None }
-            // SEC 1 writes a point as 4, then both halves.
-            let point: Vec<u8> = [4]
-            for b in x { point.push(b) }
-            for b in y { point.push(b) }
-            if tls.ec_point_valid(.P256, point) { .Some(.P256(point)) } else { .None }
+            if (k.crv ?? "") != "P-256" { return .None }
+            let key = (try crypto.p256.PublicKey.from_xy(x, y)).ok()?
+            // `crypto` only looks whether it's on the curve when it checks a signature. By then a broken key would have taken the place of the good ones.
+            if tls.ec_point_valid(.P256, key.to_uncompressed()) { .Some(.P256(key)) } else { .None }
         }
         "OKP" => {
             let x = decoded(k.x)?
-            if (k.crv ?? "") != "Ed25519" || x.len() != 32 { return .None }
-            let raw: [u8; 32] = [0u8; 32]
-            for i in 0..32 { raw[i] = x[i] }
-            .Some(.Ed25519(raw))
+            if (k.crv ?? "") != "Ed25519" { return .None }
+            .Some(.Ed25519((try crypto.ed25519.PublicKey.from_bytes(x)).ok()?))
         }
         _ => .None
     }
@@ -64,37 +61,27 @@ priv fn decoded(text: Option<str>) -> Option<Vec<u8>> {
 }
 
 /// A key works for one kind of signature only, whatever the token claims about itself.
-priv fn Check.algorithm(c: Check) -> str { match c { .Ed25519(_) => "EdDSA", .P256(_) => "ES256", .Rsa { .. } => "RS256" } }
-priv fn Check.accepts(c: Check, signed: [u8], signature: [u8]) -> bool {
-    match c {
-        .Ed25519(key) => std.crypto.ed25519_verify_bytes(key, signed, signature) is .Valid
-        .P256(point) => signature.len() == 64 && (try tls.ecdsa_verify(.P256, point, std.crypto.sha256(signed), der(signature))).is_ok()
-        .Rsa { n, e } => (try tls.rsa_pkcs1_verify(n, e, .Sha256, std.crypto.sha256(signed), signature)).is_ok()
+priv fn Check.algorithm(c: Check) -> str { match c { .Ed25519(_) => "EdDSA", .P256(_) => "ES256", .Rsa(_) => "RS256" } }
+/// Whether this key made this signature. Fails only if the app's cryptography can't tell.
+priv fn Check.accepts(c: Check, signed: [u8], signature: [u8]) -> bool needs { crypto.Crypto } fails { crypto.Error } {
+    c.asks(signed, signature) catch {
+        // Nothing of this length is a signature, and nobody can sign with a key that can't exist.
+        crypto.Error.InvalidSignatureLength | crypto.Error.InvalidKey => false
+        why => fail why
     }
 }
-/// A token writes the two halves of an ES256 signature side by side. Certificates, and so `tls`, write them in DER.
-priv fn der(raw: [u8]) -> Vec<u8> {
-    let inside: Vec<u8> = Vec.new()
-    push_number(mut inside, raw[0..32])
-    push_number(mut inside, raw[32..64])
-    let out: Vec<u8> = [0x30, inside.len().to_u8()]
-    for b in inside { out.push(b) }
-    out
+priv fn Check.asks(c: Check, signed: [u8], signature: [u8]) -> bool needs { crypto.Crypto } fails { crypto.Error } {
+    match c {
+        // For this kind, Blood's service only says yes or no. So if the cryptography breaks down, that looks like a wrong signature.
+        .Ed25519(key) => key.verify(signed, crypto.ed25519.Signature.from_bytes(signature)?)
+        .P256(key) => key.verify(signed, crypto.p256.Signature.from_bytes(signature)?)?
+        .Rsa(key) => key.verify(.Pkcs1v15, .Sha256, signed, signature)?
+    }
 }
-/// Without leading zeros, but with one when it would otherwise look negative.
-priv fn push_number(mut out: Vec<u8>, half: [u8]) {
-    let at: u64 = 0
-    while at < 31 && half[at] == 0 { at = at + 1 }
-    let pad: u64 = if half[at] >= 128 { 1 } else { 0 }
-    out.push(2)
-    out.push((32 - at + pad).to_u8())
-    if pad == 1 { out.push(0) }
-    for b in half[at..32] { out.push(b) }
-}
-priv fn Keys.accept(k: Keys, header: jwt.RawHeader, signed: [u8], signature: [u8]) -> bool {
+priv fn Keys.accept(k: Keys, header: jwt.RawHeader, signed: [u8], signature: [u8]) -> bool needs { crypto.Crypto } fails { crypto.Error } {
     for each in k.all {
         let named_another = header.kid is .Some(want) && each.id is .Some(have) && want != have
-        if !named_another && each.check.algorithm() == header.alg && each.check.accepts(signed, signature) { return true }
+        if !named_another && each.check.algorithm() == header.alg && each.check.accepts(signed, signature)? { return true }
     }
     false
 }
@@ -105,12 +92,16 @@ priv const LONGEST_SIGNATURE: u64 = 512
 priv const LEEWAY: u64 = 60
 
 /// What a token says, once we know who made it, that it was made for us, and that it still holds. `now` is in seconds since 1970.
-/// Pure, so it can be tested, and asked why it refuses a token.
-pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims fails { jwt.Error } {
+/// It needs nothing but the cryptography, so a test can ask it why it refuses a token. `jwt.Error.Crypto` means that nobody could tell.
+pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims needs { crypto.Crypto } fails { jwt.Error } {
     let rules = jwt.Validation { allowed_algorithms: jwt.AlgorithmSet.empty(), now, leeway: LEEWAY, issuer: .Some(home.issuer().to_owned()), audience: .RequireNonEmpty, require_sub: true }
     let kinds: Vec<str> = Vec.new()
     for each in keys.all { kinds.push(each.check.algorithm()) }
-    let read = jwt.verify_with(token, kinds, rules, LONGEST_SIGNATURE, { header, signed, signature => keys.accept(header, signed, signature) })?
+    // `jwt` only takes yes or no for an answer, so what went wrong has to come out beside it.
+    let unsure: Option<crypto.Error> = .None
+    let checked = try jwt.verify_with(token, kinds, rules, LONGEST_SIGNATURE, { header, signed, signature => keys.accept(header, signed, signature) catch { why => { unsure = .Some(why); false } } })
+    if unsure is .Some(why) { fail jwt.Error.Crypto(why) }
+    let read = checked?
     let for_us = match read.claims.aud {
         .Some(.Single(one)) => home.is(one)
         .Some(.Many(all)) => all.any({ one => home.is(one) })
@@ -120,6 +111,18 @@ pub fn claims_in(token: str, home: Home, keys: Keys, now: i64) -> Claims fails {
     let subject = read.claims.sub ?? ""
     if subject == "" { fail jwt.Error.InvalidSubject }
     Claims { subject, scopes: scopes_in(read.payload_json) }
+}
+
+/// What a `SignIn` says about a token: its claims, or nothing if it's no good. If the app's cryptography can't tell, that's our fault and not the caller's.
+pub fn claims_if_good(token: str, home: Home, keys: Keys, now: i64) -> Option<Claims> needs { crypto.Crypto } fails { SignInDown } {
+    let read = try claims_in(token, home, keys, now)
+    if read is .Err(.Crypto(why)) { fail SignInDown { why: cant_tell(why) } }
+    (move read).ok()
+}
+/// For our own log, in the words of whoever has to mend it.
+priv fn cant_tell(why: crypto.Error) -> str {
+    if why == .Unsupported { return "the cryptography this app provides doesn't know this kind of signature. akimbo.Unaudited and crypto.awslc.Live know all that we take" }
+    "the cryptography this app provides can't check a signature: ${why}"
 }
 
 /// Whether a token names a key we haven't got, so newer keys might help. Nothing in the token is trusted here: at worst, we look once too often.
@@ -141,8 +144,8 @@ priv fn scopes_in(payload: str) -> Vec<str> {
 }
 
 /// Accepts tokens signed with one of `keys`, made by the home's sign-in service, for this home.
-pub layer Jwt(home: Home, keys: Keys): SignIn needs { std.sys.Clock } {
-    fn claims(token: Token) -> Option<Claims> { match try claims_in(token.lent(), home, keys, std.sys.Clock.wall().ns / 1_000_000_000i64) { .Ok(claims) => .Some(claims), .Err(_) => .None } }
+pub layer Jwt(home: Home, keys: Keys): SignIn needs { std.sys.Clock, crypto.Crypto } {
+    fn claims(token: Token) -> Option<Claims> fails { SignInDown } { claims_if_good(token.lent(), home, keys, std.sys.Clock.wall().ns / 1_000_000_000i64)? }
     fn home() -> Option<Home> { .Some(home.clone()) }
 }
 
@@ -166,7 +169,7 @@ priv fn in_base64(text: str) -> str { std.enc.base64_str(text, .UrlNoPad) }
 priv fn answer_to(token: str) -> std.Result<Claims, jwt.Error> fails { BadHome, BadKeys } {
     let home = Home.at("https://api.example.com", "https://login.example.com/")?
     let keys = two_keys()?
-    try claims_in(token, home, keys, NOW)
+    provide { crypto.Unaudited } { try claims_in(token, home, keys, NOW) }
 }
 priv const GOOD: str = "\"iss\":\"https://login.example.com/\",\"aud\":\"https://api.example.com/mcp\",\"exp\":1800000300,\"sub\":\"7\""
 
@@ -222,50 +225,14 @@ test "keys we can't use are left out, and none at all is a mistake" {
     assert (try Keys.parse("nonsense")) is .Err(.NotKeys)
     assert (try Keys.parse("{\"keys\":[]}")) is .Err(.NoneWeCanUse)
     assert (try Keys.parse("{\"keys\":[{\"kty\":\"oct\",\"k\":\"AAAA\"},{\"kty\":\"OKP\",\"crv\":\"Ed25519\",\"x\":\"short\"}]}")) is .Err(.NoneWeCanUse)
-}
-
-// Made by Node, so that we aren't only agreeing with ourselves
-priv const SERVICE_KEYS: str = "{\"keys\":[{\"kty\":\"RSA\",\"n\":\"wlh4u8r51TZPBAN0hWcLFBJGM64JPUodQWkkuVRJDEuRDMi7WzAyb8oIHJVCLB4XbBfTW4BoDF99rp69FEEgLiMYoX4QDPeTUmY_awUpXjAuhQUKNc0kQwVosPYH9_BgnE6WvqZHOGmZ-enx-CvfZMYdWeXwCW7Ss--5-pi9ridiqGqK8i2jIhCO7kHdifu88Xc8z56ily56nxK-Xf1_h6LpsYfcQauRKW-3b7l3mUbM9epL1Las88GSApQ2lyMPnDZKkHki-g8fsGOf6VJsMBrz8M8n4929ZO8t-Z4NTArWxiWNUeG3IPSzWrZxPvccHADfFRambJQzVghp-InLqw\",\"e\":\"AQAB\",\"kid\":\"rsa\"},{\"kty\":\"EC\",\"x\":\"ORtBsnwPR0ZoUjjSvfq_NOmwZSOtTfmIna48IRQsJ7Y\",\"y\":\"euz73hN2p6rQ5DFPDhya1-lxvJY1s0Sl0AP6XlZDhrA\",\"crv\":\"P-256\",\"kid\":\"ec\"}]}"
-priv const RS256_TOKEN: str = "eyJhbGciOiJSUzI1NiIsImtpZCI6InJzYSJ9.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsInNjb3BlIjoic3RhZmYifQ.EZqBr2mI5jieVGPckTNZLejaY3wVd8uQnKz2UApP6kAwXzlDv8hXv3WDnZiZr4Igb-k-923hHg6ioxX2t_vxbD3iIpJ6PndJK-5PkqSW3Vf493ZbSid8cVreNzKpJ_az_z0SndJtDsM7TeXw7dDV6CPG7OsQhYuHcvTJdzesGS7iIyAMDcoUScmJeDpXGmShCSCwuzT1I-kzgeqWM-BOOLItHGnifzT4mEJ72h7pSjsc8aDWIh2HAgoMzUpFXoDWlw_qpOyvOIQ9XmwTEr3W8UrMVSa21O2ctJeyqDIf-Prq_1_wBIhjFkYlxJXoN7qU7Op0LVD14MCK1eSle3h2PA"
-/// Halves that start with a zero byte, or with the top bit set or clear: where turning them into DER goes wrong.
-priv const ES256_TOKENS: [str; 4] = [
-    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjE1OSJ9.ABE1Vez5m0lCSm0Ud3eglsudpTpW0jZfgTtSD2PhoflK-2ylcUV6MojxGLTTRRIiFdBxZp1qEBq6rEBWykBq2w"
-    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6Ijc2NSJ9.kJPs0iTLeAAyDTUyJ6wTcbFSpvP6_mRZhSXWU41PDTkAZ8WvwwRUhoDX2J1Aeod5ptAC0LRn4klyVj44BT_v3w"
-    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjEwIn0._F0-aZLAcmDTpbIVMcJTie0QU-gkD9LKNZoLanAoIVnEiPmyZkbIsop9ABVLqRfXFpzE0LQrCsEL2AtekIkbzA"
-    "eyJhbGciOiJFUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyIsImp0aSI6IjAifQ.cMgi8jQ43bDEBMd_x55WHoZ5T-xDRW6bc3SDX-1T97d4CjBLjLAjG50EpTotDB1LtPqLYpWTlnhikIHRzqBerQ"
-]
-/// Rightly signed by the ES256 key, but says it's RS256.
-priv const MISLABELLED_TOKEN: str = "eyJhbGciOiJSUzI1NiIsImtpZCI6ImVjIn0.eyJpc3MiOiJodHRwczovL2xvZ2luLmV4YW1wbGUuY29tLyIsImF1ZCI6Imh0dHBzOi8vYXBpLmV4YW1wbGUuY29tL21jcCIsImV4cCI6MTgwMDAwMDMwMCwic3ViIjoiNyJ9.4R0z2gd4zEOYKuYie08DikrZS92NZ8eeetj55FTK984SFkz6bMRpvvNY4trDqQLFMibcV9P8bVQF3S9DZBWvfA"
-
-priv fn read_with(keys: str, token: str) -> std.Result<Claims, jwt.Error> fails { BadHome, BadKeys } {
-    let home = Home.at("https://api.example.com", "https://login.example.com/")?
-    let known = Keys.parse(keys)?
-    try claims_in(token, home, known, NOW)
-}
-
-test "RS256 and ES256 tokens from a real signer are read" {
-    assert read_with(SERVICE_KEYS, RS256_TOKEN)? is .Ok(who) && who.subject == "7" && who.scopes == ["staff"]
-    for token in ES256_TOKENS { assert read_with(SERVICE_KEYS, token)? is .Ok(_) }
-}
-
-test "RS256 and ES256 signatures belong to one text and one key" {
-    let rsa = std.text.split(RS256_TOKEN, ".")
-    let (first, second) = (std.text.split(ES256_TOKENS[0], "."), std.text.split(ES256_TOKENS[1], "."))
-    assert read_with(SERVICE_KEYS, "${rsa[0]}.${first[1]}.${rsa[2]}")? is .Err(.InvalidSignature)
-    assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${second[2]}")? is .Err(.InvalidSignature)
-    // Each other's signature, under each other's name.
-    assert read_with(SERVICE_KEYS, "${rsa[0]}.${rsa[1]}.${first[2]}")? is .Err(.InvalidSignature)
-    assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${rsa[2]}")? is .Err(.InvalidSignature)
-    assert read_with(SERVICE_KEYS, MISLABELLED_TOKEN)? is .Err(.InvalidSignature)
-    // Nothing but zeros, which has fooled other checkers.
-    let zeros = ""
-    std.enc.push_base64(mut zeros, [0u8; 64], 64, .UrlNoPad)
-    assert read_with(SERVICE_KEYS, "${first[0]}.${first[1]}.${zeros}")? is .Err(.InvalidSignature)
-}
-
-test "a key for something else isn't used" {
-    for other in ["\"use\":\"enc\"", "\"alg\":\"PS256\"", "\"alg\":\"RS512\""] {
-        assert read_with(SERVICE_KEYS.replace("\"kid\":\"rsa\"", "\"kid\":\"rsa\",${other}"), RS256_TOKEN)? is .Err(_)
-    }
-    assert read_with(SERVICE_KEYS.replace("\"kid\":\"rsa\"", "\"kid\":\"rsa\",\"use\":\"sig\",\"alg\":\"RS256\""), RS256_TOKEN)? is .Ok(_)
+    // Where P-256 begins to count, so this is a key that can exist.
+    let point = "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"axfR8uEsQkf4vOblY6RA8ncDfYEt6zOg9KE5RdiYwpY\",\"y\":\"T-NC4v4af5uO5-tKfA-eFivOM1drMV7Oy7ZAaDe_UfU\"}"
+    assert (try Keys.parse("{\"keys\":[${point}]}")).is_ok()
+    // The right size, but not for us: the same for Bitcoin's curve, two points that aren't on ours, a key for keeping secrets, and one that makes longer signatures than we read.
+    let (zeros, long) = (std.enc.base64_str([0u8; 32], .UrlNoPad), std.enc.base64_str([255u8; 1024], .UrlNoPad))
+    let others = [
+        point.replace("P-256", "secp256k1"), point.replace("\"y\":\"T", "\"y\":\"U"), "{\"kty\":\"EC\",\"crv\":\"P-256\",\"x\":\"${zeros}\",\"y\":\"${zeros}\"}"
+        published(1, "one").replace("Ed25519", "X25519"), "{\"kty\":\"RSA\",\"n\":\"${long}\",\"e\":\"AQAB\"}"
+    ]
+    for other in others { assert (try Keys.parse("{\"keys\":[${other}]}")) is .Err(.NoneWeCanUse) }
 }
